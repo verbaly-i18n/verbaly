@@ -1,6 +1,6 @@
 import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join, resolve } from 'node:path';
+import { basename, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { stableKey } from '@verbaly/compiler';
 import { createServer } from 'vite';
@@ -46,10 +46,12 @@ describe('a dev server writing the catalogs back', () => {
             ([payload]) => (payload as { type?: string })?.type === 'full-reload',
           ).length;
         const heard: string[] = [];
-        const es = join(root, 'locales', 'es.json');
+        // by name: the watcher reports the real path (macOS /private/var, a Windows long name)
+        const isEs = (file: string) =>
+          basename(file) === 'es.json' && basename(dirname(file)) === 'locales';
         for (const event of ['add', 'change'] as const) {
           server.watcher.on(event, (file) => {
-            if (resolve(file) === resolve(es)) heard.push(event);
+            if (isEs(file)) heard.push(event);
           });
         }
         await server.transformRequest('/src/main.ts');
@@ -67,7 +69,8 @@ describe('a dev server writing the catalogs back', () => {
           interval: 50,
         });
         await sleep(300);
-        expect(heard).toEqual(['change']);
+        // one event for one save: add or change is the watcher's word for a file replaced whole
+        expect(heard).toHaveLength(1);
         expect(reloads()).toBe(1);
         // a person's edit still reaches the page
         writeFileSync(join(root, 'locales', 'es.json'), JSON.stringify({ [HELLO]: 'Hola' }));
