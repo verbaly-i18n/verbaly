@@ -115,5 +115,14 @@ describe('the badges of every package README', () => {
         expect(Object.keys(pkg.dependencies ?? {})).toEqual([]);
       }
     });
+
+    // npm has no GitHub theme switch: one logo, the dark one on its white page, by full address
+    it(`${folder} opens with the logo for a light page, and only that one`, () => {
+      const logos = [...text.matchAll(/<img src="([^"]+)" alt="Verbaly"/g)].map(([, src]) => src);
+      expect(logos).toEqual([
+        'https://raw.githubusercontent.com/verbaly-i18n/verbaly/develop/assets/lockup-light.svg',
+      ]);
+      expect(existsSync(join(repo, 'assets', 'lockup-light.svg'))).toBe(true);
+    });
   }
 });

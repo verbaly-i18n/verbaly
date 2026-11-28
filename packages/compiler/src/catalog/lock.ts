@@ -1,9 +1,10 @@
-import { existsSync, mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
 import { stripBom } from '../util/text';
 import { emptyCatalog, isRecord, own, readCatalog, type Catalog } from './catalog';
 import type { ResolvedConfig } from '../config/config';
 import { withLineEndings } from '../util/eol';
+import { writeAtomic } from '../util/write';
 import { stableKey } from '../util/key';
 
 // a lockfile next to the config: committed, written by the tools, never edited by hand
@@ -158,7 +159,7 @@ export function saveState(cfg: ResolvedConfig, state: State): void {
   const serialized = withLineEndings(fresh, template);
   if (existing !== serialized) {
     if (existing !== undefined && conflictSides(existing)) resolved.add(path);
-    writeFileSync(path, serialized);
+    writeAtomic(path, serialized);
   }
   // only once the lock holds everything they held
   for (const file of legacy) rmSync(file, { force: true });

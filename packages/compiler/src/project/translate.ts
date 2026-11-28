@@ -75,7 +75,8 @@ export async function translateProject(
       if (left.length > 0) kept[locale] = left;
     } catch (error) {
       const why = error instanceof Error ? error.message : String(error);
-      throw new Error(`could not be saved: ${why}`, { cause: error });
+      // the save names the file already, with the prefix the CLI adds once
+      throw new Error(`could not be saved: ${why.replace(/^\[verbaly\] /, '')}`, { cause: error });
     }
   };
 

@@ -77,7 +77,7 @@
     "verbaly": "workspace:^"
   },
   "devDependencies": {
-    "@types/react": "^19.3.0",
+    "@types/react": "^19.3.3",
     "@types/react-dom": "^19.3.0",
     "@verbaly/react": "workspace:^",
     "happy-dom": "^21.0.4",

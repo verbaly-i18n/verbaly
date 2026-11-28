@@ -162,6 +162,8 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     writeFileSync(join(cfg.root, 'verbaly.d.ts'), 'declare const x: 1;\n');
     // the state sidecar this pipeline writes sits in the catalog directory and changes no message
     writeFileSync(join(cfg.root, 'locales', '.verbaly-state.json'), '{"drafts":{}}');
+    // the temporary file of a catalog saved whole, before it replaces es.json
+    writeFileSync(join(cfg.root, 'locales', '.es.json.4242.0.tmp'), '{}');
     expect(await quiet(() => runs)).toBe(settled);
   });
 

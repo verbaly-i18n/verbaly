@@ -176,6 +176,7 @@ describe('translateProject saves a language as soon as it is whole', () => {
     expect(result.failed).toHaveLength(1);
     expect(result.failed[0]).toMatchObject({ locale: 'pt', keys: ['bye', 'hi'] });
     expect(result.failed[0]!.error).toMatch(/^could not be saved: /);
+    expect(result.failed[0]!.error).not.toContain('[verbaly]');
     expect(catalog(cfg, 'es')).toEqual({ bye: '[x] Bye', hi: '[x] Hi' });
     expect(loadState(cfg).drafts.es).toEqual(['bye', 'hi']);
   });

@@ -38,9 +38,52 @@ export interface TranslationWrite {
 
 // the state follows the catalogs it is shown; a locale whose catalog was not read stays as it was
 export function updateState(cfg: ResolvedConfig, catalogs: Catalogs): State {
-  const next = refreshState(cfg, catalogs, loadState(cfg));
+  const read = loadState(cfg);
+  const refreshed = refreshState(cfg, catalogs, read);
+  // read again: what another process saved while this one refreshed is kept, never written over
+  const next = keepTheirs(refreshed, read, loadState(cfg));
   saveState(cfg, next);
   return next;
+}
+
+// three versions of the lock: this run's, the one it read, and the one on disk now
+function keepTheirs(mine: State, base: State, theirs: State): State {
+  const drafts: Drafts = emptyCatalog();
+  for (const locale of localesOf(mine.drafts, base.drafts, theirs.drafts)) {
+    const keys = merged(
+      own(mine.drafts, locale),
+      own(base.drafts, locale),
+      own(theirs.drafts, locale),
+    );
+    if (keys.length) drafts[locale] = keys;
+  }
+  const fingerprints: Fingerprints = emptyCatalog();
+  const prints = [mine.fingerprints, base.fingerprints, theirs.fingerprints] as const;
+  for (const locale of localesOf(...prints)) {
+    const [m = {}, b = {}, t = {}] = prints.map((each) => own(each, locale));
+    const stamps: Record<string, string> = emptyCatalog();
+    for (const key of new Set([...Object.keys(m), ...Object.keys(b), ...Object.keys(t)])) {
+      // a stamp this run changed is its own; any other is whatever the disk holds now
+      const value = own(m, key) !== own(b, key) ? own(m, key) : own(t, key);
+      if (value !== undefined) stamps[key] = value;
+    }
+    if (Object.keys(stamps).length) fingerprints[locale] = stamps;
+  }
+  const migrated = merged(mine.migrated, base.migrated, theirs.migrated);
+  return migrated.length ? { drafts, fingerprints, migrated } : { drafts, fingerprints };
+}
+
+function localesOf(...maps: Readonly<Record<string, unknown>>[]): Set<string> {
+  return new Set(maps.flatMap((map) => Object.keys(map)));
+}
+
+// what this run holds, plus what the other one added since the read, minus what it took away
+function merged(mine: string[] = [], base: string[] = [], theirs: string[] = []): string[] {
+  const before = new Set(base);
+  const now = new Set(theirs);
+  const out = new Set(mine.filter((entry) => !before.has(entry) || now.has(entry)));
+  for (const entry of theirs) if (!before.has(entry)) out.add(entry);
+  return [...out];
 }
 
 function refreshState(cfg: ResolvedConfig, catalogs: Catalogs, previous: State): State {

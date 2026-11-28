@@ -1,9 +1,10 @@
-import { mkdirSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { flatten, type MessageTree } from 'verbaly';
 import { byCodeUnit, stripBom } from '../util/text';
 import type { ResolvedConfig } from '../config/config';
 import { withLineEndings } from '../util/eol';
+import { writeAtomic } from '../util/write';
 
 export type Catalog = Record<string, string>;
 export type Catalogs = Record<string, Catalog>;
@@ -224,7 +225,7 @@ export function writeCatalog(cfg: ResolvedConfig, locale: string, catalog: Catal
   const serialized = withLineEndings(serializeCatalog(catalog, nested, previous, shape), existing);
   // identical writes are skipped: a rewrite retriggers whatever watches the catalog
   if (existing === serialized) return serialized;
-  writeFileSync(path, serialized);
+  writeAtomic(path, serialized);
   return serialized;
 }
 

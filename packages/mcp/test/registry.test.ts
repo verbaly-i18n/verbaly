@@ -24,4 +24,9 @@ describe('server.json, the MCP Registry entry', () => {
   it('keeps the description under the 100 characters the registry allows', () => {
     expect(server.description.length).toBeLessThanOrEqual(100);
   });
+
+  // the registry links the listing to it: the page npm names for this package, never a second one
+  it('sends whoever reads the listing to the page the package names', () => {
+    expect(server.websiteUrl).toBe(pkg.homepage);
+  });
 });

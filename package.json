@@ -21,14 +21,14 @@
   "devDependencies": {
     "@eslint/js": "^10.0.1",
     "@typescript/native": "npm:typescript@^7.0.2",
-    "@vitest/coverage-v8": "^5.1.0",
-    "eslint": "^10.15.0",
+    "@vitest/coverage-v8": "^5.1.2",
+    "eslint": "^10.16.0",
     "prettier": "^3.10.1",
-    "svelte-eslint-parser": "^1.10.1",
+    "svelte-eslint-parser": "^1.12.0",
     "tsdown": "^0.23.7",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
-    "typescript-eslint": "^8.72.2",
+    "typescript-eslint": "^8.74.0",
     "unrun": "^0.3.1",
-    "vitest": "^5.1.0"
+    "vitest": "^5.1.2"
   }
 }
