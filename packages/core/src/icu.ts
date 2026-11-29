@@ -95,13 +95,14 @@ export function parseIcu(message: string): MessageNode[] {
       if (at() === ',') {
         i++;
         skipWs();
-        while (i < message.length && at() !== '}' && at() !== ',') style += message[i++];
+        // a number pattern holds commas (#,##0.00), so the style runs to the brace
+        while (i < message.length && at() !== '}') style += message[i++];
         style = style.trim();
       }
-      if (type === 'number') {
-        node.format =
-          style === 'integer' || style === 'percent' || style === 'currency' ? style : 'number';
+      if (type === 'number' && /^(integer|percent|currency)$/.test(style)) {
+        node.format = style;
       } else {
+        // a style a plain number cannot read rides along, so the runtime names it in its warn
         node.format = type;
         if (style) node.arg = style;
       }
@@ -118,7 +119,9 @@ export function parseIcu(message: string): MessageNode[] {
       if (type !== 'select' && message.startsWith('offset:', i)) {
         i += 7;
         skipWs();
-        while (i < message.length && /[0-9]/.test(at())) i++; // offset parsed, not applied (v1)
+        let digits = '';
+        while (i < message.length && /[0-9]/.test(at())) digits += message[i++];
+        if (digits) node.offset = +digits;
         skipWs();
       }
       while (i < message.length && at() !== '}') {

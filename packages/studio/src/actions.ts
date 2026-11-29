@@ -79,14 +79,15 @@ export async function startTranslate(cfg: ResolvedConfig, locales?: string[]): P
       const count = (record: Record<string, string[]>): number =>
         Object.values(record).reduce((n, keys) => n + keys.length, 0);
       const written = count(result.written);
-      // on a failure the panel shows only this line, so it says what landed and what did not
+      // a batch the provider dropped and a language that could not be saved: the cause says which
       const failed = result.failed[0];
+      const left = result.failed.reduce((n, entry) => n + entry.keys.length, 0);
       finish(id, failed ? 'failed' : 'done', {
         result,
         written,
         kept: count(result.kept),
         message: failed
-          ? `${counted(written, 'message')} translated, but ${counted(result.failed.length, 'batch', 'batches')} did not answer (${scrub(failed.error, cfg.root)}): run it again for the rest`
+          ? `${counted(written, 'message')} translated, ${left} not (${scrub(failed.error, cfg.root)}): run it again for the rest`
           : undefined,
       });
     } catch (error) {

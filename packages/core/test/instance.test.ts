@@ -461,6 +461,58 @@ describe('lazy loaders', () => {
     expect(v.t('a')).toBe('La A');
   });
 
+  it('loads a fallback whose catalog comes from a loader, at construction and on loadLocale', async () => {
+    const en = vi.fn(() => Promise.resolve({ b: 'bye' }));
+    const v: Verbaly = createVerbaly({
+      locale: 'es',
+      fallback: 'en',
+      messages: { es: { a: 'hola' } },
+      loaders: { en },
+    });
+    expect(en).toHaveBeenCalledTimes(1);
+    await v.loadLocale('es');
+    expect(v.t('b')).toBe('bye');
+    expect(en).toHaveBeenCalledTimes(1);
+  });
+
+  it('loads every tag of a region locale that has a loader, so a gap reads the base language', async () => {
+    const v = createVerbaly({
+      locale: 'en',
+      fallback: 'en',
+      messages: { en: { save: 'Save', bye: 'Bye' } },
+      loaders: {
+        es: () => Promise.resolve({ save: 'Guardar', bye: 'Adiós' }),
+        'es-MX': () => Promise.resolve({ save: 'Guardar (MX)', bye: '' }),
+      },
+    });
+    await v.loadLocale('es-MX'); // what switchLocale and createRequestInstance await
+    v.setLocale('es-MX');
+    expect(v.t('save')).toBe('Guardar (MX)');
+    expect(v.t('bye')).toBe('Adiós');
+  });
+
+  // it, not es or pt: warnOnce dedupes on the text, and the tests below own those
+  it('a base catalog that fails warns with its own locale and never blocks the region', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v = createVerbaly({
+      locale: 'it-CH',
+      fallback: 'en',
+      messages: { en: { a: 'A' } },
+      loaders: {
+        'it-CH': () => Promise.resolve({ a: 'La A (CH)' }),
+        it: () => Promise.reject(new Error('net')),
+      },
+    });
+    await new Promise((r) => setTimeout(r, 0));
+    expect(warn.mock.calls.map((call) => String(call[0]))).toEqual([
+      '[verbaly] failed to load catalog for "it"',
+    ]);
+    expect(v.t('a')).toBe('La A (CH)');
+    // what switchLocale awaits before it switches: the region's own catalog is in, so it resolves
+    await expect(v.loadLocale('it-CH')).resolves.toBeUndefined();
+    warn.mockRestore();
+  });
+
   it('dedupes in-flight loads', async () => {
     const loader = vi.fn(() => Promise.resolve({ a: 'La A' }));
     const v = createVerbaly({ locale: 'en', messages: { en: {} }, loaders: { es: loader } });

@@ -36,13 +36,14 @@ function formatParam(node: ParamNode, ctx: FormatContext): string {
   value = usable(value, ctx);
 
   if (node.variants) {
-    const chosen = pickVariant(node.variants, value, ctx.locale, node.ordinal);
+    const shifted = node.offset ? (value as number) - node.offset : value;
+    const chosen = pickVariant(node.variants, value, ctx.locale, node.ordinal, shifted);
     // the value is left out of the warn on purpose: a counter walking 0..N must not grow the dedupe
     if (!chosen) {
       warnOnce(`no case matched for {${node.name}}${where(ctx)}, add an "other" case`);
       return '';
     }
-    return formatNodes(chosen, { ...ctx, hashValue: value });
+    return formatNodes(chosen, { ...ctx, hashValue: shifted });
   }
   if (node.format) return applyFormat(value, node, ctx);
   return autoFormat(value, ctx.locale, ctx);
@@ -81,12 +82,15 @@ function pickVariant(
   variants: [string, MessageNode[]][],
   value: unknown,
   locale: string,
-  ordinal?: boolean,
+  ordinal: boolean | undefined,
+  shifted: unknown,
 ): MessageNode[] | undefined {
   const raw = String(value);
   if (typeof value === 'number') {
     for (const [key, nodes] of variants) if (key === `=${raw}`) return nodes;
-    const category = pluralRules(locale, ordinal ? 'ordinal' : 'cardinal').select(value);
+    const category = pluralRules(locale, ordinal ? 'ordinal' : 'cardinal').select(
+      shifted as number,
+    );
     for (const [key, nodes] of variants) if (key === category) return nodes;
   } else {
     for (const [key, nodes] of variants) if (key === raw) return nodes;
@@ -120,6 +124,8 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
 
   switch (format) {
     case 'number':
+      // a style it cannot read still renders the number, and says which style was dropped
+      if (arg) warnOnce(`{${name}:${format}}${where(ctx)} does not know the style "${arg}"`);
       return numberFormat(locale).format(value as number);
     case 'integer':
       return numberFormat(locale, { maximumFractionDigits: 0 }).format(value as number);

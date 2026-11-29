@@ -101,11 +101,14 @@ export async function renderSite(
     }
   }
 
-  const files = await glob('**/*.html', {
-    cwd: site,
-    absolute: true,
-    ignore: locales.map((locale) => `${locale}/**`),
-  });
+  // sorted: each file system lists in its own order, and the same build must write the same bytes
+  const files = (
+    await glob('**/*.html', {
+      cwd: site,
+      absolute: true,
+      ignore: locales.map((locale) => `${locale}/**`),
+    })
+  ).sort();
 
   // every page the mirror will hold, so a link into one of them can keep the visitor inside
   const pages = new Set(files.map((file) => publicPath(relativePath(site, file))));

@@ -1,5 +1,5 @@
 import { flushSync, mount, unmount } from 'svelte';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createVerbaly } from 'verbaly';
 import Trans from '../src/Trans.svelte';
 import App from './fixtures/App.svelte';
@@ -40,6 +40,15 @@ describe('<Trans>', () => {
   it('renders whitelisted tags as real elements', () => {
     const { target } = render(Trans, { id: 'title', instance: setup() });
     expect(htmlOf(target)).toContain('The <em>build</em> gate');
+  });
+
+  it('renders a void tag with no children, so Svelte has nothing to warn about', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v = createVerbaly({ locale: 'en', messages: { en: { lines: 'one<br>two<br/>three' } } });
+    const { target } = render(Trans, { id: 'lines', instance: v });
+    expect(htmlOf(target)).toBe('one<br>two<br>three');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
   });
 
   it('renders nested tags', () => {

@@ -130,6 +130,24 @@ describe('bindDom', () => {
     expect(el.getAttribute('title')).toBe('Hola');
   });
 
+  it('skips an attribute name the DOM refuses, warns once, and still binds the rest', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v = createVerbaly({ locale: 'es', messages: { es: { badName: 'Hola', next: 'Adiós' } } });
+    const bad = document.createElement('p');
+    bad.setAttribute('data-verbaly-attr', '{"tool tip":"badName","title":"badName"}');
+    const after = document.createElement('h2');
+    after.setAttribute('data-verbaly', 'next');
+    document.body.append(bad, after);
+    expect(() => (unbind = bindDom(v))).not.toThrow();
+    expect(bad.getAttribute('title')).toBe('Hola');
+    expect(after.textContent).toBe('Adiós');
+    const said = warn.mock.calls.map((call) => String(call[0]));
+    expect(said.filter((text) => text.includes('"tool tip"'))).toEqual([
+      '[verbaly] data-verbaly-attr names "tool tip", which is not an attribute name',
+    ]);
+    warn.mockRestore();
+  });
+
   it('blocks style and srcdoc attributes', () => {
     const v = createVerbaly({
       locale: 'es',

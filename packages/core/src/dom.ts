@@ -223,7 +223,12 @@ export function bindDom<D extends DictionaryInput>(
         if (typeof attrKey !== 'string') continue;
         if (holdBack(attrKey, el.getAttribute(name), trusted)) continue;
         const value = safeAttribute(name, t(attrKey, args));
-        if (value !== undefined) el.setAttribute(name, value);
+        // a mistyped name throws in the DOM, and one element must not stop the rest of the page
+        try {
+          if (value !== undefined) el.setAttribute(name, value);
+        } catch {
+          warnOnce(`${attrsAttr} names "${name}", which is not an attribute name`);
+        }
       }
     }
   }

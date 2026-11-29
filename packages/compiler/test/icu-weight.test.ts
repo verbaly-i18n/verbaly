@@ -58,9 +58,9 @@ describe('the ICU parser is weight an app opts into', { timeout: BUNDLE_TIMEOUT 
     const off = await weigh({});
     const on = await weigh({ icu: true });
 
-    // "offset:" is only in parseIcu; selectordinal is in isIcu's regex, which stays in core
-    expect(off.code).not.toContain('offset:');
-    expect(on.code).toContain('offset:');
+    // the "offset:" literal lives only in parseIcu: the runtime reads node.offset, never the text
+    expect(off.code).not.toContain('"offset:"');
+    expect(on.code).toContain('"offset:"');
     expect(on.bytes).toBeGreaterThan(off.bytes);
   });
 

@@ -189,8 +189,22 @@ describe('translate, the one action that spends money', () => {
     const job = await startTranslate(cfg);
     await vi.waitFor(() => expect(read(job.id).state).toBe('failed'));
     expect(read(job.id).message).toBe(
-      '6 messages translated, but 1 batch did not answer (the api refused it): run it again for the rest',
+      '6 messages translated, 6 not (the api refused it): run it again for the rest',
     );
+  });
+
+  // a folder where the catalog goes makes the save fail on every system, root included
+  it('says a language could not be saved, never that the provider did not answer', async () => {
+    const cfg = wide({ provider: echo });
+    rmSync(join(cfg.dir, 'pt.json'));
+    mkdirSync(join(cfg.dir, 'pt.json'));
+    const job = await startTranslate(cfg);
+    await vi.waitFor(() => expect(read(job.id).state).toBe('failed'));
+    const message = read(job.id).message!;
+    expect(message).toMatch(
+      /^6 messages translated, 6 not \(could not be saved: .*\): run it again for the rest$/,
+    );
+    expect(message).not.toContain('did not answer');
   });
 
   // Proved able to fail by keeping the job's error.message raw: the panel read the root.

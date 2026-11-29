@@ -136,6 +136,16 @@ describe('formatters', () => {
     v.setLocale('es');
   });
 
+  it('a number with an argument it cannot read renders the number and names the argument', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const own = createVerbaly({ locale: 'en', messages: { en: { short: '{n:number/compact}' } } });
+    expect(own.t('short', { n: 12345 })).toBe('12,345');
+    expect(warn).toHaveBeenCalledWith(
+      '[verbaly] {n:number} in "short" does not know the style "compact"',
+    );
+    warn.mockRestore();
+  });
+
   it('formats dates', () => {
     v.setLocale('en');
     const result = v.t('when', { d: new Date(2026, 0, 15) });

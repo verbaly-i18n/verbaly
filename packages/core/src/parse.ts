@@ -9,6 +9,8 @@ export interface ParamNode {
   format?: string;
   arg?: string;
   ordinal?: boolean;
+  // ICU only: the category and # read the count minus it, an exact =N reads the count as given
+  offset?: number;
   variants?: [string, MessageNode[]][];
 }
 

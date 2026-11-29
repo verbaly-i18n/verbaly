@@ -55,9 +55,30 @@ describe('ICU escape-hatch', () => {
     expect(f('m', { count: 3 })).toBe('3 items');
   });
 
-  it('parses (but does not apply) plural offset', () => {
-    const f = t('{n, plural, offset:1 one {# left} other {# left}}');
-    expect(f('m', { n: 5 })).toBe('5 left');
+  it('plural offset: =N reads the count as given, the category and # read it minus the offset', () => {
+    const f = t(
+      '{n, plural, offset:1 =0 {nobody} =1 {you} one {you and # other} other {you and # others}}',
+    );
+    expect(f('m', { n: 0 })).toBe('nobody');
+    expect(f('m', { n: 1 })).toBe('you');
+    expect(f('m', { n: 2 })).toBe('you and 1 other');
+    expect(f('m', { n: 3 })).toBe('you and 2 others');
+    expect(t('{n, plural, offset:2 other {# more}}')('m', { n: 1002 })).toBe('1,000 more');
+  });
+
+  it('selectordinal applies its offset too', () => {
+    const f = t('{n, selectordinal, offset:1 one {#st} two {#nd} few {#rd} other {#th}}');
+    expect(f('m', { n: 3 })).toBe('2nd');
+  });
+
+  it('a number style it cannot read keeps the number and names the style', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    expect(t('{n, number, ::compact-short}')('m', { n: 12345 })).toBe('12,345');
+    expect(t('{n, number, #,##0.00}')('m', { n: 12345 })).toBe('12,345');
+    const said = warn.mock.calls.map((call) => String(call[0]));
+    expect(said).toContain('[verbaly] {n:number} in "m" does not know the style "::compact-short"');
+    expect(said).toContain('[verbaly] {n:number} in "m" does not know the style "#,##0.00"');
+    warn.mockRestore();
   });
 
   it('unknown argument type degrades to a simple param', () => {

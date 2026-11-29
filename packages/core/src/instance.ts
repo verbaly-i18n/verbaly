@@ -51,12 +51,15 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
   const partial = new Set(options.partial ?? []);
   for (const loc of partial) loaded.add(loc);
 
-  function chain(): string[] {
-    if (chainCache) return chainCache;
-    const result = narrowLocales(locale);
+  // what lookup reads for a locale: each of its tags, then the fallbacks
+  function chainOf(target: string): string[] {
+    const result = narrowLocales(target);
     for (const fb of fallbacks) if (!result.includes(fb)) result.push(fb);
-    chainCache = result;
     return result;
+  }
+
+  function chain(): string[] {
+    return (chainCache ??= chainOf(locale));
   }
 
   function lookup(key: string): { msg: string; from: string } | undefined {
@@ -75,9 +78,7 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
     if (hit === undefined) {
       const replacement = options.onMissing?.(key, locale);
       const value = typeof replacement === 'string' ? replacement : key;
-      if (typeof replacement !== 'string' && !options.onMissing) {
-        warnOnce(`missing key "${key}" (${locale})`);
-      }
+      if (!options.onMissing) warnOnce(`missing key "${key}" (${locale})`);
       options.onResolve?.({ key, locale, value, status: 'miss' });
       return value;
     }
@@ -119,8 +120,12 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
 
   // fire and forget: the UI re-renders when it lands, and a failure reports instead of rejecting
   function autoLoad(target: string): void {
-    void loadLocale(target).catch(() => {
-      warnOnce(`failed to load catalog for "${target}"`);
+    loadLocale(target).catch(() => {});
+  }
+
+  function settle(loc: string): Promise<void> {
+    return loadOne(loc).catch(() => {
+      warnOnce(`failed to load catalog for "${loc}"`);
     });
   }
 
@@ -137,32 +142,27 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
     }
   }
 
-  function pendingLoader(target: string): string | undefined {
-    for (const candidate of narrowLocales(target)) {
-      if (loaders[candidate]) return loaded.has(candidate) ? undefined : candidate;
-    }
-    return undefined;
+  // the tag asked for keeps its reject; a base or fallback fills gaps and never blocks the switch
+  function loadLocale(target: string): Promise<void> {
+    return Promise.all([loadOne(target), ...chainOf(target).map(settle)]).then(() => {});
   }
 
-  function loadLocale(target: string): Promise<void> {
-    const pending = pendingLoader(target);
-    if (!pending) return Promise.resolve();
-    const running = inFlight.get(pending);
+  function loadOne(loc: string): Promise<void> {
+    const loader = loaders[loc];
+    if (!loader || loaded.has(loc)) return Promise.resolve();
+    const running = inFlight.get(loc);
     if (running) return running;
-    const load = loaders[pending]!()
+    const load = loader()
       .then((mod) => {
-        loaded.add(pending);
-        inFlight.delete(pending);
-        addMessages(
-          pending,
-          'default' in mod ? (mod.default as MessageTree) : (mod as MessageTree),
-        );
+        loaded.add(loc);
+        inFlight.delete(loc);
+        addMessages(loc, 'default' in mod ? (mod.default as MessageTree) : (mod as MessageTree));
       })
       .catch((error: unknown) => {
-        inFlight.delete(pending);
+        inFlight.delete(loc);
         throw error;
       });
-    inFlight.set(pending, load);
+    inFlight.set(loc, load);
     return load;
   }
 
