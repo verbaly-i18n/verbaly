@@ -1,0 +1,39 @@
+name: Accessibility report
+description: Something in Verbaly, Studio or verbaly.dev is hard or impossible to use
+labels: ['accessibility']
+body:
+  - type: markdown
+    attributes:
+      value: |
+        Thank you for telling us. You never need to send screenshots or recordings, and you never need to tell us about a disability. We reply within a week.
+  - type: dropdown
+    id: where
+    attributes:
+      label: Where
+      options:
+        - An app built with Verbaly
+        - Verbaly Studio
+        - verbaly.dev
+        - The verbaly command or another tool
+        - not sure
+    validations:
+      required: true
+  - type: textarea
+    id: task
+    attributes:
+      label: What you were trying to do
+      placeholder: Switch the page to Arabic, then read the menu.
+    validations:
+      required: true
+  - type: textarea
+    id: happened
+    attributes:
+      label: What happened
+      placeholder: The menu kept reading left to right, and the screen reader read it with an English voice.
+    validations:
+      required: true
+  - type: input
+    id: setup
+    attributes:
+      label: Browser, operating system and assistive technology (optional)
+      placeholder: Firefox 140 on Windows 11 with NVDA

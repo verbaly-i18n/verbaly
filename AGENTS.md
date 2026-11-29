@@ -45,6 +45,7 @@ pnpm --filter <package> test   # one package
 - **Generated keys never change**: the first 8 characters of the text's sha256 in base64url. A new scheme would re-key every user's catalogs.
 - **`""` means untranslated** everywhere, and the core's `lookup` is the single source of that rule.
 - **Every behavior change has a test, and a test that guards a fix was seen failing** with the fix reverted before it is trusted.
+- **Accessibility has its own page.** `ACCESSIBILITY.md` says what Verbaly takes care of and what a change keeps: `<html lang>` and `<html dir>` follow the language, Studio works with the keyboard alone, and a symbol or a color never carries meaning on its own. A claim there is true of the code, and a known limitation leaves it only when it is fixed.
 - **Package shape:** `sideEffects: false`; only `dist/` and `LICENSE` ship; `fixedExtension: false` in tsdown. The core, react and vue are dual ESM and CJS, and so is the root entry of `@verbaly/next`, because `next.config.ts` is often CommonJS; the rest are ESM only.
 
 ## Writing
