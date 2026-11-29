@@ -116,13 +116,16 @@ describe('the badges of every package README', () => {
       }
     });
 
-    // npm has no GitHub theme switch: one logo, the dark one on its white page, by full address
-    it(`${folder} opens with the logo for a light page, and only that one`, () => {
+    // npm cannot swap an image by its theme: one logo that reads on its white and its dark page
+    it(`${folder} opens with the logo for both of npm's themes, a line below the tabs`, () => {
       const logos = [...text.matchAll(/<img src="([^"]+)" alt="Verbaly"/g)].map(([, src]) => src);
       expect(logos).toEqual([
-        'https://raw.githubusercontent.com/verbaly-i18n/verbaly/develop/assets/lockup-light.svg',
+        'https://raw.githubusercontent.com/verbaly-i18n/verbaly/develop/assets/lockup-npm.svg',
       ]);
-      expect(existsSync(join(repo, 'assets', 'lockup-light.svg'))).toBe(true);
+      expect(text).toMatch(
+        /^<p align="center">\r?\n {2}<br \/>\r?\n {2}<img src="[^"]+" alt="Verbaly"/,
+      );
+      expect(existsSync(join(repo, 'assets', 'lockup-npm.svg'))).toBe(true);
     });
   }
 });
