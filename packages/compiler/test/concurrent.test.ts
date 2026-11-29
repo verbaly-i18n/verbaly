@@ -165,6 +165,19 @@ describe('a sync that read the catalogs before another process wrote them', () =
     expect(read(catalogPath(c, 'es'))).toEqual({ [HELLO]: '', [NEW]: 'Nuevo' });
   });
 
+  it('counts the messages the source holds once it has read it again', async () => {
+    const c = project('t`Hello`;');
+    await syncProject(c);
+    const stale = loadCatalogs(c);
+    // another extract, from code this one has not seen yet, added a text to the source
+    writeCatalog(c, 'en', { [HELLO]: 'Hello', [BYE]: 'Bye' });
+
+    const result = await syncProject(c, { catalogs: stale });
+
+    expect(result.messages).toBe(2);
+    expect(read(catalogPath(c, 'en'))).toEqual({ [HELLO]: 'Hello', [BYE]: 'Bye' });
+  });
+
   it('still takes away what it pruned and writes the source text the code changed', async () => {
     const c = project('t.id("greet")`Hello`; t`Bye`;');
     await syncProject(c);
