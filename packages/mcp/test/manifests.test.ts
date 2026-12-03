@@ -167,16 +167,23 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     expect(files.filter((file) => runs.test(file))).toEqual([]);
   });
 
-  it('links the support, privacy and terms pages its listing shows', () => {
-    for (const key of ['supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']) {
+  it('links the docs, support, privacy and terms pages its listing shows', () => {
+    for (const key of ['documentationUrl', 'supportUrl', 'privacyPolicyUrl', 'termsOfServiceUrl']) {
       expect(String(directory[key]).startsWith('https://')).toBe(true);
     }
   });
 
-  it('says what it runs and how to add the server, in a README the directory accepts', () => {
+  it('tells no one to add a server, which the directory refuses from a plugin that has none', () => {
+    const steps = ['mcp add', pkg.name, 'marketplace add', 'plugin install', 'extensions install'];
+    for (const file of ['README.md', 'SKILL.md']) {
+      const text = readFileSync(join(repo, DIRECTORY, file), 'utf8');
+      for (const step of steps) expect(text, `${file} says "${step}"`).not.toContain(step);
+    }
+  });
+
+  it('says what it runs, in a README the directory accepts', () => {
     expect(proseWords(DIRECTORY)).toBeGreaterThanOrEqual(40);
     const readme = readFileSync(join(repo, DIRECTORY, 'README.md'), 'utf8');
-    expect(readme).toContain(`claude mcp add verbaly -- npx -y ${pkg.name}`);
     // the skill asks for a machine translation, so the README names where the texts go
     const skill = readFileSync(join(repo, DIRECTORY, 'SKILL.md'), 'utf8');
     if (skill.includes('verbaly translate')) {
@@ -185,8 +192,10 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     }
   });
 
-  it('brings the icon the directory takes once: a square PNG from 512 to 2048 px, under 2 MB', () => {
-    const icon = join(repo, DIRECTORY, '.claude-plugin/icon.png');
+  it('names the icon its listing shows: a square PNG from 512 to 2048 px, under 2 MB', () => {
+    // the directory reads the icon from this field, a path inside the plugin
+    expect(directory.icon).toBe('./.claude-plugin/icon.png');
+    const icon = join(repo, DIRECTORY, directory.icon);
     const bytes = readFileSync(icon);
     expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
     const [width, height] = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
