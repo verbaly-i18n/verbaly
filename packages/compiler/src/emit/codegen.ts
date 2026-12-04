@@ -94,11 +94,12 @@ export function generateRuntimeModule(
   const messages = lazy
     ? 'page ? page.slices : undefined'
     : inline
-      ? `page ? { ...page.slices, [${src}]: { ...source, ...page.slices[${src}] } } : { [${src}]: source }`
+      ? `page ? { ...page.slices, [sourceLocale]: { ...source, ...page.slices[sourceLocale] } } : { [${src}]: source }`
       : `{ [${src}]: source }`;
+  // the module's own binding, never the literal again: a config value goes into code only once
   const carriedList = lazy
     ? 'carried(page)'
-    : `Object.keys(page.slices).filter((l) => l !== ${src})`;
+    : 'Object.keys(page.slices).filter((l) => l !== sourceLocale)';
   const partial = inline ? `\n    partial: page ? ${carriedList} : undefined,` : '';
 
   return `import {

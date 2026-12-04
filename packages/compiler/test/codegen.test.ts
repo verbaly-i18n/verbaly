@@ -496,9 +496,11 @@ describe('the inline slice in the generated module', () => {
   it('reads the page slice and tells the runtime the locale is partial', () => {
     const out = generateRuntimeModule(cfg, { inlineCatalog: true });
     expect(out).toContain('inlineMessages(root, other)');
-    expect(out).toContain('partial: page ? Object.keys(page.slices).filter((l) => l !== "en")');
+    expect(out).toContain(
+      'partial: page ? Object.keys(page.slices).filter((l) => l !== sourceLocale)',
+    );
     // a whole source catalog still takes the page block: a group the bundle left out is in it
-    expect(out).toContain('["en"]: { ...source, ...page.slices["en"] }');
+    expect(out).toContain('[sourceLocale]: { ...source, ...page.slices[sourceLocale] }');
   });
 
   it('loads the source catalog only when a miss asks, where every page carries its slice', () => {
