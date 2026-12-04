@@ -54,7 +54,7 @@
     "vue": "^3.4.0"
   },
   "devDependencies": {
-    "@nuxt/schema": "^4.7.0",
+    "@nuxt/schema": "^4.7.1",
     "@verbaly/vue": "workspace:^",
     "happy-dom": "^21.0.4",
     "verbaly": "workspace:^",

@@ -3,7 +3,7 @@ import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
-import { afterAll, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { bindDom, createVerbaly, localePath, resolveLocale, type Verbaly } from 'verbaly';
 import { clientCatalogs } from '../src/emit/bundle';
 import { loadCatalogs } from '../src/catalog/catalog';
@@ -164,16 +164,31 @@ interface VirtualModule {
 }
 
 const CHANGELOG = {
-  en: { title: 'Documentation', 'rel.v1': 'First release' },
-  es: { title: 'Documentación', 'rel.v1': 'Primera versión' },
+  en: { title: 'Documentation', 'rel.v1': 'First release', 'nav.more': 'More' },
+  es: { title: 'Documentación', 'rel.v1': 'Primera versión', 'nav.more': 'Más' },
 };
 const CHANGELOG_PAGE =
   '<html lang="en"><head><title>Changelog</title></head><body>' +
   '<h1 data-verbaly="title">Documentation</h1>' +
   '<p data-verbaly="rel.v1">First release</p></body></html>';
 
+// the page as a browser opens it, head included, before the module that reads it runs
+function open(html: string, path: string): void {
+  history.replaceState(null, '', path);
+  const start = html.indexOf('>', html.indexOf('<html')) + 1;
+  document.documentElement.innerHTML = html.slice(start, html.lastIndexOf('</html>'));
+  document.documentElement.lang = /<html lang="([^"]+)"/.exec(html)?.[1] ?? '';
+}
+
+// a later test must not start on the url the last one opened
+afterEach(() => history.replaceState(null, '', '/'));
+
+// which locale modules the bundle evaluated: a catalog never asked for is never run
+const evaluated = (): string[] => (globalThis as { verbalyLoaded?: string[] }).verbalyLoaded ?? [];
+
 async function astroSite(
   config: VerbalyConfig = {},
+  landing?: { file: string[]; path: string; lazySource?: boolean },
 ): Promise<{ read: typeof read; mod: VirtualModule }> {
   const site = mkdtempSync(join(tmpdir(), 'verbaly-swap-'));
   sites.push(site);
@@ -192,23 +207,28 @@ async function astroSite(
     ...config,
   });
   await renderSite(cfg);
+  const readSite: typeof read = (...parts) => readFileSync(join(site, 'dist', ...parts), 'utf8');
+  if (landing) open(readSite(...landing.file), landing.path);
   return {
-    read: (...parts) => readFileSync(join(site, 'dist', ...parts), 'utf8'),
-    mod: await runModule<VirtualModule>(cfg),
+    read: readSite,
+    mod: await runModule<VirtualModule>(cfg, landing?.lazySource),
   };
 }
 
 // what the vite plugin serves as verbaly/app, its locale modules as files, run in this document
-async function runModule<M>(cfg: ResolvedConfig): Promise<M> {
+async function runModule<M>(cfg: ResolvedConfig, lazySource = false): Promise<M> {
   const client = clientCatalogs(cfg, loadCatalogs(cfg));
   const out = join(cfg.root, 'module');
   mkdirSync(out);
+  (globalThis as { verbalyLoaded?: string[] }).verbalyLoaded = [];
   for (const locale of cfg.locales) {
-    writeFileSync(join(out, `${locale}.js`), generateLocaleModule(client[locale] ?? {}));
+    const mark = `globalThis.verbalyLoaded.push(${JSON.stringify(locale)});\n`;
+    writeFileSync(join(out, `${locale}.js`), mark + generateLocaleModule(client[locale] ?? {}));
   }
   const code = generateRuntimeModule(cfg, {
     localeImport: (locale) => `./${locale}.js`,
     inlineCatalog: cfg.render.inlineCatalog === true,
+    lazySource,
   });
   writeFileSync(join(out, 'index.js'), code);
   // bundled as a browser gets it, lazy locales included
@@ -271,6 +291,23 @@ describe('a visitor whose client router swaps the page under a live binding', ()
     unbind();
   });
 
+  it('lands on the source page with the group the client never gets, and no warning', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { mod } = await astroSite(
+      { render: { inlineCatalog: true }, bundle: { exclude: ['rel'] } },
+      { file: ['index.html'], path: '/' },
+    );
+    await mod.setLocale('en');
+    const unbind = bindDom(mod.verbaly, { root: document });
+    await settle();
+    expect(shown('p')).toBe('First release');
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('kept the pre-rendered text');
+    // the same as on a translated page: code on it reads the group the page carries
+    expect(mod.verbaly.t('rel.v1')).toBe('First release');
+    unbind();
+    warn.mockRestore();
+  });
+
   it('keeps a group the client never gets in the language of the page it lands on', async () => {
     // verbaly-web's /changelog: the release notes are build-only, each page carries its own slice
     const { read, mod } = await astroSite({
@@ -294,6 +331,54 @@ describe('a visitor whose client router swaps the page under a live binding', ()
     expect(mod.verbaly.t('rel.v1')).toBe('Primera versión');
     unbind();
     warn.mockRestore();
+  });
+});
+
+// a client build whose pages carry their slices: the source catalog is a loader like the rest
+describe('a site whose every page carries what it shows', () => {
+  const lazy = (file: string[], path: string) =>
+    astroSite({ render: { inlineCatalog: true } }, { file, path, lazySource: true });
+
+  it('paints a translated page in its language and never runs a catalog', async () => {
+    const { mod } = await lazy(['es', 'index.html'], '/es/');
+    const unbind = bindDom(mod.verbaly, { root: document });
+    await settle();
+    expect(shown('h1')).toBe('Documentación');
+    expect(mod.verbaly.t('rel.v1')).toBe('Primera versión');
+    expect(evaluated()).toEqual([]);
+    unbind();
+  });
+
+  it('paints the source page from its own slice, with no source catalog either', async () => {
+    const { mod } = await lazy(['index.html'], '/');
+    const unbind = bindDom(mod.verbaly, { root: document });
+    await settle();
+    expect(shown('p')).toBe('First release');
+    expect(evaluated()).toEqual([]);
+    unbind();
+  });
+
+  it('sends for the catalog when code asks for a key no page carries, quietly, then has it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { mod } = await lazy(['es', 'index.html'], '/es/');
+    expect(mod.verbaly.t('nav.more')).toBe('nav.more');
+    await settle();
+    await settle();
+    expect(mod.verbaly.t('nav.more')).toBe('Más');
+    expect(evaluated()).toEqual(['es']); // the page language had it, so the source never ran
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('missing key');
+    warn.mockRestore();
+  });
+
+  it('swaps to the source page under the ClientRouter and paints it from that page', async () => {
+    const { read, mod } = await lazy(['es', 'index.html'], '/es/');
+    const unbind = bindDom(mod.verbaly, { root: document });
+    swap(read('index.html'), '/');
+    await settle();
+    expect(mod.verbaly.locale).toBe('en');
+    expect(shown('p')).toBe('First release');
+    expect(evaluated()).toEqual([]);
+    unbind();
   });
 });
 

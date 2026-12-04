@@ -487,7 +487,7 @@ describe('the inline slice in the generated module', () => {
     const out = generateRuntimeModule(cfg, { inlineCatalog: true });
     expect(out).toContain('export function adoptPage(options)');
     // partial, or the second page would count as the whole catalog and hide what it lacks
-    expect(out).toContain('v.addMessages(slice.locale, slice.messages, { partial: true })');
+    expect(out).toContain('v.addMessages(l, slice.slices[l], { partial: l !== sourceLocale })');
     expect(generateDts({ a: 'Hi' }, { inlineCatalog: true })).toContain(
       'export function adoptPage',
     );
@@ -495,10 +495,24 @@ describe('the inline slice in the generated module', () => {
 
   it('reads the page slice and tells the runtime the locale is partial', () => {
     const out = generateRuntimeModule(cfg, { inlineCatalog: true });
-    expect(out).toContain('inlineMessages');
-    expect(out).toContain('partial: page ? [page.locale] : undefined');
-    // the source tree ships its catalog eagerly, so asking it for a slice would be wasted work
-    expect(out).toContain('if (!locale || locale === sourceLocale) return undefined;');
+    expect(out).toContain('inlineMessages(root, other)');
+    expect(out).toContain('partial: page ? Object.keys(page.slices).filter((l) => l !== "en")');
+    // a whole source catalog still takes the page block: a group the bundle left out is in it
+    expect(out).toContain('["en"]: { ...source, ...page.slices["en"] }');
+  });
+
+  it('loads the source catalog only when a miss asks, where every page carries its slice', () => {
+    const out = generateRuntimeModule(cfg, { inlineCatalog: true, lazySource: true });
+    expect(out).not.toContain('import source');
+    expect(out).toContain(`"en": () => import('@verbaly/app/locale/en')`);
+    expect(out).toContain('messages: page ? page.slices : undefined');
+    // the languages the page reads count as carried, so construction fetches none of them
+    expect(out).toContain('partial: page ? carried(page) : undefined');
+    expect(out).not.toContain('return source');
+  });
+
+  it('keeps the source catalog whole where pages carry no slice to stand in for it', () => {
+    expect(generateRuntimeModule(cfg, { lazySource: true })).toContain('import source from');
   });
 
   it('lets a caller override the locale, which is what SSR does every request', () => {

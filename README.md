@@ -16,7 +16,7 @@
   <a href="https://socket.dev/npm/package/verbaly"><img src="https://badge.socket.dev/npm/package/verbaly" alt="Socket supply chain security" /></a>
   <a href="https://scorecard.dev/viewer/?uri=github.com/verbaly-i18n/verbaly"><img src="https://api.scorecard.dev/projects/github.com/verbaly-i18n/verbaly/badge" alt="OpenSSF Scorecard" /></a>
   <a href="https://www.npmjs.com/package/verbaly#provenance"><img src="https://img.shields.io/badge/provenance-SLSA%20v1-3fb950?logo=npm" alt="published with npm provenance" /></a>
-  <img src="https://img.shields.io/badge/gzip-3.39KB-3fb950" alt="3.39KB gzip runtime" />
+  <img src="https://img.shields.io/badge/gzip-3.49KB-3fb950" alt="3.49KB gzip runtime" />
   <img src="https://img.shields.io/badge/dependencies-0-3fb950" alt="zero runtime dependencies" />
   <img src="https://img.shields.io/badge/types-included-3178C6?logo=typescript&logoColor=white" alt="TypeScript" />
   <a href="./LICENSE"><img src="https://img.shields.io/npm/l/verbaly?color=blue" alt="MIT" /></a>
@@ -53,7 +53,7 @@ t`Welcome back, ${name}`;
 t('ESsQIvlA', { name });
 ```
 
-The runtime that ships is **3.39 KB gzip** with zero dependencies, measured on every release by a gate in this repo (`pnpm --filter verbaly size`).
+The runtime that ships is **3.49 KB gzip** with zero dependencies, measured on every release by a gate in this repo (`pnpm --filter verbaly size`).
 
 ## Quick start
 
@@ -112,7 +112,7 @@ Studio serves your project over localhost: what is missing, what is broken, what
 |                           | **Verbaly**                                  | i18next                                 | Lingui                              | Paraglide                          |
 | ------------------------- | -------------------------------------------- | --------------------------------------- | ----------------------------------- | ---------------------------------- |
 | Type-safe keys & params   | ✅ Inferred from your text                   | Built in, from a declaration file       | Text in code, no keys to mistype    | A typed function per message       |
-| Runtime size (gzip)       | ✅ 3.39 KB, zero deps (6.22 with DOM + urls) | 15.5 KB (22.1 with React)               | 2.3 KB (4.4 with React)             | compiled, no shared runtime        |
+| Runtime size (gzip)       | ✅ 3.49 KB, zero deps (6.38 with DOM + urls) | 15.5 KB (22.1 with React)               | 2.3 KB (4.4 with React)             | compiled, no shared runtime        |
 | Key maintenance           | ✅ None, auto-extracted                      | Written by hand, synced by its CLI      | Extract → compile step              | By hand                            |
 | Dynamic / CMS content     | ✅ Real runtime path                         | Yes                                     | Yes                                 | Best with keys known at build time |
 | Plain HTML (no framework) | ✅ DOM interpreter                           | With a jQuery plugin                    | ❌                                  | ❌                                 |

@@ -2,7 +2,13 @@ import { mkdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import picomatch from 'picomatch';
 import { glob } from 'tinyglobby';
-import { alternateLinks, type RichLink, type TrailingSlash } from 'verbaly';
+import {
+  alternateLinks,
+  flatten,
+  type MessageTree,
+  type RichLink,
+  type TrailingSlash,
+} from 'verbaly';
 import { emptyCatalog, loadCatalogs } from '../catalog/catalog';
 import { extractProject } from '../scan/extract';
 import { shippedCatalogs } from '../scan/sync';
@@ -53,12 +59,69 @@ function isIndexable(html: string): boolean {
   return !REFRESH_META.test(html) && !NOINDEX_META.test(html);
 }
 
+// every quoted run, tried at each quote: a regex or a comment before it cannot hide the next one
+const STRING_LITERAL = /(?=(["'`])([^"'`\\\n]{1,200})\1)/g;
+// enough messages to tell a catalog chunk from code, and few enough to read thirty chunks fast
+const SAMPLE = 64;
+
+// a chunk that holds most of one language's messages, or names most keys, is a catalog
+function isCatalogChunk(
+  code: string,
+  catalogs: Record<string, Record<string, string>>,
+  keys: string[],
+  literals: Set<string>,
+): boolean {
+  const holdsMessages = Object.values(catalogs).some((catalog) => {
+    const sample = Object.values(catalog)
+      .filter((message) => message.length >= 4)
+      .slice(0, SAMPLE)
+      .map((message) => JSON.stringify(message).slice(1, -1));
+    return sample.filter((text) => code.includes(text)).length * 2 > sample.length;
+  });
+  const namesMost =
+    keys.length >= 10 && keys.filter((key) => literals.has(key)).length * 2 > keys.length;
+  return holdsMessages || namesMost;
+}
+
+// the keys the built JavaScript names as plain strings, outside the chunks that carry a catalog
+export function namedByClientCode(
+  scripts: string[],
+  catalogs: Record<string, Record<string, string>>,
+  keys: string[],
+): Set<string> {
+  const named = new Set<string>();
+  for (const code of scripts) {
+    const literals = new Set([...code.matchAll(STRING_LITERAL)].map((m) => m[2]!));
+    if (isCatalogChunk(code, catalogs, keys, literals)) continue;
+    for (const key of keys) if (literals.has(key)) named.add(key);
+  }
+  return named;
+}
+
 // a <title> with no key ships the source language everywhere, and it is most of a search result
 function headIsBound(html: string, attr: string): boolean {
   // a page that only redirects is never a search result, so its title is nobody's to translate
   if (REFRESH_META.test(html)) return true;
   const title = TITLE_TAG.exec(html);
   return title ? title[1]!.includes(attr) : true;
+}
+
+// the built JavaScript of the site, outside the trees the mirror writes, against every catalog
+async function clientCodeKeys(
+  site: string,
+  locales: string[],
+  catalogs: Record<string, MessageTree>,
+  sourceLocale: string,
+): Promise<string[]> {
+  const files = await glob('**/*.{js,mjs}', {
+    cwd: site,
+    absolute: true,
+    ignore: locales.map((locale) => `${locale}/**`),
+  });
+  const scripts = files.sort().map((file) => readFileSync(file, 'utf8'));
+  const flat = emptyCatalog<Record<string, string>>();
+  for (const [locale, catalog] of Object.entries(catalogs)) flat[locale] = flatten(catalog);
+  return [...namedByClientCode(scripts, flat, Object.keys(flat[sourceLocale] ?? {}))];
 }
 
 // mirrors the built site per locale: dist/index.html → dist/<locale>/index.html
@@ -113,6 +176,10 @@ export async function renderSite(
   // every page the mirror will hold, so a link into one of them can keep the visitor inside
   const pages = new Set(files.map((file) => publicPath(relativePath(site, file))));
 
+  // read once for the whole site: what the client code may ask for travels with every page
+  const inline = cfg.render.inlineCatalog === true;
+  const clientKeys = inline ? await clientCodeKeys(site, locales, catalogs, cfg.sourceLocale) : [];
+
   const unfilled = emptyCatalog<Set<string>>();
   const untranslatedHead: string[] = [];
   const urls: Array<{ rel: string; alternates: Alternate[] }> = [];
@@ -143,7 +210,8 @@ export async function renderSite(
             ? undefined
             : { prefix: `/${locale}`, base, pages, trailingSlash: cfg.trailingSlash },
         redirect: routed && locale === cfg.sourceLocale ? script : undefined,
-        inlineCatalog: cfg.render.inlineCatalog === true,
+        inlineCatalog: inline,
+        clientKeys,
       });
       for (const key of result.missing) (unfilled[locale] ??= new Set()).add(key);
       const out = locale === cfg.sourceLocale ? file : join(site, locale, rel);

@@ -14,7 +14,13 @@ import { createServer } from 'node:net';
 import { tmpdir } from 'node:os';
 import { delimiter, dirname, join, resolve } from 'node:path';
 import { setTimeout as sleep } from 'node:timers/promises';
+import { pathToFileURL } from 'node:url';
 import { pack, root, run, tryRun } from './tarballs.mjs';
+
+// the cookie a language control writes in the browser, which every server integration reads
+const { LOCALE_STORAGE_KEY } = await import(
+  pathToFileURL(join(root, 'packages', 'core', 'dist', 'index.js')).href
+);
 
 // the packages a starter installs, by folder
 const PACKAGES = [
@@ -124,17 +130,22 @@ function expectPainted(where, locale, page, extra = {}) {
   }
 }
 
-// a built single-page app, painted with no saved choice and with the second language saved
+// a built single-page app: no saved choice, the second language saved, and its language control
 function spa(dir, extra) {
-  for (const [locale, saved] of [
-    ['en', []],
-    ['es', ['es']],
+  for (const [where, locale, flags] of [
+    ['en, saved nothing', 'en', []],
+    ['es, saved es', 'es', ['es']],
+    ['es, after a click on the language control', 'es', ['--click']],
   ]) {
     const script = join(root, 'scripts', 'render-spa.mjs');
-    const out = run('node', [script, join(dir, 'dist'), ...saved], root, { timeout: 60_000 });
-    expectPainted(`${locale}, saved ${saved[0] ?? 'nothing'}`, locale, JSON.parse(out), extra);
+    const out = run('node', [script, join(dir, 'dist'), ...flags], root, { timeout: 60_000 });
+    const page = JSON.parse(out);
+    expectPainted(where, locale, page, extra);
+    if (flags.includes('--click') && page.saved !== locale) {
+      throw new Failure(`read ${where}`, `the choice saved is ${page.saved}, not ${locale}`);
+    }
   }
-  return 'en and es painted';
+  return 'en and es painted, and es after a click';
 }
 
 function freePort() {
@@ -186,22 +197,26 @@ function server(start) {
           await sleep(500);
         }
       }
-      for (const locale of ['en', 'es']) {
-        const response = await fetch(url, { headers: { 'accept-language': locale } });
+      // the last asks the way a browser does after a language control saved its choice
+      for (const [where, locale, headers] of [
+        ['en, Accept-Language en', 'en', { 'accept-language': 'en' }],
+        ['es, Accept-Language es', 'es', { 'accept-language': 'es' }],
+        [
+          'es, the saved choice over Accept-Language en',
+          'es',
+          { 'accept-language': 'en', cookie: `${LOCALE_STORAGE_KEY}=es` },
+        ],
+      ]) {
+        const response = await fetch(url, { headers });
         const html = await response.text();
-        if (!response.ok) throw new Failure(`read ${locale}`, `${response.status}\n${output}`);
+        if (!response.ok) throw new Failure(`read ${where}`, `${response.status}\n${output}`);
         const lang = /<html[^>]*\slang="([^"]*)"/.exec(html)?.[1];
-        expectPainted(
-          `${locale}, Accept-Language ${locale}`,
-          locale,
-          { text: textOf(html), lang },
-          extra,
-        );
+        expectPainted(where, locale, { text: textOf(html), lang }, extra);
       }
     } finally {
       stop(child);
     }
-    return 'en and es rendered by the server';
+    return 'en and es rendered by the server, and es from the saved choice';
   };
 }
 
@@ -225,15 +240,17 @@ const HOSTS = {
     wire: (dir) => edit(dir, 'vite.config.ts', VITE_PLUGIN),
     files: {
       'src/App.tsx': lines(
-        "import { useT } from '@verbaly/react';",
+        "import { useLocale, useT } from '@verbaly/react';",
         '',
         'export default function App() {',
         '  const t = useT();',
+        '  const [, setLocale] = useLocale();',
         "  const name = 'Ada';",
         '  return (',
         '    <main>',
         '      <h1>{t`Welcome back`}</h1>',
         '      <p>{t`Hello ${name}`}</p>',
+        "      <button data-switch onClick={() => setLocale('es')}>es</button>",
         '    </main>',
         '  );',
         '}',
@@ -266,8 +283,9 @@ const HOSTS = {
     files: {
       'src/App.vue': lines(
         '<script setup lang="ts">',
-        "import { useT } from '@verbaly/vue';",
+        "import { useLocale, useT } from '@verbaly/vue';",
         'const t = useT();',
+        'const locale = useLocale();',
         "const name = 'Ada';",
         '</script>',
         '',
@@ -275,6 +293,7 @@ const HOSTS = {
         '  <main>',
         '    <h1>{{ t`Welcome back` }}</h1>',
         '    <p>{{ t`Hello ${name}` }}</p>',
+        '    <button data-switch @click="locale = \'es\'">es</button>',
         '  </main>',
         '</template>',
       ),
@@ -300,14 +319,16 @@ const HOSTS = {
     files: {
       'src/App.svelte': lines(
         '<script lang="ts">',
-        "  import { useT } from '@verbaly/svelte';",
+        "  import { useLocale, useT } from '@verbaly/svelte';",
         '  const t = useT();',
+        '  const locale = useLocale();',
         "  const name = 'Ada';",
         '</script>',
         '',
         '<main>',
         '  <h1>{$t`Welcome back`}</h1>',
         '  <p>{$t`Hello ${name}`}</p>',
+        "  <button data-switch onclick={() => locale.set('es')}>es</button>",
         '</main>',
       ),
       'src/main.ts': lines(

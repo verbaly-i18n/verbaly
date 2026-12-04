@@ -428,6 +428,86 @@ describe('lazy loaders', () => {
     expect(calls).toBe(1); // the catalog is in, so a slice laid on top of it changes nothing
   });
 
+  it('calls a miss that sent for a catalog "not yet": no warning, and the repaint has it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v: Verbaly = createVerbaly({
+      locale: 'es-WA',
+      messages: { 'es-WA': { a: 'La A' } },
+      loaders: { 'es-WA': () => Promise.resolve({ a: 'La A', b: 'La B' }) },
+      partial: ['es-WA'],
+    });
+    expect(v.t('b')).toBe('b');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(v.t('b')).toBe('La B');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('warns once the catalog it sent for lands without the key', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v: Verbaly = createVerbaly({
+      locale: 'es-WB',
+      messages: { 'es-WB': { a: 'La A' } },
+      loaders: { 'es-WB': () => Promise.resolve({ a: 'La A' }) },
+      partial: ['es-WB'],
+    });
+    v.t('nowhere');
+    expect(warn).not.toHaveBeenCalled();
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(warn).toHaveBeenCalledWith(expect.stringContaining('missing key "nowhere" (es-WB)'));
+    warn.mockRestore();
+  });
+
+  it('asks every slice the chain still has before it calls a key missing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const calls: string[] = [];
+    const v: Verbaly = createVerbaly({
+      locale: 'es-WC',
+      fallback: 'en-WC',
+      messages: { 'es-WC': { a: 'La A' }, 'en-WC': {} },
+      loaders: {
+        'es-WC': () => (calls.push('es'), Promise.resolve({ a: 'La A', k: '' })),
+        'en-WC': () => (calls.push('en'), Promise.resolve({ a: 'A', k: 'Only english' })),
+      },
+      partial: ['es-WC', 'en-WC'],
+    });
+    expect(v.t('k')).toBe('k');
+    for (let i = 0; i < 4; i++) await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(['es', 'en']); // the page language first, the source only after it
+    expect(v.t('k')).toBe('Only english');
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('starts with no catalog at all when the page carried every language it reads', async () => {
+    const calls: string[] = [];
+    const loader = (locale: string, messages: Record<string, string>) => () => {
+      calls.push(locale);
+      return Promise.resolve(messages);
+    };
+    const v: Verbaly = createVerbaly({
+      locale: 'es',
+      fallback: 'en',
+      messages: { es: { a: 'La A', b: '' }, en: { b: 'B' } },
+      loaders: {
+        en: loader('en', { a: 'A', b: 'B', c: 'C' }),
+        es: loader('es', { a: 'La A', b: '' }),
+      },
+      partial: ['es', 'en'],
+    });
+    expect(v.t('a')).toBe('La A');
+    expect(v.t('b')).toBe('B'); // untranslated, and the page brought the source text with it
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual([]);
+    // a key no slice carried: the page language first, then the source on the next miss
+    v.t('c');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    v.t('c');
+    await new Promise((resolve) => setTimeout(resolve, 0));
+    expect(calls).toEqual(['es', 'en']);
+    expect(v.t('c')).toBe('C');
+  });
+
   it('loadLocale applies the catalog', async () => {
     const v = createVerbaly({
       locale: 'en',

@@ -379,6 +379,144 @@ describe('bindDom over a pre-rendered page', () => {
     expect(document.querySelector('h1')!.textContent).toBe('Hola mundo');
   });
 
+  it('writes nothing over a page already painted in its own language', () => {
+    document.documentElement.lang = 'es';
+    document.body.innerHTML =
+      '<h1 data-verbaly="title">Hola mundo</h1>' +
+      '<p data-verbaly="intro" data-verbaly-rich>Lee la <em>guía</em></p>' +
+      '<img data-verbaly-attr=\'{"alt":"title"}\' alt="Hola mundo">';
+    const v = createVerbaly({
+      locale: 'es',
+      fallback: 'en',
+      messages: {
+        en: { title: 'Hello world', intro: 'Read the <em>guide</em>' },
+        es: { title: 'Hola mundo', intro: 'Lee la <em>guía</em>' },
+      },
+    });
+    const writes = new MutationObserver(() => {});
+    writes.observe(document.body, {
+      childList: true,
+      subtree: true,
+      attributes: true,
+      characterData: true,
+    });
+    unbind = bindDom(v);
+    expect(writes.takeRecords().map((r) => `${r.type} ${(r.target as Element).tagName}`)).toEqual(
+      [],
+    );
+    writes.disconnect();
+  });
+
+  it('sends for a catalog a key is missing from, and says nothing when it lands with it', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    document.documentElement.lang = 'es';
+    document.body.innerHTML = '<p data-verbaly="later.b">La B</p>';
+    let calls = 0;
+    const v = createVerbaly({
+      locale: 'es',
+      messages: { es: { 'later.a': 'La A' } },
+      loaders: {
+        es: () => {
+          calls += 1;
+          return Promise.resolve({ 'later.a': 'La A', 'later.b': 'La B' });
+        },
+      },
+      partial: ['es'],
+    });
+    unbind = bindDom(v);
+    expect(document.querySelector('p')!.textContent).toBe('La B');
+    await tick();
+    await tick();
+    expect(calls).toBe(1);
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('kept the pre-rendered text');
+    warn.mockRestore();
+  });
+
+  it('keeps a text only the source has, asking the page language first, and says nothing', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    document.documentElement.lang = 'es';
+    document.body.innerHTML = '<p data-verbaly="chain.k">Only english</p>';
+    const calls: string[] = [];
+    const v = createVerbaly({
+      locale: 'es',
+      fallback: 'en',
+      messages: { es: { 'chain.a': 'La A' }, en: {} },
+      loaders: {
+        es: () => (calls.push('es'), Promise.resolve({ 'chain.a': 'La A', 'chain.k': '' })),
+        // a network answer, which lands after the check the page language's catalog woke up
+        en: () => (calls.push('en'), tick().then(() => ({ 'chain.k': 'Only english' }))),
+      },
+      partial: ['es', 'en'],
+    });
+    unbind = bindDom(v);
+    for (let i = 0; i < 6; i++) await tick();
+    expect(calls).toEqual(['es', 'en']);
+    expect(document.querySelector('p')!.textContent).toBe('Only english');
+    expect(warn.mock.calls.flat().join('\n')).not.toContain('kept the pre-rendered text');
+    warn.mockRestore();
+  });
+
+  it('never asks again for a catalog that failed, however often the page repaints', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    document.documentElement.lang = 'es';
+    document.body.innerHTML = '<p data-verbaly="broken.k">Texto</p>';
+    let calls = 0;
+    const v = createVerbaly({
+      locale: 'es',
+      messages: { es: { 'broken.a': 'La A' } },
+      loaders: {
+        es: () => {
+          calls += 1;
+          return Promise.reject(new Error('404'));
+        },
+      },
+      partial: ['es'],
+    });
+    unbind = bindDom(v);
+    await tick();
+    for (let i = 0; i < 3; i++) {
+      v.addMessages('es', { [`broken.x${i}`]: 'x' }); // a repaint, as a catalog landing makes
+      document.body.append(Object.assign(document.createElement('p'), { textContent: 'Más' }));
+      document.body.lastElementChild!.setAttribute('data-verbaly', `broken.n${i}`);
+      await tick();
+    }
+    expect(calls).toBe(1);
+    warn.mockRestore();
+  });
+
+  it('still says so when the catalog it sent for lands without the key', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    document.documentElement.lang = 'es';
+    document.body.innerHTML = '<p data-verbaly="nowhere.b">La B</p>';
+    const v = createVerbaly({
+      locale: 'es',
+      messages: { es: { 'nowhere.a': 'La A' } },
+      loaders: { es: () => Promise.resolve({ 'nowhere.a': 'La A' }) },
+      partial: ['es'],
+    });
+    unbind = bindDom(v);
+    await tick();
+    await tick();
+    expect(document.querySelector('p')!.textContent).toBe('La B');
+    expect(warn.mock.calls.flat().join('\n')).toContain('first: "nowhere.b"');
+    warn.mockRestore();
+  });
+
+  it('keeps the focus of a link inside a rich message the page already shows', () => {
+    document.documentElement.lang = 'es';
+    document.body.innerHTML =
+      '<p data-verbaly="read" data-verbaly-rich>Lee la <a href="/docs">guía</a></p>';
+    const v = createVerbaly({
+      locale: 'es',
+      messages: { es: { read: 'Lee la <docs>guía</docs>' } },
+    });
+    const link = document.querySelector('a')!;
+    link.focus();
+    unbind = bindDom(v, { richLinks: { docs: '/docs' } });
+    // a bind that lands after a keyboard user tabbed in must not drop them back to the top
+    expect(document.activeElement).toBe(link);
+  });
+
   it('stops trusting the dom after the first pass: a stale value loses to a real fallback', () => {
     document.documentElement.lang = 'es';
     document.body.innerHTML = '<h1 data-verbaly="title">Hola mundo</h1>';
@@ -463,16 +601,17 @@ describe('bindDom over a pre-rendered page', () => {
     expect(document.querySelector('h1')!.getAttribute('title')).toBe('Tema');
   });
 
-  it('names the key whose text it kept', () => {
+  it('names the key whose text it kept, once what the miss sent for has landed', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     document.body.innerHTML = '<h1 data-verbaly="notes.v2.title">Título</h1>';
     const v = createVerbaly({ locale: 'es', messages: { es: { nav: { docs: 'Docs' } } } });
     unbind = bindDom(v);
+    await tick();
     expect(warn).toHaveBeenCalledWith(expect.stringContaining('notes.v2.title'));
     warn.mockRestore();
   });
 
-  it('samples that report once per bind: a build-only group is hundreds of keys, not a bug', () => {
+  it('samples that report once per bind: a build-only group is hundreds of keys', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     document.body.innerHTML = Array.from(
       { length: 40 },
@@ -480,6 +619,7 @@ describe('bindDom over a pre-rendered page', () => {
     ).join('');
     const v = createVerbaly({ locale: 'es', messages: { es: { nav: { docs: 'Docs' } } } });
     unbind = bindDom(v);
+    await tick();
     expect(warn).toHaveBeenCalledTimes(1);
     expect(document.querySelectorAll('p')[39]!.textContent).toBe('Texto 39');
     warn.mockRestore();
@@ -788,6 +928,15 @@ describe('inlineMessages', () => {
     document.body.innerHTML =
       '<script data-verbaly-catalog type="application/json">{"a":"La A"}</script>';
     expect(inlineMessages(document)).toEqual({ a: 'La A' });
+  });
+
+  it('reads the block of one language by its name, and the page block by having none', () => {
+    document.body.innerHTML =
+      '<script data-verbaly-catalog="en" type="application/json">{"b":"B"}</script>' +
+      '<script data-verbaly-catalog type="application/json">{"a":"La A","b":""}</script>';
+    expect(inlineMessages(document)).toEqual({ a: 'La A', b: '' });
+    expect(inlineMessages(document, 'en')).toEqual({ b: 'B' });
+    expect(inlineMessages(document, 'pt')).toBeUndefined();
   });
 
   it('answers undefined on a page that carries none', () => {

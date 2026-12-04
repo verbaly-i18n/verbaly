@@ -15,6 +15,9 @@ import type {
   VerbalyOptions,
 } from './types';
 
+// a binding asks here after a miss, which needs no method on the public type
+export const chasers = new WeakMap<object, (key: string) => Promise<unknown>>();
+
 export function createVerbaly<const D extends DictionaryInput = DictionaryInput>(
   options: VerbalyOptions<D> = {},
 ): Verbaly<D> {
@@ -73,15 +76,20 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
 
   function translate(key: string, params: Params | undefined): string {
     const hit = lookup(key);
-    // a fallback hides a short slice: the source catalog answers for a key the page never got
-    if (partial.size > 0 && (hit === undefined || !partial.has(hit.from))) completePartial(key);
     if (hit === undefined) {
       const replacement = options.onMissing?.(key, locale);
       const value = typeof replacement === 'string' ? replacement : key;
-      if (!options.onMissing) warnOnce(`missing key "${key}" (${locale})`);
+      const at = locale;
+      const report = (found?: unknown): unknown =>
+        found || warnOnce(`missing key "${key}" (${at})`);
+      // a slice's catalog may hold it: each is asked in turn, and only none of them is a miss
+      const found = partial.size > 0 ? chase(key) : undefined;
+      if (!options.onMissing) void (found ? found.then(report) : report());
       options.onResolve?.({ key, locale, value, status: 'miss' });
       return value;
     }
+    // a fallback hides a short slice: the source catalog answers for a key the page never got
+    if (partial.size > 0 && !partial.has(hit.from)) completePartial(key);
     const value = formatNodes(parse(hit.msg, options.icu), { locale, params, formatters, key });
     options.onResolve?.({
       key,
@@ -119,8 +127,8 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
       tagged(strings, values);
 
   // fire and forget: the UI re-renders when it lands, and a failure reports instead of rejecting
-  function autoLoad(target: string): void {
-    loadLocale(target).catch(() => {});
+  function autoLoad(target: string): Promise<void> {
+    return loadLocale(target).catch(() => {});
   }
 
   function settle(loc: string): Promise<void> {
@@ -130,16 +138,28 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
   }
 
   // the slice lacked it, so the full catalog is worth fetching: once per locale, then repaint
-  function completePartial(key: string): void {
+  function completePartial(key: string): Promise<void> | undefined {
     for (const candidate of chain()) {
       if (!partial.has(candidate)) continue;
       // '' is an answer: the slice carried the key and this locale simply has no message for it
       if (dict[candidate]?.[key] !== undefined) return;
       partial.delete(candidate);
       loaded.delete(candidate);
-      autoLoad(candidate);
-      return;
+      return autoLoad(candidate);
     }
+  }
+
+  // after a miss: the catalog of each slice the chain still has, in turn, until one holds the key
+  function chase(key: string): Promise<unknown> {
+    // one another miss already sent for counts too: it is the same catalog on its way
+    const next = lookup(key)
+      ? undefined
+      : (completePartial(key) ??
+        chain()
+          .map((loc) => inFlight.get(loc))
+          .find(Boolean));
+    const again = (): Promise<unknown> => chase(key);
+    return next ? next.then(again, again) : Promise.resolve(lookup(key));
   }
 
   // the tag asked for keeps its reject; a base or fallback fills gaps and never blocks the switch
@@ -177,7 +197,7 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
     notify();
   }
 
-  return {
+  const self: Verbaly<D> = {
     get locale() {
       return locale;
     },
@@ -212,6 +232,8 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
       return hit ? { from: hit.from, source: hit.msg } : undefined;
     },
   };
+  chasers.set(self, chase);
+  return self;
 }
 
 function isTemplateStrings(value: unknown): value is TemplateStringsArray {

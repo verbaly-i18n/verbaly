@@ -1,4 +1,4 @@
-// paints a built single-page app as a browser would, with no browser: <dist> [saved locale]
+// paints a built single-page app as a browser would, no browser: <dist> [saved locale] [--click]
 import { readFileSync } from 'node:fs';
 import { createRequire } from 'node:module';
 import { join } from 'node:path';
@@ -12,7 +12,10 @@ const { LOCALE_STORAGE_KEY } = await import(
   pathToFileURL(join(root, 'packages', 'core', 'dist', 'index.js')).href
 );
 
-const [dist, saved] = process.argv.slice(2);
+const [dist, ...rest] = process.argv.slice(2);
+const saved = rest.find((arg) => !arg.startsWith('--'));
+// the language control the starter renders, pressed once the first paint holds still
+const click = rest.includes('--click');
 const html = readFileSync(join(dist, 'index.html'), 'utf8');
 const entry = /<script type="module"[^>]*\ssrc="\/?([^"]+)"/.exec(html)?.[1];
 if (!entry) throw new Error(`no module script in ${join(dist, 'index.html')}`);
@@ -37,16 +40,30 @@ for (const key of ['window', 'document', 'navigator', 'localStorage', 'location'
 }
 
 await import(pathToFileURL(join(dist, entry)).href);
-// the app paints after its language loads: wait for text that holds still for half a second
-const start = Date.now();
-let text = '';
-let still = 0;
-while (Date.now() - start < 10_000 && still < 5) {
-  await sleep(100);
-  const now = window.document.body.textContent.replace(/\s+/g, ' ').trim();
-  still = now && now === text ? still + 1 : 0;
-  text = now;
+
+// the app paints after its language loads: wait for new text that holds still for half a second
+async function painted(before = '') {
+  const start = Date.now();
+  let text = '';
+  let still = 0;
+  while (Date.now() - start < 10_000 && still < 5) {
+    await sleep(100);
+    const now = window.document.body.textContent.replace(/\s+/g, ' ').trim();
+    still = now && now !== before && now === text ? still + 1 : 0;
+    text = now;
+  }
+  return text;
 }
-console.log(JSON.stringify({ lang: window.document.documentElement.lang, text }));
+
+let text = await painted();
+if (click) {
+  const control = window.document.querySelector('[data-switch]');
+  if (!control) throw new Error(`no [data-switch] to press in: ${text.slice(0, 200)}`);
+  control.click();
+  text = await painted(text);
+}
+const lang = window.document.documentElement.lang;
+const choice = window.localStorage.getItem(LOCALE_STORAGE_KEY);
+console.log(JSON.stringify({ lang, text, saved: choice }));
 await window.happyDOM.close();
 process.exit(0);

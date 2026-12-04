@@ -1,3 +1,4 @@
+import { chasers } from './instance';
 import { narrowLocales } from './locale';
 import { parseTags, type TagNode } from './tags';
 import type { DictionaryInput, Params, Verbaly } from './types';
@@ -85,10 +86,16 @@ export const RICH_TAGS = [
 export const CATALOG_SCRIPT = 'data-verbaly-catalog';
 
 // the slice `verbaly render` inlined here, so a mirrored page needs no catalog over the network
-export function inlineMessages(root?: ParentNode): Record<string, string> | undefined {
+export function inlineMessages(
+  root?: ParentNode,
+  locale?: string,
+): Record<string, string> | undefined {
   const scope = root ?? (typeof document === 'undefined' ? undefined : document);
   if (!scope) return undefined;
-  const node = scope.querySelector(`script[${CATALOG_SCRIPT}]`);
+  // the page's own block has no value; one named after a language holds what the page falls back to
+  const node = [...scope.querySelectorAll(`script[${CATALOG_SCRIPT}]`)].find(
+    (el) => (el.getAttribute(CATALOG_SCRIPT) || undefined) === locale,
+  );
   if (!node?.textContent) return undefined;
   try {
     const parsed: unknown = JSON.parse(node.textContent);
@@ -194,10 +201,12 @@ export function bindDom<D extends DictionaryInput>(
     const hit = instance.inspect(key);
     // resolves nowhere: the raw key is never an improvement on the text the node already carries
     if (!hit) {
-      if (!reportedKept) {
+      // reported once each slice's catalog has been asked: one on its way may hold the key
+      void (chasers.get(instance)?.(key) ?? Promise.resolve(instance.has(key))).then((found) => {
+        if (found || reportedKept) return;
         reportedKept = true;
         warnOnce(`kept the pre-rendered text where no catalog has the key, first: "${key}"`);
-      }
+      });
       return true;
     }
     return trusted && hit.from !== instance.locale;
@@ -206,12 +215,14 @@ export function bindDom<D extends DictionaryInput>(
   function render(el: Element, trusted: boolean): void {
     const args = cachedArgs(el);
     const key = el.getAttribute(attr);
+    // only what changes is written: a page already painted in this language costs no layout
     if (key && !holdBack(key, el.textContent, trusted)) {
       const text = t(key, args);
       if (el.hasAttribute(richAttr)) {
-        el.textContent = '';
-        renderRich(el, parseTags(text), cachedLinks(el));
-      } else {
+        const next = el.cloneNode() as Element;
+        renderRich(next, parseTags(text), cachedLinks(el));
+        if (!next.isEqualNode(el)) el.replaceChildren(...next.childNodes);
+      } else if (el.textContent !== text) {
         el.textContent = text;
       }
     }
@@ -225,7 +236,7 @@ export function bindDom<D extends DictionaryInput>(
         const value = safeAttribute(name, t(attrKey, args));
         // a mistyped name throws in the DOM, and one element must not stop the rest of the page
         try {
-          if (value !== undefined) el.setAttribute(name, value);
+          if (value !== undefined && el.getAttribute(name) !== value) el.setAttribute(name, value);
         } catch {
           warnOnce(`${attrsAttr} names "${name}", which is not an attribute name`);
         }

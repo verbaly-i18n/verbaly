@@ -185,8 +185,9 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
 
     load: {
       filter: { id: RESOLVED_ID_FILTER },
-      handler(id) {
-        return loadVirtualModule(id, cfg, catalogs);
+      handler(id, options) {
+        // a client build's pages carry their slices; dev and the server render have none to read
+        return loadVirtualModule(id, cfg, catalogs, { lazySource: isBuild && !options?.ssr });
       },
     },
 

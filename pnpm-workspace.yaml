@@ -10,6 +10,8 @@ overrides:
   '@sveltejs/kit>cookie': '^0.7.2'
   # eslint and typescript-eslint ask ^10, outside their range: only lint loads it, pnpm lint pins it
   minimatch: '^11.0.1'
+  # standardwebhooks asks ^1.0.3, outside its range: only the SDK's unused webhook keys load it
+  'standardwebhooks>@stablelib/ed25519': '^2.1.1'
 audit:
   # osv-scanner.toml carries the same list for Scorecard, each entry with its reason and its date
   ignore:

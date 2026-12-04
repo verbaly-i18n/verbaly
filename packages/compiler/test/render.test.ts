@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../src/config/config';
 import { renderHtml } from '../src/emit/render';
-import { formatRenderWarnings, renderSite } from '../src/emit/site';
+import { formatRenderWarnings, namedByClientCode, renderSite } from '../src/emit/site';
 
 const CATALOGS = {
   en: {
@@ -550,9 +550,31 @@ describe('the slice a page carries', () => {
     expect(slice(html)).toEqual({ 'nav.aria': 'Menú principal' });
   });
 
-  it('writes nothing on the source tree, whose catalog already ships', () => {
+  it('carries a slice on the source tree too, so its catalog never has to ship whole', () => {
     const { html } = page('<h1 data-verbaly="home.title" data-verbaly-rich></h1>', 'en');
-    expect(html).not.toContain('data-verbaly-catalog');
+    expect(slice(html)).toEqual({ 'home.title': 'The build <em>gate</em>' });
+  });
+
+  it('carries an empty slice on a page that shows nothing: it needs no catalog either', () => {
+    expect(slice(page('<p>no text of ours</p>').html)).toEqual({});
+  });
+
+  it('carries what the client code names, in the page language, and skips what no catalog has', () => {
+    const { html, used } = renderHtml(
+      '<html><head></head><body><h1 data-verbaly="home.title"></h1></body></html>',
+      {
+        locale: 'es',
+        catalogs: CATALOGS,
+        sourceLocale: 'en',
+        inlineCatalog: true,
+        clientKeys: ['nav.aria', 'not.a.key'],
+      },
+    );
+    expect(used).toEqual(['home.title']); // what the page showed, which the report counts
+    expect(slice(html)).toEqual({
+      'home.title': 'El <em>gate</em> del build',
+      'nav.aria': 'Menú principal',
+    });
   });
 
   it('stays out of the page unless it is asked for', () => {
@@ -602,6 +624,9 @@ describe('the slice a page carries', () => {
     });
     expect(html).toContain('Only english'); // the visitor still reads the fallback
     expect(slice(html)).toEqual({ k: '' });
+    // and the page brings that fallback with it, so the source catalog never has to come
+    const fallback = /<script data-verbaly-catalog="en" type="application\/json">(.*?)<\/script>/s;
+    expect(JSON.parse(fallback.exec(html)![1]!)).toEqual({ k: 'Only english' });
   });
 
   it('is idempotent, so re-rendering a page does not stack blobs', () => {
@@ -990,6 +1015,29 @@ describe('renderSite: the head is half the page a search result shows', () => {
   });
 });
 
+describe('the keys the built client code names', () => {
+  const catalogs = {
+    en: { 'common.ok': 'OK', 'nav.menu': 'Menu', 'nav.long': 'A message long enough to sample' },
+    es: { 'common.ok': 'Vale', 'nav.menu': 'Menú', 'nav.long': 'Un mensaje lo bastante largo' },
+  };
+  const keys = Object.keys(catalogs.en);
+
+  it('counts a key whose message is short enough to turn up anywhere in the code', () => {
+    const code = 'const label=t("common.ok");const TOKEN="OK";';
+    expect([...namedByClientCode([code], catalogs, keys)]).toEqual(['common.ok']);
+  });
+
+  it('finds a key after a regex or a comment that holds a lone quote', () => {
+    const code = 'const strip=/"/g;/* it\'s */const label=t("nav.menu");';
+    expect([...namedByClientCode([code], catalogs, keys)]).toEqual(['nav.menu']);
+  });
+
+  it('leaves out a chunk that carries a catalog, written with its own quotes', () => {
+    const chunk = `export default{'common.ok':'OK','nav.menu':'Menu','nav.long':'A message long enough to sample'};`;
+    expect([...namedByClientCode([chunk], catalogs, keys)]).toEqual([]);
+  });
+});
+
 describe('renderSite', () => {
   it('mirrors pages per locale and fills source in place', async () => {
     const root = mkdtempSync(join(tmpdir(), 'verbaly-render-'));
@@ -1013,6 +1061,36 @@ describe('renderSite', () => {
     const es = readFileSync(join(dist, 'es', 'docs', 'index.html'), 'utf8');
     expect(es).toContain('lang="es"');
     expect(es).toContain('>Busca y encuentra<');
+  });
+
+  it('carries on every page the keys the built client code names, and not a catalog chunk', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-render-'));
+    const dist = join(root, 'dist');
+    mkdirSync(join(root, 'locales'), { recursive: true });
+    mkdirSync(join(dist, '_astro'), { recursive: true });
+    writeFileSync(join(root, 'locales', 'en.json'), JSON.stringify(CATALOGS.en));
+    writeFileSync(join(root, 'locales', 'es.json'), JSON.stringify(CATALOGS.es));
+    writeFileSync(
+      join(dist, 'index.html'),
+      '<html><head></head><body><h1 data-verbaly="home.hint">x</h1></body></html>',
+    );
+    // a script that asks for a key the page never shows, as an island or a dialog does
+    writeFileSync(join(dist, '_astro', 'menu.js'), 'export const label=()=>t("nav.aria");');
+    // the source catalog chunk names every key next to its message: that is no code asking
+    writeFileSync(join(dist, '_astro', 'en.js'), `export default ${JSON.stringify(CATALOGS.en)};`);
+
+    await renderSite(resolveConfig({ root, sourceLocale: 'en', render: { inlineCatalog: true } }));
+    const block = (file: string[]) =>
+      JSON.parse(
+        /<script data-verbaly-catalog type="application\/json">(.*?)<\/script>/s.exec(
+          readFileSync(join(dist, ...file), 'utf8'),
+        )![1]!,
+      ) as Record<string, string>;
+    expect(block(['es', 'index.html'])).toEqual({
+      'home.hint': 'Busca y encuentra',
+      'nav.aria': 'Menú principal',
+    });
+    expect(Object.keys(block(['index.html']))).toEqual(['home.hint', 'nav.aria']);
   });
 
   it('keeps the mirror navigable: its links point at its own pages', async () => {

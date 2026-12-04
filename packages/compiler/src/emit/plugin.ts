@@ -63,7 +63,7 @@ export interface ClientModules {
 export function clientModules(
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  options: Pick<RuntimeModuleOptions, 'localeImport' | 'extraExports'> = {},
+  options: Pick<RuntimeModuleOptions, 'localeImport' | 'extraExports' | 'lazySource'> = {},
 ): ClientModules {
   // filtered before the detectors run: a group that leaves the bundle takes its parsers with it
   const client = clientCatalogs(cfg, catalogs);
@@ -84,8 +84,9 @@ export function loadVirtualModule(
   id: string,
   cfg: ResolvedConfig,
   catalogs: Catalogs,
+  options: Pick<RuntimeModuleOptions, 'lazySource'> = {},
 ): string | undefined {
-  if (id === RESOLVED_VIRTUAL_ID) return clientModules(cfg, catalogs).runtime();
+  if (id === RESOLVED_VIRTUAL_ID) return clientModules(cfg, catalogs, options).runtime();
   if (id.startsWith(LOCALE_MODULE_PREFIX)) {
     return clientModules(cfg, catalogs).locale(id.slice(LOCALE_MODULE_PREFIX.length));
   }

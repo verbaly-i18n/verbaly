@@ -74,6 +74,23 @@ describe('a tool that only resolves the config, as svelte-check and Vitest do', 
   });
 });
 
+describe('where the source catalog waits for a miss', () => {
+  // only a client build: its pages carry their slices, which dev and the server render never read
+  it('is a client build of a site whose pages carry their slices, and nothing else', async () => {
+    const root = makeProject({ es: { a: 'A' }, en: { a: 'A' } });
+    const render = { inlineCatalog: true };
+    const module = async (command: 'serve' | 'build', ssr: boolean, options = { render }) => {
+      const { load } = await setup(root, command, options);
+      const call = load as unknown as (id: string, o: { ssr: boolean }) => string;
+      return call('\0virtual:verbaly', { ssr });
+    };
+    expect(await module('build', false)).not.toContain('import source');
+    expect(await module('build', true)).toContain('import source');
+    expect(await module('serve', false)).toContain('import source');
+    expect(await module('build', false, { render: {} } as never)).toContain('import source');
+  });
+});
+
 describe('languages set only in the plugin', () => {
   it('says verbaly check and extract will not see them', async () => {
     const root = makeProject({ es: {} });

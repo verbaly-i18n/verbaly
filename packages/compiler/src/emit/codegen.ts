@@ -19,23 +19,49 @@ export interface RuntimeModuleOptions {
   icu?: boolean;
   relative?: boolean;
   inlineCatalog?: boolean;
+  // the source catalog loads like any other: only a client build whose pages carry their slices
+  lazySource?: boolean;
 }
 
-// only under inlineCatalog: read the blob `verbaly render` left, and take the next page's own
-const SLICE_HELPERS = `function readSlice(root, path) {
-  const locale = readPath({ supported: locales, path });
-  if (!locale || locale === sourceLocale) return undefined;
-  const messages = inlineMessages(root);
-  return messages ? { locale, messages } : undefined;
+// only under inlineCatalog: read the blocks `verbaly render` left, and take the next page's own
+function sliceHelpers(cfg: ResolvedConfig, lazy: boolean): string {
+  const base = cfg.render.base ? `, base: ${JSON.stringify(cfg.render.base)}` : '';
+  // the source tree carries no prefix there, and it carries a slice of its own
+  const unprefixed = cfg.routing === 'prefix-except-source' ? 'sourceLocale' : 'undefined';
+  // a source catalog that ships whole is complete, and a slice only adds what it left out
+  const partial = lazy ? 'true' : 'l !== sourceLocale';
+  const carried = lazy
+    ? `
+// every language the page reads counts as carried, so nothing is fetched before a miss asks for it
+function carried(page) {
+  return locales.filter(
+    (l) => l in page.slices || l === sourceLocale || page.locale.startsWith(l + '-'),
+  );
 }
-
+`
+    : '';
+  return `function readSlice(root, path) {
+  const locale = readPath({ supported: locales, path${base} }) ?? ${unprefixed};
+  const own = locale ? inlineMessages(root) : undefined;
+  if (!own) return undefined;
+  // the page's language, then the text it falls back to, each under the language it is in
+  const slices = Object.create(null);
+  slices[locale] = own;
+  for (const other of locales) {
+    const more = other === locale ? undefined : inlineMessages(root, other);
+    if (more) slices[other] = more;
+  }
+  return { locale, slices };
+}
+${carried}
 export function adoptPage(options) {
   const slice = readSlice(options?.root, options?.path);
-  if (slice) v.addMessages(slice.locale, slice.messages, { partial: true });
+  if (slice) for (const l in slice.slices) v.addMessages(l, slice.slices[l], { partial: ${partial} });
   return slice ? slice.locale : undefined;
 }
 
 `;
+}
 
 // "__proto__": in an object literal sets the prototype; computed, it stays a key like any other
 function loaderKey(locale: string): string {
@@ -47,17 +73,33 @@ export function generateRuntimeModule(
   options: RuntimeModuleOptions = {},
 ): string {
   const importPath = options.localeImport ?? ((locale: string) => LOCALE_IMPORT + locale);
-  const others = cfg.locales.filter((locale) => locale !== cfg.sourceLocale);
+  const inline = options.inlineCatalog === true;
+  // every page carries what it shows, so the source catalog waits for a miss like any other
+  const lazy = inline && options.lazySource === true;
+  const loaded = lazy ? cfg.locales : cfg.locales.filter((locale) => locale !== cfg.sourceLocale);
   const src = JSON.stringify(cfg.sourceLocale);
-  const loaders = others
+  const loaders = loaded
     .map((locale) => `  ${loaderKey(locale)}: () => import(${singleQuoted(importPath(locale))}),`)
     .join('\n');
 
   // named in the import list only when a catalog uses them, so otherwise they tree-shake out
   const icu = options.icu ? ',\n  parseIcu' : '';
   const rel = options.relative ? ',\n  relativeFormatter' : '';
-  const slice = options.inlineCatalog ? ',\n  inlineMessages' : '';
-  const slices = options.inlineCatalog ? SLICE_HELPERS : '';
+  const slice = inline ? ',\n  inlineMessages' : '';
+  const slices = inline ? sliceHelpers(cfg, lazy) : '';
+  const sourceImport = lazy
+    ? ''
+    : `import source from ${singleQuoted(importPath(cfg.sourceLocale))};\n`;
+  // a whole source catalog takes the page's own block on top: a group the bundle left out is there
+  const messages = lazy
+    ? 'page ? page.slices : undefined'
+    : inline
+      ? `page ? { ...page.slices, [${src}]: { ...source, ...page.slices[${src}] } } : { [${src}]: source }`
+      : `{ [${src}]: source }`;
+  const carriedList = lazy
+    ? 'carried(page)'
+    : `Object.keys(page.slices).filter((l) => l !== ${src})`;
+  const partial = inline ? `\n    partial: page ? ${carriedList} : undefined,` : '';
 
   return `import {
   createVerbaly,
@@ -66,8 +108,7 @@ export function generateRuntimeModule(
   persistLocale,
   switchLocale as runSwitch${icu}${rel}${slice},
 } from 'verbaly';
-import source from ${singleQuoted(importPath(cfg.sourceLocale))};
-
+${sourceImport}
 export const sourceLocale = ${src};
 export const locales = ${JSON.stringify(cfg.locales)};
 export const routing = ${JSON.stringify(cfg.routing)};
@@ -99,8 +140,7 @@ ${loaders}
 };
 
 // raw catalog access: SSR integrations serialize it across the client boundary
-export async function loadMessages(locale) {
-  if (locale === ${src}) return source;
+export async function loadMessages(locale) {${lazy ? '' : `\n  if (locale === ${src}) return source;`}
   // own entries only: a locale named constructor must be a miss, not the Object function
   const loader = Object.prototype.hasOwnProperty.call(localeLoaders, locale)
     ? localeLoaders[locale]
@@ -109,18 +149,12 @@ export async function loadMessages(locale) {
 }
 
 ${slices}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
-export function createInstance(options) {${
-    options.inlineCatalog ? '\n  const page = readSlice();' : ''
-  }
+export function createInstance(options) {${inline ? '\n  const page = readSlice();' : ''}
   return createVerbaly({
-    locale: ${options.inlineCatalog ? `page ? page.locale : ${src}` : src},
+    locale: ${inline ? `page ? page.locale : ${src}` : src},
     fallback: ${src},
-    messages: ${
-      options.inlineCatalog
-        ? `page ? { [${src}]: source, [page.locale]: page.messages } : { [${src}]: source }`
-        : `{ [${src}]: source }`
-    },
-    loaders: localeLoaders,${options.inlineCatalog ? '\n    partial: page ? [page.locale] : undefined,' : ''}${options.icu ? '\n    icu: parseIcu,' : ''}
+    messages: ${messages},
+    loaders: localeLoaders,${partial}${options.icu ? '\n    icu: parseIcu,' : ''}
     ...options,${
       options.relative
         ? '\n    // merged, not spread over: passing your own formatters must not drop this one' +

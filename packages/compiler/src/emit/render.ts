@@ -55,6 +55,8 @@ interface RenderHtmlBase {
   mirror?: MirrorLinks;
   redirect?: RedirectScript;
   inlineCatalog?: boolean;
+  // keys the site's client code names: every page carries them, since any page may run that code
+  clientKeys?: Iterable<string>;
 }
 
 // one of the two, never both: an instance already carries the catalogs it was built from
@@ -240,23 +242,30 @@ export function renderHtml(html: string, options: RenderHtmlOptions): RenderHtml
 
   if (options.alternates?.length) injectAlternates(ms, html, options.alternates);
   if (options.redirect) injectRedirect(ms, html, options.redirect);
-  // the source catalog always ships eagerly, so its own tree gains nothing from a slice
-  if (options.inlineCatalog && options.locale !== sourceLocale) {
-    const slice = pageSlice(v, options.locale, used);
-    if (Object.keys(slice).length > 0) injectCatalog(ms, html, slice);
+  // every page, the source tree too: the browser then needs no whole catalog to paint any of them
+  if (options.inlineCatalog) {
+    const carried = new Set(used);
+    for (const key of options.clientKeys ?? []) if (v.has(key)) carried.add(key);
+    injectCatalog(ms, html, pageSlices(v, options.locale, carried));
   }
 
   return { html: ms.toString(), missing: [...missing], used: [...used] };
 }
 
-// every key the page used, '' where the locale falls back: a short slice is not an empty message
-function pageSlice(v: Verbaly, locale: string, used: Set<string>): Record<string, string> {
-  const slice = emptyCatalog();
-  for (const key of used) {
+// the page's language first, '' where it falls back, and the text it falls back to under its own
+function pageSlices(
+  v: Verbaly,
+  locale: string,
+  keys: Set<string>,
+): Record<string, Record<string, string>> {
+  const slices = emptyCatalog<Record<string, string>>();
+  slices[locale] = emptyCatalog();
+  for (const key of keys) {
     const found = v.inspect(key);
-    slice[key] = found?.from === locale ? found.source : '';
+    slices[locale]![key] = found?.from === locale ? found.source : '';
+    if (found && found.from !== locale) (slices[found.from] ??= emptyCatalog())[key] = found.source;
   }
-  return slice;
+  return slices;
 }
 
 // the author's canonical in either form: /about and /about/ are one page however the site ends
@@ -410,12 +419,22 @@ function injectAlternates(ms: MagicString, html: string, alternates: Alternate[]
   betweenMarkers(ms, html, [HREFLANG_OPEN, HREFLANG_CLOSE], links, 'last');
 }
 
-// inlines the slice this page needs, so a mirrored page fetches no catalog at all
-function injectCatalog(ms: MagicString, html: string, messages: Record<string, string>): void {
-  // <!-- opens a state where the closing </script> no longer closes, and JSON has no escape for it
-  const json = JSON.stringify(messages).replace(/<\//g, '<\\/').replace(/<!--/g, '\\u003c!--');
-  const tag = `<script ${CATALOG_SCRIPT} type="application/json">${json}</script>`;
-  betweenMarkers(ms, html, [CATALOG_OPEN, CATALOG_CLOSE], tag, 'last');
+// the page's language in a block with no name, the text it falls back to in one named for its own
+function injectCatalog(
+  ms: MagicString,
+  html: string,
+  slices: Record<string, Record<string, string>>,
+): void {
+  const [page, ...others] = Object.keys(slices);
+  const tags = [page, ...others].map((locale) => {
+    // <!-- opens a state where </script> no longer closes, and JSON has no escape for it
+    const json = JSON.stringify(slices[locale!])
+      .replace(/<\//g, '<\\/')
+      .replace(/<!--/g, '\\u003c!--');
+    const name = locale === page ? CATALOG_SCRIPT : `${CATALOG_SCRIPT}="${escapeAttr(locale!)}"`;
+    return `<script ${name} type="application/json">${json}</script>`;
+  });
+  betweenMarkers(ms, html, [CATALOG_OPEN, CATALOG_CLOSE], tags.join(''), 'last');
 }
 
 // three attributes share this parser, so the report names the one that is actually malformed
