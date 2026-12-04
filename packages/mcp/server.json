@@ -6,13 +6,13 @@
     "url": "https://github.com/verbaly-i18n/verbaly",
     "source": "github"
   },
-  "version": "0.88.0",
+  "version": "0.89.0",
   "websiteUrl": "https://verbaly.dev/docs/guide/agents",
   "packages": [
     {
       "registryType": "npm",
       "identifier": "@verbaly/mcp",
-      "version": "0.88.0",
+      "version": "0.89.0",
       "transport": {
         "type": "stdio"
       }
