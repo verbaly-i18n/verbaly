@@ -8,6 +8,60 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.90.0] · 2026-12-07
+
+**Your coding agent knows how your project translates from the start.** The setup command now leaves it a short note, in the file it already reads. Breaking: nothing.
+
+### Highlights
+
+- **The setup explains your project to your coding agent.** If you have an `AGENTS.md` or a `CLAUDE.md`, `npx verbaly init` adds a few lines at the end about how to write and translate text.
+- **An agent's translations still wait for you.** The note tells it to save them for review and to leave the approval to a person.
+- **No more false errors in Astro and Nuxt.** A text you had just written could show up as missing when you checked your code.
+
+### Added
+
+- **`verbaly init` tells a coding agent about the cycle (`@verbaly/compiler`, `@verbaly/mcp`).** An agent with neither the skill nor the MCP server only reads `AGENTS.md`, and nothing there said how the project translates. `init` now appends one section, `## Translations (Verbaly)`, to an `AGENTS.md` at the root, and to a `CLAUDE.md` that does not send its reader there. It names the project's own source catalog, `extract` and `check`, the two ways to save drafts (`verbaly_write_drafts`, or `export --missing --format csv` and `import --draft`), and that approving is a person's job.
+  - It only appends, and keeps the line endings of the file. It creates no file, and never touches one that already names Verbaly, so running `init` again adds nothing.
+  - A file it cannot write, or one that is not UTF-8 (what `>` writes in Windows PowerShell), stays as it is and is named in the next steps.
+  - With no such file, the last next step is `npx skills add verbaly-i18n/verbaly`.
+  - `InitResult` gains `agents`, the files that got the section in this run. `verbaly_init` runs the same function, and its answer and its `outputSchema` carry the field.
+
+### Fixed
+
+- **Astro and Nuxt typed only the keys of the catalog (`@verbaly/astro`, `@verbaly/nuxt`).** Both wrote their types from the source catalog alone, while `typegen` and `doctor` read the text that ships. With a `t.id('hero.title')` in the code that no dev server had extracted yet, `astro sync` wrote types without the key, so a `t('hero.title')` was a type error, `doctor` called the types stale, and the fix it names (`verbaly typegen`) was undone by the next `astro sync`. Both now go through `extractProject` and `shippedCatalogs`, and still write no catalog.
+
+### Changed
+
+- **The Agent Skill says what `init` does with those files** (`skills/verbaly`, and its copy in `plugins/verbaly`).
+- **No `overrides` left in `pnpm-workspace.yaml` (repository only).** Every dependent now asks for a good version by itself. The one for `cookie` had become a downgrade: SvelteKit asks `^2.0.1` since 3.4.1 at the latest, and the override held it at 0.7.2 in this repository's tests. The one for `@stablelib/ed25519` had nothing left to act on: the new SDK resolves `standardwebhooks` 1.3.0, which does not use it. `pnpm audit` is clean without them.
+- **Dependencies (repository only).** `@anthropic-ai/sdk` 1.17.0, `@sveltejs/kit` 3.5.0, `svelte` 5.60.2, `@sveltejs/vite-plugin-svelte` 7.3.3, `vue` 3.5.47, `preact` 11.3.0, `i18next` 27.2.11 (the bench) and `prettier` 3.10.2. In the workflows, `codeql-action` 4.39.5 and `cosign-installer` 4.1.4, each SHA checked against its tag.
+
+### Notes
+
+- **How it was found.** The types were a watched debt with no repro: opening this release, a real `astro sync` followed by `tsc` gave TS2345, and Nuxt's hook wrote the same incomplete file. The section for agents was the first step of the AI plan's sixth phase, and its text was approved by Aron. i18next has had an opt-in note for agents (`init --agent-note`).
+- **Checked for real:** `astro sync` and then `tsc`, green, with the catalog untouched; `nuxi prepare` in the official starter, with a key only the code has; and the path without the MCP server, where `import --draft` leaves drafts, `check` passes and `check --drafts` stops. Next's and Astro's official templates already ship an `AGENTS.md`, and the section sits after theirs once the build has run.
+- **The cost:** one more scan per start in Astro and Nuxt, 38 to 85 ms at 200 modules and 293 to 356 ms at 1 500, on Windows.
+- **The review** (`/code-review` at high): five findings, three fixed. A read-only `AGENTS.md` and a UTF-16 one were skipped without a word, and an override was dead, which led to the other three. Two left, with their reason: any mention of "verbaly" in the file counts as told, the price of never repeating the section; and the extra scan, at the cost above.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): fourteen. Twelve for the section (once, the import, the link, UTF-16, the line endings, the gap, the catalog's name, a folder with that name, a write that fails, the skill step, the CLI line and the MCP line), and one each for Astro and Nuxt.
+- **A test that failed twice, and why (repository only).** `next/test/watch.test.ts` ("re-extracts on a source change") ran out of its 5 s twice on this Windows machine, under a full `pnpm test`. In the second one three unrelated suites stalled together for some 13 s (Astro 15.2 s instead of 1.2, the MCP server 17.3 instead of 3.9, Next 16.7 instead of 5.5), so the event was late, not lost: with timestamps in the test, seven more full runs heard it within 65 ms. The watcher did not change. The test now waits up to 20 s, which a late event meets and a lost one never does.
+- **Sizes** (`pnpm --filter verbaly size`): the same as 0.89.0, `createVerbaly` alone 3.49 KB, a real app 6.38 KB, the canary 8.23 KB, devtools 1.60 KB. The core did not change.
+- **Tests:** 2 305 under `pnpm test` and 1 skipped on Windows (the permissions pin), 11 more than 0.89.0 (2 294). **2 309 under `pnpm coverage`** and 1 skipped, with 97.59% of lines covered (0.89.0: 97.57%).
+- **Bench:** 16.7x, 10.0x, 3.7x and 3.6x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 11.3 million lookups a second. The build receipt at 200 modules +101 ms, at 1 500 modules +836 ms with the scan at 444 ms (0.89.0: +77 and +479 ms, scan 269 ms): the compiler's scan and gate did not change, and this machine moves that much between days (0.88.0 measured +935).
+- **The differential** (0.89.0 from npm against this build): nothing differs on verbaly-web (6 324 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): the four shapes green. **The starters** (`pnpm starters`): the seven green in 301 s, with Vite 8.4.1, React 19.3.1, Vue 3.5.47, Svelte 5.60.2, SvelteKit 3.5.0, Next 16.5.1 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.4.14.
+- **Dependencies:** `pnpm outdated -r` empty and `pnpm audit` clean.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`). **Real consumers from those tarballs:** verbaly-web builds and passes its `check`, the portfolio passes `check` and `next build`, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, the MCP bin answers `tools/list` in the order of the cycle, and the seven starters pass in 182 s. `verbaly translate` from the CLI was not run again: the provider code did not change.
+- **CI:** the macOS job of the code push was cancelled twice before it started, because GitHub had no macOS machine free. The third attempt ran the suite, green, and the push that bumps waited for it.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.90.0 block with three highlights.
+- **The CLI page, in the three languages:** `docs_cli.p_init` or a new paragraph next to it says that `init` adds a short section to an `AGENTS.md` or `CLAUDE.md` at the root, once, creates none, and names the skill when there is neither. `docs_cli.p_init_safe` stays true: a config or a catalog already there is left as it is.
+- **The agents page, in the three languages:** a short paragraph says the same from the agent's side, and `docs_agents.td_t_init` adds it to what `verbaly_init` does.
+- **The skill the site serves:** copy `skills/verbaly/SKILL.md` to `public/.well-known/agent-skills/verbaly/SKILL.md`.
+- **The link to the Gemini CLI gallery** on the agents page (`docs_agents.p_extension`) is already written in verbaly-web and needs no version.
+- No size figure, option or command changed, and no MCP tool was added or renamed. Studio's words did not change, so the agents scene on the home stays as it is.
+
 ## [0.89.0] · 2026-12-03
 
 **Pages translated ahead of time download much less.** Each page now brings the text it shows, and the rest of your site's text stays on the server until something asks for it. Breaking: nothing.

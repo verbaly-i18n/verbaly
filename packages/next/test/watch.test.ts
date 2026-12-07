@@ -21,7 +21,9 @@ function makeProject() {
   return compiler.resolveConfig({ root, sourceLocale: 'en', locales: ['en'] });
 }
 
-const COMPILER_TIMEOUT = 30_000;
+// a stalled disk delivers an event seconds late, and a lost one never comes: only that one fails
+const EVENT = 20_000;
+const COMPILER_TIMEOUT = 90_000;
 
 // a loaded machine delays the sync's own follow-up refresh, so wait until the count stops moving
 async function quiet(count: () => number, window = 600, limit = 10_000): Promise<number> {
@@ -50,7 +52,7 @@ async function startLive(base: typeof compiler, cfg: compiler.ResolvedConfig): P
       writeFileSync(join(cfg.root, 'src', 'probe.txt'), String(Date.now()));
       expect(heard).toContain('src/probe.txt');
     },
-    { timeout: 5000, interval: 100 },
+    { timeout: EVENT, interval: 100 },
   );
 }
 
@@ -67,11 +69,11 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
         >;
         expect(Object.values(en)).toContain('Fresh text');
       },
-      { timeout: 5000 },
+      { timeout: EVENT },
     );
     await vi.waitFor(
       () => expect(existsSync(join(generatedDir(cfg.root), 'index.js'))).toBe(true),
-      { timeout: 5000 },
+      { timeout: EVENT },
     );
   });
 
@@ -100,10 +102,10 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
         expect(warn.mock.calls.map((c) => c.join(' ')).join('\n')).toContain(
           'live extraction paused: boom',
         ),
-      { timeout: 5000 },
+      { timeout: EVENT },
     );
     writeFileSync(join(cfg.root, 'src', 'b.tsx'), 'export const b = t`Two`;\n');
-    await vi.waitFor(() => expect(calls).toBeGreaterThan(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(calls).toBeGreaterThan(1), { timeout: EVENT });
   });
 
   // Proved able to fail with the old warn: it printed the Error with a stack and a code frame.
@@ -112,7 +114,7 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await startLive(compiler, cfg);
     writeFileSync(join(cfg.root, 'locales', 'en.json'), '{ "half": ');
-    await vi.waitFor(() => expect(warn).toHaveBeenCalled(), { timeout: 5000 });
+    await vi.waitFor(() => expect(warn).toHaveBeenCalled(), { timeout: EVENT });
     const [line, ...rest] = warn.mock.calls[0]!;
     expect(rest).toEqual([]);
     expect(String(line)).toMatch(
@@ -134,10 +136,10 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     } as typeof compiler;
     await startLive(slow, cfg);
     writeFileSync(join(cfg.root, 'src', 'a.tsx'), 'export const a = t`One`;\n');
-    await vi.waitFor(() => expect(runs).toBe(1), { timeout: 5000 });
+    await vi.waitFor(() => expect(runs).toBe(1), { timeout: EVENT });
     // first run sleeps: this change must queue and produce a second run
     writeFileSync(join(cfg.root, 'src', 'b.tsx'), 'export const b = t`Two`;\n');
-    await vi.waitFor(() => expect(runs).toBe(2), { timeout: 8000 });
+    await vi.waitFor(() => expect(runs).toBe(2), { timeout: EVENT });
   });
 
   it('ignores its own generated writes and catalog noise it did not cause', async () => {
@@ -152,7 +154,7 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     } as typeof compiler;
     await startLive(counting, cfg);
     writeFileSync(join(cfg.root, 'src', 'a.tsx'), 'export const a = t`One`;\n');
-    await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: 5000 });
+    await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
     const settled = await quiet(() => runs);
     // .verbaly, .next, node_modules and .d.ts writes must never retrigger
     mkdirSync(join(cfg.root, '.next'), { recursive: true });
@@ -179,7 +181,7 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     } as typeof compiler;
     await startLive(counting, cfg);
     writeFileSync(join(cfg.root, 'locales', 'en.json'), '{"hand":"Edited"}');
-    await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: 5000 });
+    await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
   });
 
   it('stopWatcher is safe on an unknown root', () => {
