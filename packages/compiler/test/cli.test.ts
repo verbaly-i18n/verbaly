@@ -750,6 +750,16 @@ describe('runCli: init', () => {
     expect(existsSync(join(root, 'locales', 'es.json'))).toBe(true);
   });
 
+  it('says which file now tells a coding agent about the cycle', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-cli-'));
+    writeFileSync(join(root, 'AGENTS.md'), '# My app\n');
+    await runCli(['init', '--root', root]);
+    expect(output(log)).toContain('coding agents: added a Verbaly section to AGENTS.md');
+    log.mockClear();
+    await runCli(['init', '--root', root]);
+    expect(output(log)).not.toContain('coding agents:');
+  });
+
   it('keeps existing files on a second run', async () => {
     const root = mkdtempSync(join(tmpdir(), 'verbaly-cli-'));
     await runCli(['init', '--root', root]);

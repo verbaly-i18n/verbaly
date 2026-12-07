@@ -1,10 +1,12 @@
 import {
   counted,
+  extractProject,
   generateDts,
   loadCatalogs,
   loadConfig,
   formatRenderWarnings,
   renderSite,
+  shippedCatalogs,
   type RenderConfig,
 } from '@verbaly/compiler';
 import verbalyVite, { type ViteVerbalyOptions } from '@verbaly/vite';
@@ -100,10 +102,12 @@ export default function verbaly(options: VerbalyAstroOptions = {}): VerbalyAstro
         buildOutput = options.buildOutput;
         // types go to Astro's own slot (.astro/), no file in the project
         const cfg = await loadConfig(root, vite, { plugin: true });
+        // astro sync and astro check stop here, so the code's keys have to be in already
+        const shipped = shippedCatalogs(cfg, loadCatalogs(cfg), await extractProject(cfg));
         const url = options.injectTypes({
           filename: 'verbaly.d.ts',
           // the same options writeDts passes, so the CLI and dev write this very content
-          content: generateDts(loadCatalogs(cfg)[cfg.sourceLocale] ?? {}, {
+          content: generateDts(shipped[cfg.sourceLocale] ?? {}, {
             inlineCatalog: cfg.render.inlineCatalog === true,
             locales: cfg.locales,
           }),

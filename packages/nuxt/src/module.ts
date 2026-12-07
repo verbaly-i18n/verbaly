@@ -1,4 +1,10 @@
-import { loadCatalogs, loadConfig, writeDts } from '@verbaly/compiler';
+import {
+  extractProject,
+  loadCatalogs,
+  loadConfig,
+  shippedCatalogs,
+  writeDts,
+} from '@verbaly/compiler';
 import verbalyVite, { type ViteVerbalyOptions } from '@verbaly/vite';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -54,7 +60,9 @@ function verbalyModule(inlineOptions: VerbalyNuxtOptions | undefined, nuxt: Nuxt
   nuxt.hook('prepare:types', async ({ references }) => {
     const cfg = await loadConfig(nuxt.options.rootDir, vite, { plugin: true });
     if (cfg.dts === false) return;
-    writeDts(cfg, loadCatalogs(cfg)[cfg.sourceLocale] ?? {});
+    // nuxi prepare and nuxi typecheck stop here, so the code's keys have to be in already
+    const shipped = shippedCatalogs(cfg, loadCatalogs(cfg), await extractProject(cfg));
+    writeDts(cfg, shipped[cfg.sourceLocale] ?? {});
     references.push({ path: cfg.dts });
   });
 

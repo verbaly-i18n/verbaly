@@ -235,6 +235,32 @@ describe('verbaly astro integration', () => {
     expect(readFileSync(target, 'utf8')).toBe(injected?.content);
   });
 
+  it('types a key only the code has, since astro sync and astro check stop at these types', async () => {
+    const { root } = makeProject();
+    mkdirSync(join(root, 'src', 'pages'), { recursive: true });
+    writeFileSync(
+      join(root, 'src', 'pages', 'index.astro'),
+      "---\nimport { t } from 'verbaly/app';\n---\n<h1>{t.id('hero.title')`Welcome`}</h1>\n",
+    );
+    let injected: { content: string } | undefined;
+    const integration = verbaly();
+    await integration.hooks['astro:config:setup']({
+      config: { root: pathToFileURL(root + '/') },
+      updateConfig: () => undefined,
+    });
+    await integration.hooks['astro:config:done']({
+      buildOutput: 'static',
+      injectTypes: (t) => {
+        injected = t;
+        return fakeInjectTypes(root)(t);
+      },
+    });
+    expect(injected?.content).toContain('"greet"');
+    expect(injected?.content).toContain('"hero.title"');
+    // a config that is only read writes no catalog
+    expect(readFileSync(join(root, 'locales', 'en.json'), 'utf8')).toBe('{"greet":"Hello"}');
+  });
+
   it('mirrors the built site per locale when render is enabled', async () => {
     const { root, dist } = makeProject();
     const log = vi.spyOn(console, 'log').mockImplementation(() => undefined);

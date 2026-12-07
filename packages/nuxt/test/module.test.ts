@@ -1,5 +1,5 @@
 import type { NuxtModule } from '@nuxt/schema';
-import { existsSync, mkdtempSync, readFileSync, rmSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
@@ -112,6 +112,26 @@ describe('verbalyModule', () => {
     expect(references).toEqual([{ path: file }]);
     expect(readFileSync(file, 'utf8')).toContain('verbaly');
     expect(existsSync(join(root, 'verbaly.d.ts'))).toBe(false); // never in the project root
+  });
+
+  it('types a key only the code has, since nuxi typecheck stops at these types', async () => {
+    const root = tempRoot();
+    mkdirSync(join(root, 'app', 'pages'), { recursive: true });
+    mkdirSync(join(root, 'locales'));
+    writeFileSync(join(root, 'locales', 'en.json'), '{"greet":"Hello"}');
+    writeFileSync(
+      join(root, 'app', 'pages', 'index.vue'),
+      "<script setup>\nconst t = useT();\n</script>\n<template><h1>{{ t.id('hero.title')`Welcome` }}</h1></template>\n",
+    );
+    const { nuxt, hooks } = makeNuxt(undefined, root);
+    verbalyModule(undefined, nuxt);
+    await hooks['prepare:types']!({ references: [] });
+
+    const types = readFileSync(join(root, '.nuxt', 'verbaly.d.ts'), 'utf8');
+    expect(types).toContain('"greet"');
+    expect(types).toContain('"hero.title"');
+    // preparing the types writes no catalog
+    expect(readFileSync(join(root, 'locales', 'en.json'), 'utf8')).toBe('{"greet":"Hello"}');
   });
 
   it('an explicit dts option wins over the slot', async () => {

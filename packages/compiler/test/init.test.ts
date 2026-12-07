@@ -1,7 +1,15 @@
-import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import fs, {
+  existsSync,
+  linkSync,
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  writeFileSync,
+} from 'node:fs';
+import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { loadConfig } from '../src/config/config';
 import { detectHost } from '../src/config/host';
 import { init } from '../src/project/init';
@@ -87,7 +95,7 @@ describe('init', () => {
   it('says how to add a language when the project starts with only its source', async () => {
     const root = makeRoot();
     writeFileSync(join(root, 'package.json'), '{"devDependencies":{"vite":"^8.0.0"}}');
-    expect((await init({ root })).next.at(-1)).toBe(
+    expect((await init({ root })).next).toContain(
       "add a language: locales: ['en', 'es'] in verbaly.config.mjs, then npx verbaly extract",
     );
     const two = makeRoot();
@@ -161,6 +169,7 @@ describe('init in a project that already translates', () => {
     expect(result.next).toEqual([
       'add verbaly() to the plugins in vite.config',
       'port the i18next and react-i18next catalogs: npx verbaly migrate reports, --write applies',
+      'using a coding agent? npx skills add verbaly-i18n/verbaly teaches it this cycle',
     ]);
   });
 
@@ -249,5 +258,121 @@ describe('init: what it writes into the config is a string, whatever it holds', 
     await init({ root, dir: "l'app/locales" });
     const cfg = await loadConfig(root);
     expect(cfg.dir).toBe(join(root, "l'app/locales"));
+  });
+});
+
+describe('init: what it tells a coding agent', () => {
+  const SKILL = 'npx skills add verbaly-i18n/verbaly';
+  const read = (root: string, file: string) => readFileSync(join(root, file), 'utf8');
+
+  it('adds a section at the end of an AGENTS.md, with the folder and language of the project', async () => {
+    const root = makeRoot();
+    writeFileSync(join(root, 'AGENTS.md'), '# My app\n\nUse tabs.');
+    const result = await init({ root, dir: 'i18n', sourceLocale: 'es' });
+    expect(result.agents).toEqual(['AGENTS.md']);
+    const text = read(root, 'AGENTS.md');
+    expect(text.startsWith('# My app\n\nUse tabs.\n\n## Translations (Verbaly)\n\n- ')).toBe(true);
+    expect(text).toContain('`i18n/es.json`');
+    expect(text).toContain('Never run `verbaly review --approve`');
+    expect(text.endsWith('https://verbaly.dev/llms.txt\n')).toBe(true);
+    // the file already says it, so the skill is not offered on top
+    expect(result.next.join(' ')).not.toContain(SKILL);
+  });
+
+  it('adds it once, and leaves a file that already names Verbaly as it is', async () => {
+    const root = makeRoot();
+    writeFileSync(join(root, 'AGENTS.md'), '# My app\n');
+    await init({ root });
+    const once = read(root, 'AGENTS.md');
+    const again = await init({ root });
+    expect(again.agents).toEqual([]);
+    expect(read(root, 'AGENTS.md')).toBe(once);
+    expect(again.next.join(' ')).not.toContain(SKILL);
+
+    const own = makeRoot();
+    writeFileSync(join(own, 'AGENTS.md'), 'Texts go through verbaly.\n');
+    expect((await init({ root: own })).agents).toEqual([]);
+    expect(read(own, 'AGENTS.md')).toBe('Texts go through verbaly.\n');
+  });
+
+  it('writes in a CLAUDE.md too, unless it already sends its reader to AGENTS.md', async () => {
+    const alone = makeRoot();
+    writeFileSync(join(alone, 'CLAUDE.md'), '# Rules\n');
+    expect((await init({ root: alone })).agents).toEqual(['CLAUDE.md']);
+
+    const both = makeRoot();
+    writeFileSync(join(both, 'AGENTS.md'), '# Rules\n');
+    writeFileSync(join(both, 'CLAUDE.md'), '# Other rules\n');
+    expect((await init({ root: both })).agents).toEqual(['AGENTS.md', 'CLAUDE.md']);
+
+    const imported = makeRoot();
+    writeFileSync(join(imported, 'AGENTS.md'), '# Rules\n');
+    writeFileSync(join(imported, 'CLAUDE.md'), '@AGENTS.md\n');
+    expect((await init({ root: imported })).agents).toEqual(['AGENTS.md']);
+    expect(read(imported, 'CLAUDE.md')).toBe('@AGENTS.md\n');
+
+    // one file under two names, as a link leaves it, gets one section
+    const linked = makeRoot();
+    writeFileSync(join(linked, 'AGENTS.md'), '# Rules\n');
+    linkSync(join(linked, 'AGENTS.md'), join(linked, 'CLAUDE.md'));
+    expect((await init({ root: linked })).agents).toEqual(['AGENTS.md']);
+    expect(read(linked, 'CLAUDE.md').match(/## Translations/g)).toHaveLength(1);
+  });
+
+  it('creates no file where there is none, and names the skill last', async () => {
+    const root = makeRoot();
+    const result = await init({ root });
+    expect(result.agents).toEqual([]);
+    expect(result.next.at(-1)).toContain(SKILL);
+    expect(existsSync(join(root, 'AGENTS.md'))).toBe(false);
+    expect(existsSync(join(root, 'CLAUDE.md'))).toBe(false);
+  });
+
+  it('keeps the line endings of the file, and never touches one that is not UTF-8', async () => {
+    const crlf = makeRoot();
+    writeFileSync(join(crlf, 'AGENTS.md'), '# My app\r\n\r\nUse tabs.\r\n');
+    await init({ root: crlf });
+    expect(read(crlf, 'AGENTS.md')).not.toMatch(/[^\r]\n/);
+
+    // what > writes in Windows PowerShell: UTF-8 at its end would garble the whole file
+    const utf16 = makeRoot();
+    const bytes = Buffer.from('\ufeff# My app\r\n', 'utf16le');
+    writeFileSync(join(utf16, 'AGENTS.md'), bytes);
+    const result = await init({ root: utf16 });
+    expect(result.agents).toEqual([]);
+    expect(readFileSync(join(utf16, 'AGENTS.md')).equals(bytes)).toBe(true);
+    expect(result.next.at(-1)).toContain('AGENTS.md could not take the Verbaly section');
+    expect(result.next.join(' ')).not.toContain(SKILL);
+  });
+
+  it('names a file it could not write, and still writes the other', async () => {
+    const root = makeRoot();
+    writeFileSync(join(root, 'AGENTS.md'), '# Rules\n');
+    writeFileSync(join(root, 'CLAUDE.md'), '@AGENTS.md\n');
+    const append = fs.appendFileSync;
+    const spy = vi.spyOn(fs, 'appendFileSync').mockImplementation((file, text) => {
+      if (String(file).endsWith('AGENTS.md')) throw new Error('EPERM');
+      append(file, text);
+    });
+    syncBuiltinESMExports();
+    try {
+      const result = await init({ root });
+      expect(result.agents).toEqual(['CLAUDE.md']);
+      expect(result.next.at(-1)).toBe(
+        'AGENTS.md could not take the Verbaly section (read-only, or not saved as UTF-8): fix that and run npx verbaly init again',
+      );
+    } finally {
+      spy.mockRestore();
+      syncBuiltinESMExports();
+    }
+  });
+
+  it('takes a folder named AGENTS.md for no file at all', async () => {
+    const root = makeRoot();
+    mkdirSync(join(root, 'AGENTS.md'));
+    const result = await init({ root });
+    expect(result.created).toContain('locales/en.json');
+    expect(result.agents).toEqual([]);
+    expect(result.next.at(-1)).toContain(SKILL);
   });
 });

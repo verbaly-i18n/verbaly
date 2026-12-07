@@ -215,6 +215,18 @@ describe('createVerbalyMcp', () => {
     expect(data.next.length).toBeGreaterThan(0);
   });
 
+  it('init adds its section to an AGENTS.md once, and the answer names the file', async () => {
+    const root = makeProject();
+    writeFileSync(join(root, 'AGENTS.md'), '# My app\n');
+    const client = await connect(root);
+    const result = await client.callTool({ name: 'verbaly_init', arguments: {} });
+    expect((structured(result) as { agents: string[] }).agents).toEqual(['AGENTS.md']);
+    expect(resultText(result)).toContain('added a Verbaly section to AGENTS.md');
+    expect(readFileSync(join(root, 'AGENTS.md'), 'utf8')).toMatch(/^# My app\n\n## Translations/);
+    const again = await client.callTool({ name: 'verbaly_init', arguments: {} });
+    expect((structured(again) as { agents: string[] }).agents).toEqual([]);
+  });
+
   it('init keeps a file that is already there instead of overwriting it', async () => {
     const root = makeProject();
     const client = await connect(root);
@@ -941,6 +953,7 @@ describe('createVerbalyMcp: idempotentHint is a promise a second call keeps', ()
   it('init, extract and wrap change nothing the second time', async () => {
     const fresh = mkdtempSync(join(tmpdir(), 'verbaly-mcp-twice-'));
     tempDirs.push(fresh);
+    writeFileSync(join(fresh, 'AGENTS.md'), '# My app\n');
     await twice(fresh, 'verbaly_init', { locales: ['en', 'es'] });
     await twice(makeProject(), 'verbaly_extract');
     const root = makeProject();

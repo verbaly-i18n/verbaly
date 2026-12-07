@@ -164,6 +164,10 @@ The types are one generated file, written where your framework's TypeScript alre
 
 In CI, write the types before you check them, since a fresh clone has none: `npx verbaly typegen && tsc --noEmit`. In Next, `next typegen` writes them as well, because it loads the same config: `next typegen && tsc --noEmit`.
 
+## 🤝 Coding agents
+
+`npx verbaly init` also tells your coding agent how the project translates. When the root has an `AGENTS.md` or a `CLAUDE.md`, it adds a short section at its end: write the text in the code, run `check`, save translations as drafts and leave approving them to a person. It adds it once, never touches a file that already names Verbaly, and creates none. A file it cannot write is named in the next steps. With no such file, its next steps name the [Agent Skill](https://github.com/verbaly-i18n/verbaly/tree/develop/skills/verbaly) instead.
+
 ## 🚚 Coming from i18next
 
 `npx verbaly init` keeps the catalogs a project already has: it points the config at `src/locales`, or wherever they are, instead of starting a second set, and its next steps name `migrate` when your dependencies have i18next. `npx verbaly migrate` reports what it would change in those catalogs, and `--write` applies it: `{{name}}` becomes `{name}`, and a brace i18next showed as text is doubled, so it stays text. A format, an unescape or a nesting is left to you, each with its reason, and every run lists the ones still waiting. `verbaly.lock` remembers which languages were converted, so a later run, like `--plurals` to merge `_one` and `_other` into one message, never reads them as i18next again.

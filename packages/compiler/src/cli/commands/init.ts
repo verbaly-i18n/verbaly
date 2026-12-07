@@ -18,6 +18,9 @@ export async function initCommand(values: CliValues): Promise<void> {
   }
   if (result.found) console.log(`  catalogs: ${result.found}, kept where they already are`);
   if (result.host) console.log(`  detected: ${result.host}`);
+  if (result.agents.length) {
+    console.log(`  coding agents: added a Verbaly section to ${result.agents.join(' and ')}`);
+  }
   console.log(
     ['  next steps:', ...result.next.map((step, i) => `    ${i + 1}. ${step}`)].join('\n'),
   );

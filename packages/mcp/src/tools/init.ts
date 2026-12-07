@@ -9,7 +9,7 @@ export function registerInit(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Set up Verbaly in a project',
       description:
-        'Create the config file and the locale catalogs, and detect the bundler or meta-framework so the answer names the package to add and the line to wire (what `verbaly init` does). A file already there is kept, never overwritten, so running it again is safe. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.',
+        'Create the config file and the locale catalogs, and detect the bundler or meta-framework so the answer names the package to add and the line to wire (what `verbaly init` does). A file already there is kept, never overwritten, so running it again is safe; an AGENTS.md or CLAUDE.md at the root gets a short section on the cycle added at its end, once. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.',
       inputSchema: {
         root: rootInput,
         dir: z.string().optional().describe('Directory for the catalogs (default: locales)'),
@@ -35,6 +35,9 @@ export function registerInit(server: McpServer, ctx: ToolContext): void {
           .string()
           .optional()
           .describe('Catalogs the project already had, which the new config points at'),
+        agents: z
+          .array(z.string())
+          .describe('AGENTS.md or CLAUDE.md files that got a section on the cycle in this call'),
       },
       annotations: writes(false),
     },
@@ -49,6 +52,9 @@ export function registerInit(server: McpServer, ctx: ToolContext): void {
       }
       if (result.found) lines.push(`catalogs: ${result.found}, kept where they already are`);
       if (result.host) lines.push(`detected: ${result.host}`);
+      if (result.agents.length) {
+        lines.push(`coding agents: added a Verbaly section to ${result.agents.join(' and ')}`);
+      }
       lines.push(...result.next.map((step, i) => `${i + 1}. ${step}`));
       return reply(lines.join('\n'), { ...result });
     }),

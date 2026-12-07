@@ -6,6 +6,7 @@ import { detectLibraries } from '../catalog/migrate';
 import { isLocaleTag, suggestTag } from '../util/tag';
 import { singleQuoted } from '../util/text';
 import { relativePath } from '../util/path';
+import { tellAgents } from './agents';
 
 export type { Host };
 
@@ -26,6 +27,8 @@ export interface InitResult {
   refused: string[];
   // catalogs the project already had, which the new config points at instead of a fresh folder
   found?: string;
+  // the AGENTS.md or CLAUDE.md that got a section on the cycle in this run
+  agents: string[];
 }
 
 // where i18n libraries keep a <locale>.json per language: a project that moves keeps its texts
@@ -159,5 +162,24 @@ export async function init(input: InitOptions = {}): Promise<InitResult> {
     );
   }
 
-  return { created, skipped, host: host?.name, configFile, next, renamed, refused, found };
+  const agents = tellAgents(root, relativePath(root, join(dir, `${source}.json`)));
+  if (agents.blocked.length) {
+    next.push(
+      `${agents.blocked.join(' and ')} could not take the Verbaly section (read-only, or not saved as UTF-8): fix that and run npx verbaly init again`,
+    );
+  } else if (!agents.told) {
+    next.push('using a coding agent? npx skills add verbaly-i18n/verbaly teaches it this cycle');
+  }
+
+  return {
+    created,
+    skipped,
+    host: host?.name,
+    configFile,
+    next,
+    renamed,
+    refused,
+    found,
+    agents: agents.added,
+  };
 }
