@@ -4,7 +4,7 @@ This folder is the Verbaly Agent Skill, and also the Verbaly plugin for Claude C
 
 ## What it runs
 
-- **The skill** (`SKILL.md`): instructions the agent reads. It runs nothing by itself.
+- **The skill** (`SKILL.md`, and the pages in `references/` it links): instructions the agent reads. It runs nothing by itself.
 - **The MCP server** (`@verbaly/mcp`, started with `npx` at the version of this release): it runs on your machine, reads your `verbaly.config`, your translation files and your source code, and writes the translation files, the generated types and `verbaly.lock`. It needs no account and opens no port.
 - **What leaves your machine:** only `verbaly_translate`, and only when you call it, sends the messages to translate to the provider your config names. The default is Claude, through `ANTHROPIC_API_KEY`. The other tools stay local.
 

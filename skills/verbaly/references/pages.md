@@ -1,0 +1,7 @@
+# Pages that verbaly render mirrors
+
+Part of the Verbaly skill: the rules in `SKILL.md` hold here too.
+
+- **A mirrored page can carry its own messages.** With `render.inlineCatalog`, `verbaly render` writes into every page, the source language's too, the messages it renders and the ones the built JavaScript names, so no page fetches a catalog until code asks for a key none of them carries. Under a client-side router the next document brings its own, and the runtime has to be handed it: call `adoptPage({ root, path })` from `verbaly/app` in the hook that fires **before** the swap. Under Astro's `<ClientRouter />` you write nothing: `verbaly/app` takes each incoming page's messages and the language of its url before the swap, so a live `bindDom` paints the next page in its own language.
+- **`alternateLinks` builds the hreflang set** (one entry per locale plus `x-default`) for a translated head on a server; `verbaly render` already writes it for static output. Under `no-prefix` it is empty on purpose: one URL cannot carry every hreflang.
+- **Bind the head, not just the body.** A translated page with an English `<title>` and `<meta name="description">` is a half translation, and those two are most of what a search result shows: `<title data-verbaly="key">` and `<meta data-verbaly-attr='{"content":"key"}'>`. At runtime `bindDom` reaches them with no option: its default root is the whole document, which also survives a client router that replaces the `body`.

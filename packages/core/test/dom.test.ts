@@ -1,6 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { bindDom, inlineMessages, normalizeLink, safeAttribute, safeHref } from '../src/dom';
+import { bindDom, inlineMessages } from '../src/dom';
+import { normalizeLink, safeAttribute, safeHref } from '../src/safe';
 import { createVerbaly } from '../src/instance';
 import { persistLocale } from '../src/locale';
 

@@ -1,4 +1,4 @@
-/* Only the page `npx verbaly-studio` serves loads this: a host owns its own html and body. */
+/* Only the page `npx @verbaly/studio` serves loads this: a host owns its own html and body. */
 html,
 body {
   height: 100%;

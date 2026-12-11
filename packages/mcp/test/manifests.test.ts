@@ -152,9 +152,27 @@ describe('the plugin for Cursor, in the same folder as the one for Claude Code',
 
 // the directory blocks a launcher under our pnpm-workspace.yaml: its plugin is the skill alone
 describe('the plugin for Anthropic directory, the skill alone', () => {
-  it('teaches the same cycle: its SKILL.md is the skill, byte for byte', () => {
-    const skill = readFileSync(join(repo, 'skills/verbaly/SKILL.md'));
-    expect(readFileSync(join(repo, DIRECTORY, 'SKILL.md')).equals(skill)).toBe(true);
+  const SKILL_FILES = [
+    'SKILL.md',
+    ...readdirSync(join(repo, 'skills/verbaly/references')).map((f) => `references/${f}`),
+  ];
+
+  it('teaches the same cycle: its SKILL.md and references are the skill, byte for byte', () => {
+    for (const file of SKILL_FILES) {
+      const skill = readFileSync(join(repo, 'skills/verbaly', file));
+      expect(readFileSync(join(repo, DIRECTORY, file)).equals(skill), file).toBe(true);
+    }
+    const references = readdirSync(join(repo, DIRECTORY, 'references')).map(
+      (f) => `references/${f}`,
+    );
+    expect(references.sort()).toEqual(SKILL_FILES.filter((f) => f !== 'SKILL.md').sort());
+  });
+
+  // the skill links each page it moved out of SKILL.md, and a link to nothing would be a dead end
+  it('links every reference it ships, and each link resolves', () => {
+    const skill = readFileSync(join(repo, 'skills/verbaly/SKILL.md'), 'utf8');
+    const links = [...skill.matchAll(/\]\((references\/[\w-]+\.md)\)/g)].map(([, href]) => href);
+    expect(links.sort()).toEqual(SKILL_FILES.filter((f) => f !== 'SKILL.md').sort());
   });
 
   it('runs nothing: no server, no hook, and no package file a launcher or an install reads', () => {
@@ -175,7 +193,7 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
 
   it('tells no one to add a server, which the directory refuses from a plugin that has none', () => {
     const steps = ['mcp add', pkg.name, 'marketplace add', 'plugin install', 'extensions install'];
-    for (const file of ['README.md', 'SKILL.md']) {
+    for (const file of ['README.md', ...SKILL_FILES]) {
       const text = readFileSync(join(repo, DIRECTORY, file), 'utf8');
       for (const step of steps) expect(text, `${file} says "${step}"`).not.toContain(step);
     }
@@ -189,6 +207,9 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     if (skill.includes('verbaly translate')) {
       expect(readme).toContain('npx verbaly translate');
       expect(readme).toContain('ANTHROPIC_API_KEY');
+      // the README promises the texts leave only when asked, so the skill tells the agent so
+      expect(readme).toContain('It runs only when asked');
+      expect(skill).toContain('only when the user asks');
     }
   });
 

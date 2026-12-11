@@ -1,0 +1,10 @@
+{
+  "_readme": "Written by Verbaly: the source text each translation was made for, which ones are drafts, and which languages migrate converted. Commit it with your catalogs and never edit it: deleting it marks every draft as reviewed.",
+  "version": 1,
+  "drafts": {
+    "es": [
+      "DpQINTxy",
+      "mecfSMSP"
+    ]
+  }
+}

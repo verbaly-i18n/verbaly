@@ -1,0 +1,1411 @@
+{
+  "tools": [
+    {
+      "name": "verbaly_init",
+      "title": "Set up Verbaly in a project",
+      "description": "Create the config file and the locale catalogs, and detect the bundler or meta-framework so the answer names the package to add and the line to wire (what `verbaly init` does). A file already there is kept, never overwritten, so running it again is safe; an AGENTS.md or CLAUDE.md at the root gets a short section on the cycle added at its end, once. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "dir": {
+            "description": "Directory for the catalogs (default: locales)",
+            "type": "string"
+          },
+          "sourceLocale": {
+            "description": "The language you write in (default: en)",
+            "type": "string"
+          },
+          "locales": {
+            "description": "Every locale, source included",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "created": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files written, relative to the project root"
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files already there, left untouched"
+          },
+          "host": {
+            "description": "Bundler or meta-framework detected from the dependencies",
+            "type": "string"
+          },
+          "configFile": {
+            "type": "string"
+          },
+          "next": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "What a human still has to do, in order"
+          },
+          "renamed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "from": {
+                  "type": "string"
+                },
+                "to": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "from",
+                "to"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Locales written with the hyphen a locale tag takes (pt_BR became pt-BR)"
+          },
+          "refused": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Locales left out: not a locale tag, and no sure way to fix one"
+          },
+          "found": {
+            "description": "Catalogs the project already had, which the new config points at",
+            "type": "string"
+          },
+          "agents": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "AGENTS.md or CLAUDE.md files that got a section on the cycle in this call"
+          }
+        },
+        "required": [
+          "created",
+          "skipped",
+          "configFile",
+          "next",
+          "renamed",
+          "refused",
+          "agents"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_doctor",
+      "title": "Diagnose the setup",
+      "description": "Diagnose a Verbaly project end to end (what `verbaly doctor` does). It checks the config file, the catalogs and their JSON, the bundler plugin for the detected framework, the generated types, files the parser could not read, a t imported from a package that never exports it, orphan keys, and every failure `verbaly check` would report, and it reports them all at once instead of stopping at the first. Run it first when something does not work. Read-only. For the missing or broken translations themselves, use verbaly_missing.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "False when an entry is an error, which is when the CLI exits 1"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "level": {
+                  "type": "string",
+                  "enum": [
+                    "ok",
+                    "warn",
+                    "error"
+                  ]
+                },
+                "check": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                },
+                "fix": {
+                  "description": "What to run or change, when there is one",
+                  "type": "string"
+                }
+              },
+              "required": [
+                "level",
+                "check",
+                "message"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "ok",
+          "entries"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_wrap",
+      "title": "Wrap hardcoded JSX text",
+      "description": "Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. Text it cannot wrap safely (a sentence split across markup, an expression rendering JSX) is listed as needing a human. A file that does not bind t is never written, because the rewrite would not compile. It comes back in blocked, with the binding this project needs there, so you can add it and run again.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "write": {
+            "description": "Apply the rewrites instead of only reporting",
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "files": {
+            "type": "number",
+            "description": "JSX/TSX files scanned"
+          },
+          "write": {
+            "type": "boolean"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files the rewrite touched, or would touch"
+          },
+          "wrapped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "kind": {
+                  "type": "string",
+                  "enum": [
+                    "text",
+                    "attribute"
+                  ]
+                },
+                "attribute": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "line",
+                "text",
+                "kind"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "skipped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "text": {
+                  "type": "string"
+                },
+                "reason": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "line",
+                "text",
+                "reason"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "blocked": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "texts": {
+                  "type": "number"
+                },
+                "client": {
+                  "type": "boolean"
+                },
+                "binding": {
+                  "type": "string",
+                  "description": "What to add so t is in scope, for this framework"
+                }
+              },
+              "required": [
+                "file",
+                "texts",
+                "client",
+                "binding"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "files",
+          "write",
+          "changed",
+          "wrapped",
+          "skipped",
+          "blocked"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_extract",
+      "title": "Extract messages",
+      "description": "Scan the source files, add new messages to the locale catalogs and refresh the generated types (what `verbaly extract` does). It writes the catalogs unless dryRun is set, and with the same code a second run changes nothing. prune also drops keys the code no longer references, translations included, and waits while any source file fails to parse. In a project without Verbaly, run verbaly_init first; for text still hardcoded in JSX, verbaly_wrap.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "prune": {
+            "description": "Drop keys no longer referenced (deletes their translations)",
+            "type": "boolean"
+          },
+          "dryRun": {
+            "description": "Report what would change, write nothing",
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "number",
+            "description": "Messages the source catalog holds after this run"
+          },
+          "inCode": {
+            "type": "number",
+            "description": "How many of those messages the code writes as text: 0 when the project keeps its text in the catalog and reads it with t(key)"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dryRun": {
+            "type": "boolean"
+          },
+          "added": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "pruned": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unparsed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "message": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "message"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Source files the parser could not read: their messages are not extracted, and prune drops nothing until they parse"
+          },
+          "collisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "sites": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "number"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "sites"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Keys written with more than one text: every place shows the text of the first site, so give each text its own key"
+          },
+          "renamed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "line": {
+                  "type": "number"
+                },
+                "name": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "name"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Tagged templates on t under another name (const tr = useT()): never extracted, so they stay in the source language until the binding is named t"
+          },
+          "replaced": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "before": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "key",
+                "before",
+                "code"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Source texts the code wrote over: before is what the catalog said, code is the text that ships. An edit made in the code reads like this too"
+          },
+          "positional": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "params": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "code": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "params",
+                "code"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Messages that hand a translator a nameless value like {_0}: put the value in a named variable first"
+          },
+          "escaped": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "slice": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "slice",
+                "code"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Plural or format blocks inside a tagged template, which render as literal text"
+          },
+          "stateProblem": {
+            "description": "The state file could not be read or written: the catalogs were written, drafts and outdated tracking were not",
+            "type": "string"
+          },
+          "lock": {
+            "description": "This run created verbaly.lock, moved an older state file (from) into it, or rewrote it whole after a merge conflict (merged): it belongs in git with the catalogs, so tell the user to commit it",
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "merged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "messages",
+          "inCode",
+          "locales",
+          "dryRun",
+          "added",
+          "pruned",
+          "unparsed",
+          "collisions",
+          "renamed",
+          "replaced",
+          "positional",
+          "escaped"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_status",
+      "title": "Translation coverage",
+      "description": "Translation coverage of the Verbaly project as numbers per locale: total messages, translated, machine translations awaiting review (drafts), broken, and translations written for an older source text (outdated). It scans the source like verbaly_extract but writes nothing. Read-only. For the entries behind the numbers, use verbaly_missing (what is missing or broken) or verbaly_drafts (each draft with its source text).",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "messages": {
+            "type": "number",
+            "description": "Messages the project has, source catalog plus code"
+          },
+          "source": {
+            "type": "string",
+            "description": "Source locale"
+          },
+          "locales": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "translated": {
+                  "type": "number"
+                },
+                "total": {
+                  "type": "number"
+                },
+                "drafts": {
+                  "type": "number",
+                  "description": "Machine translations awaiting human review"
+                },
+                "broken": {
+                  "type": "number",
+                  "description": "Present but not rendering what the source renders"
+                },
+                "outdated": {
+                  "type": "number",
+                  "description": "Translated from an older source text: update them, or a human keeps them"
+                }
+              },
+              "required": [
+                "locale",
+                "translated",
+                "total",
+                "drafts",
+                "broken",
+                "outdated"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "stateProblem": {
+            "description": "The state file could not be read, so drafts and outdated are counted as zero",
+            "type": "string"
+          }
+        },
+        "required": [
+          "messages",
+          "source",
+          "locales"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_missing",
+      "title": "Missing and broken translations",
+      "description": "The gate `verbaly check` runs in CI, as lists: missing translations, unknown keys, keys written with two texts (collisions: every place shows the first text) and translations that cannot render what the source renders. A dropped {param}, a lost rich tag or a flattened plural block is that last kind. Warnings never fail the gate and are listed too: an incomplete plural set for the locale, keys only a translation has (extra), texts the code and the source catalog disagree on (divergent: the text in the code ships) and translations written for an older source text (outdated). With drafts set, it also lists the machine translations awaiting review. Read-only. For counts use verbaly_status, to review drafts with their source text verbaly_drafts, and for setup problems verbaly_doctor.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "drafts": {
+            "description": "Also list machine translations awaiting human review",
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "ok": {
+            "type": "boolean",
+            "description": "Whether `verbaly check` would pass (warnings never fail it)"
+          },
+          "missing": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locale",
+                "key"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "files"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "broken": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "severity": {
+                  "type": "string",
+                  "enum": [
+                    "error",
+                    "warning"
+                  ]
+                },
+                "issue": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locale",
+                "key",
+                "severity",
+                "issue"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "extra": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "files": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "key",
+                "files"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Keys only a translation has; files are where the code reads one, which the source language then shows as the key itself. Never fails the gate"
+          },
+          "collisions": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "sites": {
+                  "type": "array",
+                  "items": {
+                    "type": "object",
+                    "properties": {
+                      "file": {
+                        "type": "string"
+                      },
+                      "line": {
+                        "type": "number"
+                      },
+                      "message": {
+                        "type": "string"
+                      }
+                    },
+                    "required": [
+                      "file",
+                      "message"
+                    ],
+                    "additionalProperties": false
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "sites"
+              ],
+              "additionalProperties": false
+            },
+            "description": "One key, several texts: every place shows the first site, so it fails the gate. Give each text its own key"
+          },
+          "divergent": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "catalog": {
+                  "type": "string"
+                },
+                "code": {
+                  "type": "object",
+                  "properties": {
+                    "file": {
+                      "type": "string"
+                    },
+                    "line": {
+                      "type": "number"
+                    },
+                    "message": {
+                      "type": "string"
+                    }
+                  },
+                  "required": [
+                    "file",
+                    "message"
+                  ],
+                  "additionalProperties": false
+                }
+              },
+              "required": [
+                "key",
+                "catalog",
+                "code"
+              ],
+              "additionalProperties": false
+            },
+            "description": "The source catalog says one text and the code another: the code's text ships. Never fails the gate"
+          },
+          "outdated": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locale",
+                "key"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Translations written for an older source text: rewrite them, or a human keeps them with verbaly review --approve. Never fails the gate"
+          },
+          "unreviewed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            }
+          },
+          "stateProblem": {
+            "description": "The state file could not be read, so outdated translations are not listed",
+            "type": "string"
+          }
+        },
+        "required": [
+          "ok",
+          "missing",
+          "unknown",
+          "broken",
+          "extra",
+          "collisions",
+          "divergent",
+          "outdated",
+          "unreviewed"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_translate",
+      "title": "Machine-translate missing entries",
+      "description": "Fill missing translations with the configured provider (what `verbaly translate` does). The default provider is Claude, which needs @anthropic-ai/sdk and ANTHROPIC_API_KEY. Every new translation is saved as a draft awaiting human review (`verbaly review`), which no tool here can approve. Each language is saved as soon as its last batch lands, so a run that is cut keeps the languages it finished. A batch the provider never answers, or a language whose file cannot be saved, is reported in failed and everything else stays written, so a retry only asks for what is left. dryRun lists what would be translated without calling the provider. A locale the project does not have is an error that lists the ones it has, never an empty result. To see what is missing first, use verbaly_missing; to save translations you wrote yourself, verbaly_write_drafts.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "locales": {
+            "description": "Target locales (default: all)",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          },
+          "dryRun": {
+            "description": "List missing entries per locale, call no provider",
+            "type": "boolean"
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "dryRun": {
+            "type": "boolean"
+          },
+          "translated": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Saved as drafts, a human still has to approve them"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Written on disk by someone else while the provider worked, so left as they were"
+          },
+          "invalid": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Rejected: params or tags were not preserved"
+          },
+          "failed": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "error": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locale",
+                "keys",
+                "error"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Batches the provider never answered and languages that could not be saved, safe to retry"
+          },
+          "pending": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "keys": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "locale",
+                "keys"
+              ],
+              "additionalProperties": false
+            },
+            "description": "dryRun only: what would be translated"
+          },
+          "lock": {
+            "description": "This run created verbaly.lock, moved an older state file (from) into it, or rewrote it whole after a merge conflict (merged): it belongs in git with the catalogs, so tell the user to commit it",
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "merged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "dryRun",
+          "translated",
+          "kept",
+          "invalid",
+          "failed",
+          "pending"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_write_drafts",
+      "title": "Save translations an agent wrote",
+      "description": "Save translations you wrote yourself, so neither a catalog nor the state file is ever edited by hand. Each one is checked the way verbaly_translate checks a provider (params, rich tags and plural cases must survive), written only for keys the source catalog has, and marked as a draft awaiting human review. Existing translations are kept unless overwrite is set, which is how an outdated one gets rewritten. Approving is not a tool here: a human reads the drafts (verbaly_drafts lists them) and runs `verbaly review --approve`.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "locale": {
+            "type": "string",
+            "description": "Target locale, one of the project's non-source locales"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "text"
+              ]
+            },
+            "description": "The translations, by catalog key"
+          },
+          "overwrite": {
+            "description": "Replace translations that already exist, for example outdated ones",
+            "type": "boolean"
+          }
+        },
+        "required": [
+          "locale",
+          "entries"
+        ]
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "written": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Saved as drafts, a human still has to approve them"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Already translated, left as they were (overwrite replaces them)"
+          },
+          "invalid": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Rejected: empty, or the params, tags or plural cases were not preserved"
+          },
+          "unknown": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Not in the source catalog, so nothing was written"
+          },
+          "lock": {
+            "description": "This run created verbaly.lock, moved an older state file (from) into it, or rewrote it whole after a merge conflict (merged): it belongs in git with the catalogs, so tell the user to commit it",
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "merged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "written",
+          "kept",
+          "invalid",
+          "unknown"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "verbaly_drafts",
+      "title": "Machine translations awaiting review",
+      "description": "Every machine translation still waiting for a human, each with the source text and what the provider wrote, so a person can read both and decide. Read-only. Approving is deliberately not a tool here and never will be: a machine translation is unreviewed by definition, so accepting one is `verbaly review --approve`, run by a human. For how many drafts each locale has, verbaly_status is enough; verbaly_missing lists them next to the gate.",
+      "inputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "locales": {
+            "description": "Target locales (default: all). One the project does not have is an error",
+            "type": "array",
+            "items": {
+              "type": "string"
+            }
+          }
+        }
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      },
+      "outputSchema": {
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "type": "object",
+        "properties": {
+          "total": {
+            "type": "number"
+          },
+          "entries": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "source": {
+                  "type": "string",
+                  "description": "What the message says in the source locale"
+                },
+                "translated": {
+                  "type": "string",
+                  "description": "What the provider wrote, still unreviewed"
+                }
+              },
+              "required": [
+                "locale",
+                "key",
+                "source",
+                "translated"
+              ],
+              "additionalProperties": false
+            }
+          }
+        },
+        "required": [
+          "total",
+          "entries"
+        ],
+        "additionalProperties": false
+      }
+    }
+  ]
+}

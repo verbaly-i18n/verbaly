@@ -98,7 +98,7 @@ await setLocale('es'); // loads only the Spanish module
 ## Review translations in a panel
 
 ```bash
-npx verbaly-studio
+npx @verbaly/studio
 ```
 
 <p align="center">

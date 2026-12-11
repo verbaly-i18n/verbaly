@@ -1,0 +1,22 @@
+{
+  "name": "bookshop",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "vite",
+    "build": "vite build"
+  },
+  "dependencies": {
+    "@verbaly/react": "^0.90.0",
+    "react": "^19.2.0",
+    "react-dom": "^19.2.0",
+    "verbaly": "^0.90.0"
+  },
+  "devDependencies": {
+    "@verbaly/compiler": "^0.90.0",
+    "@verbaly/vite": "^0.90.0",
+    "@vitejs/plugin-react": "^5.1.0",
+    "typescript": "^6.0.0",
+    "vite": "^8.0.0"
+  }
+}

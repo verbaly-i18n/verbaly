@@ -3,3 +3,4 @@ coverage/
 pnpm-lock.yaml
 .claude/
 CHANGELOG.md
+evals/

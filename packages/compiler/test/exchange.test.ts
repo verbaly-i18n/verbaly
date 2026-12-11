@@ -195,6 +195,31 @@ describe('exportCatalogs: xliff inline codes', () => {
     expect(result.imported.es).toEqual(['greet', 'rich']);
     expect(catalogs.es).toEqual({ greet: 'Hola {name}', rich: 'El <em>be</em>' });
   });
+
+  // a TMS that turns our 2.0 file into 1.2 writes <x/> for a <ph> and <g> for a <pc>
+  it('reads the inline codes of a 1.2 file: <x/> as a param, <g> as a tag', () => {
+    const config = cfg();
+    const catalogs: Catalogs = {
+      en: { greet: 'Hello {name}', rich: 'Read <b>this <em>now</em></b>', total: 'Total: {total}' },
+    };
+    const unit = (id: string, target: string) =>
+      `<trans-unit id="${id}"><source>x</source><target>${target}</target></trans-unit>`;
+    const file = scratch(
+      'es.xlf',
+      `<xliff version="1.2"><file source-language="en" target-language="es"><body>` +
+        unit('greet', 'Hola <x id="name"/>') +
+        unit('rich', 'Lee <g id="b">esto <g id="em">ya</g></g>') +
+        unit('total', 'Total: <x id="1" equiv-text="{total}"/>') +
+        `</body></file></xliff>`,
+    );
+    const result = importCatalogs(config, catalogs, [file]);
+    expect(result.imported.es).toEqual(['greet', 'rich', 'total']);
+    expect(catalogs.es).toEqual({
+      greet: 'Hola {name}',
+      rich: 'Lee <b>esto <em>ya</em></b>',
+      total: 'Total: {total}',
+    });
+  });
 });
 
 describe('exportCatalogs: po format', () => {
@@ -653,6 +678,22 @@ describe('parseExchangeFile: XLIFF as another tool writes it', () => {
         `</file></xliff>`,
     );
     expect(parseExchangeFile(file).entries).toEqual({ hello: 'A<br/>B' });
+  });
+
+  it('pairs a 1.2 <g> only with a body: a self-closing one and <g-x> stay as written', () => {
+    const unit = (id: string, target: string) =>
+      `<trans-unit id="${id}"><source>x</source><target>${target}</target></trans-unit>`;
+    const file = scratch(
+      'es.xlf',
+      `<xliff version="1.2"><file source-language="en" target-language="es"><body>` +
+        unit('a', '<g id="em">A <g id="x"/> B</g>') +
+        unit('b', 'A <g-x>B</g>') +
+        `</body></file></xliff>`,
+    );
+    expect(parseExchangeFile(file).entries).toEqual({
+      a: '<em>A <g id="x"/> B</em>',
+      b: 'A <g-x>B</g>',
+    });
   });
 
   it('reads the language of a 1.2 file in single quotes', () => {

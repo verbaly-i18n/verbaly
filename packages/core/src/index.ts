@@ -1,14 +1,6 @@
 export { createVerbaly } from './instance';
-export {
-  bindDom,
-  CATALOG_SCRIPT,
-  inlineMessages,
-  normalizeLink,
-  RICH_TAGS,
-  safeAttribute,
-  safeHref,
-  VOID_TAGS,
-} from './dom';
+export { bindDom, CATALOG_SCRIPT, inlineMessages } from './dom';
+export { normalizeLink, RICH_TAGS, safeAttribute, safeHref, VOID_TAGS } from './safe';
 export {
   alternateLinks,
   LOCALE_STORAGE_KEY,
@@ -30,7 +22,8 @@ export { flatten } from './flatten';
 export { parseTags } from './tags';
 export { warnOnce } from './warn';
 
-export type { BindDomOptions, RichLink } from './dom';
+export type { BindDomOptions } from './dom';
+export type { RichLink } from './safe';
 export type {
   AlternateLink,
   AlternateLinksOptions,

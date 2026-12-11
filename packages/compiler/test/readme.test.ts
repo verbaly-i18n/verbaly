@@ -129,3 +129,45 @@ describe('the badges of every package README', () => {
     });
   }
 });
+
+// npx fetches the package named after the bin when none is installed: verbaly-studio is not ours
+describe('the packages a line with npx asks npm for', () => {
+  const packages = readdirSync(join(repo, 'packages'));
+  const ours = packages.map((p) => {
+    const file = join(repo, 'packages', p, 'package.json');
+    return (JSON.parse(readFileSync(file, 'utf8')) as { name: string }).name;
+  });
+  // third-party CLIs whose package carries the name of their bin
+  const theirs = ['astro', 'nuxi', 'skills'];
+  const shipped = [
+    'README.md',
+    'skills/verbaly/README.md',
+    'skills/verbaly/SKILL.md',
+    'plugins/verbaly/README.md',
+    'plugins/verbaly/SKILL.md',
+    ...readdirSync(join(repo, 'skills/verbaly/references')).flatMap((f) => [
+      `skills/verbaly/references/${f}`,
+      `plugins/verbaly/references/${f}`,
+    ]),
+    ...packages.flatMap((p) => [
+      `packages/${p}/README.md`,
+      ...readdirSync(join(repo, 'packages', p, 'src'), { recursive: true, encoding: 'utf8' })
+        .filter((f) => /\.(ts|svelte|css)$/.test(f))
+        .map((f) => `packages/${p}/src/${f.replaceAll('\\', '/')}`),
+    ]),
+  ];
+
+  it('names only a package we publish or the CLI it means, never a bare bin', () => {
+    const runs = /\b(?:npx|pnpm dlx|bunx|yarn dlx)\s+(?:-y\s+|--yes\s+)?((?:@[\w-]+\/)?[\w-]+)/g;
+    const named = new Set<string>();
+    const strays: string[] = [];
+    for (const file of shipped) {
+      for (const [, name] of readFileSync(join(repo, file), 'utf8').matchAll(runs)) {
+        named.add(name!);
+        if (![...ours, ...theirs].includes(name!)) strays.push(`${file}: npx ${name}`);
+      }
+    }
+    expect(named.has('verbaly'), 'the scan reads the lines it guards').toBe(true);
+    expect(strays).toEqual([]);
+  });
+});

@@ -8,10 +8,11 @@ type Part =
   | { kind: 'pc'; name: string; openSrc: string; closeSrc: string; children: Part[] };
 
 const OPEN_TAG = /^<([a-zA-Z][a-zA-Z0-9-]*)\s*(\/?)>/;
-const PH_EMPTY = new RegExp(`^<ph\\b(${TAG_REST}?)/\\s*>`);
+// a TMS that turns our 2.0 file into 1.2 writes <x/> for a <ph> and <g> for a <pc>
+const PH_EMPTY = new RegExp(`^<(?:ph|x)\\b(${TAG_REST}?)/\\s*>`);
 const PH_PAIRED = new RegExp(`^<ph\\b(${TAG_REST})>\\s*</ph\\s*>`);
-const PC_OPEN = new RegExp(`^<pc\\b(${TAG_REST})>`);
-const PC_TAGS = `<pc\\b${TAG_REST}>|</pc\\s*>`;
+// a self-closing <g/> has no body to pair, and <g-x> is another element
+const PC_OPEN = new RegExp(`^<(pc|g)(?=[\\s>])(${TAG_REST})(?<!/)>`);
 // the breaks core's parseTags reads whole however they are written: keep the two lists equal
 const BREAK = /^(?:br|wbr)$/;
 
@@ -67,16 +68,16 @@ export function inlineToMessage(xml: string): string {
       if (ph) {
         flush();
         const attrs = readAttributes(ph[1]!);
-        out += attr(attrs, 'disp') ?? `{${attr(attrs, 'id') ?? 'ph'}}`;
+        out += attr(attrs, 'disp') ?? attr(attrs, 'equiv-text') ?? `{${attr(attrs, 'id') ?? 'ph'}}`;
         i += ph[0].length;
         continue;
       }
       const pc = PC_OPEN.exec(slice);
       if (pc) {
-        const close = findPcClose(xml, i + pc[0].length);
+        const close = findClose(xml, i + pc[0].length, pc[1]!);
         if (close) {
           flush();
-          const attrs = readAttributes(pc[1]!);
+          const attrs = readAttributes(pc[2]!);
           const id = attr(attrs, 'id') ?? 'pc';
           out += attr(attrs, 'dispStart') ?? `<${id}>`;
           out += inlineToMessage(xml.slice(i + pc[0].length, close.innerEnd));
@@ -247,8 +248,12 @@ function uniqueId(name: string, taken: Map<string, number>): string {
   return count === 0 ? name : `${name}${count + 1}`;
 }
 
-function findPcClose(xml: string, from: number): { innerEnd: number; end: number } | undefined {
-  const tags = new RegExp(PC_TAGS, 'g');
+function findClose(
+  xml: string,
+  from: number,
+  tag: string,
+): { innerEnd: number; end: number } | undefined {
+  const tags = new RegExp(`<${tag}(?=[\\s>])${TAG_REST}(?<!/)>|</${tag}\\s*>`, 'g');
   tags.lastIndex = from;
   let depth = 1;
   for (let match = tags.exec(xml); match; match = tags.exec(xml)) {

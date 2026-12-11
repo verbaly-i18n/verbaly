@@ -18,7 +18,7 @@
 Your JSON catalogs are the database and git is the history. Studio is a window onto them, which is
 why it cannot fall out of sync with your code: it does not own anything.
 
-> **The panel is here.** `npx verbaly-studio` opens a page that shows every message in your project,
+> **The panel is here.** `npx @verbaly/studio` opens a page that shows every message in your project,
 > in as many languages as you tick, with its state on each one. You edit in the row itself, you mark
 > what a machine wrote as read, you read what `verbaly doctor` found, and you run the two commands
 > that change your catalogs: finding new text in your code, and translating what is missing.
@@ -34,7 +34,7 @@ pnpm add -D @verbaly/studio
 ```
 
 ```bash
-npx verbaly-studio
+npx @verbaly/studio
 
 #   Verbaly Studio   http://127.0.0.1:4747/?t=kQ7pVn2XsL4b
 #   Project          /home/you/app

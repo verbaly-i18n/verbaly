@@ -5,7 +5,7 @@ import tseslint from 'typescript-eslint';
 import { oneLine } from './scripts/eslint-one-line.mjs';
 
 export default defineConfig([
-  globalIgnores(['**/dist/', '**/coverage/', '.claude/', '**/*.d.ts']),
+  globalIgnores(['**/dist/', '**/coverage/', '.claude/', '**/*.d.ts', 'evals/']),
   js.configs.recommended,
   tseslint.configs.recommended,
   {
