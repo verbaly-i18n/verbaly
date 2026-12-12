@@ -21,7 +21,8 @@ async function withListeners(
     options: fs.WatchOptions,
     listener: Listener,
   ) => {
-    listeners.set(join(path), listener);
+    // on Linux Node watches each entry of a tree through this same function, with no recursive
+    if (options.recursive !== undefined) listeners.set(join(path), listener);
     return real(path, options, join(path) === deaf ? () => {} : listener);
   }) as unknown as typeof fs.watch);
   syncBuiltinESMExports();

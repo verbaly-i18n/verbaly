@@ -103,7 +103,7 @@ export function analyzeSfc(code: string, file: string): Analysis {
 
   // a scope the markup hands on (:t="p") may be asked for any key of its group
   for (const { name, prefix } of scoped) {
-    const handed = new RegExp(`(?<![\\w$.<-]|</)${name.replace(/[$]/g, '\\$')}(?![\\w$-]|\\s*[(])`);
+    const handed = new RegExp(`(?<![\\w$.<-]|</)${literal(name)}(?![\\w$-]|\\s*[(])`);
     if (ranges.some(([from, to]) => handed.test(markup.slice(from, to)))) {
       scopes.push({ ...(prefix !== undefined && { prefix }), open: true });
     }
@@ -147,10 +147,15 @@ export function analyzeSfc(code: string, file: string): Analysis {
   }
 }
 
+// a name as a pattern reads it: $ is the one character of an identifier that means something else
+function literal(name: string): string {
+  return name.replace(/[\\$]/g, '\\$&');
+}
+
 // no whitespace after the name: prose like "won't ('x')" must never become a used key
 function candidatePattern(svelte: boolean, others: readonly string[]): RegExp {
   const bare = new Set(['t', ...others.map((name) => name.replace(/^\$/, ''))]);
-  const names = [...bare].map((name) => name.replace(/[$]/g, '\\$')).join('|');
+  const names = [...bare].map(literal).join('|');
   return new RegExp(`(?<![\\w$])${svelte ? '\\$?' : ''}(?:${names})(?=[\`(]|\\.id\\()`, 'g');
 }
 
