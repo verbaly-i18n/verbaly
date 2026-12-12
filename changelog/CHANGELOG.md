@@ -8,6 +8,64 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.92.0] · 2026-12-11
+
+**Nothing changes without you hearing about it.** A translation that fell behind its text, a branch you just switched to, a text your mobile app cannot read: Verbaly now says so, or takes care of it. Breaking: nothing.
+
+### Highlights
+
+- **Studio shows the translations that fell behind.** When you change a text, its old translations wait for you in a list. Rewrite them, or keep the ones that still fit with one click.
+- **Switching branches no longer leaves texts out.** With `next dev` open, the texts of the branch you switch to reach your translation files right away.
+- **Write the long part of a name once.** When many of your texts share the start of their name, `scoped(t, 'checkout.form')` writes it for you, and your editor still catches a typo.
+- **Exporting for Android or iOS tells you what to look at.** Verbaly lists the texts your app would show with symbols in them, such as `{name}`.
+
+### Added
+
+- **`scoped(t, prefix)` (`verbaly`).** A function that reads the keys of one group: `const p = scoped(t, 'project.verbaly'); p('title')` is `t('project.verbaly.title')`. The prefix, the rest of the key and the params are typed from the catalog (or from the dictionary `t` was built from), with the rules `t` has: a literal must exist, data passes. It asks the `t` it was given on every call, so the one of each adapter keeps following the language with no change there. The generated types fill `Register.messages`, which is what it reads. An app that does not import it downloads nothing for it.
+- **The compiler reads scopes (`@verbaly/compiler`).** In a file that imports `scoped` from a Verbaly package, `scan/scopes.ts` resolves each name to its nearest binding, so `p('home')` counts as the whole key: `check` names a typo, `doctor` and `--prune` know what is used, `wrap` leaves alone a component whose `t` is a scope, and `render` with `inlineCatalog` puts in each page what its scripts read through one. A prefix is read from a literal or from a `const` of the same file. When a key comes from data, the scope leaves the file or its prefix cannot be read, the keys it may ask for are never pruned nor called unknown. Your code is not rewritten.
+- **Outdated translations in Studio (`@verbaly/studio`).** A translation written for an older source text counts in the overview, in each language of the rail, in its group and in a filter of its own, and its row says so. "Keep it for this text" stamps it for the text that ships now, as `review --approve` does, and it can be undone, the mark of a machine draft included. The new address is `POST /api/keep`.
+- **`saveState` (`@verbaly/compiler`)**, next to `loadState`: Studio needs it to put back what keeping a translation replaced.
+
+### Changed
+
+- **`export` to Android and iOS names the messages with Verbaly's syntax (`@verbaly/compiler`).** A message with a param, variants, a tag or an escaped brace reaches the app as it is written, which the command never said. It now prints one line with how many there are and the first five keys, and `ExportResult` lists them in `syntax`. The files are the same.
+- **`watchTree` can answer `null` (`@verbaly/compiler`).** It means that something changed and the names were lost, so read the project again. TypeScript code of yours that calls it has to take it. It also accepts `include`, and watches a top-level dot folder those patterns name, such as `.vitepress/`: before, `extract --watch` never heard one on Linux.
+- **The rail's undo in Studio** loses only the key you write after it, and goes when none is left. Before, it could mark as unread a text you had just written.
+- **Dependencies:** `webpack-sources` 3.8.0 and `electron-to-chromium` 1.5.506 in the lockfile, and `actions/setup-node` 7.2.0 in CI. Nothing that ships moved.
+
+### Fixed
+
+- **A branch switch that `next dev` never heard (`@verbaly/compiler`, `@verbaly/next`).** On Windows one watcher held the whole project in one small buffer, and a checkout writes `.git/index.lock` first: while the process compiled, the rest arrived as a single event with no name, which was dropped. The texts of the new branch stayed out of the catalogs until another file was saved. Windows now watches folder by folder, as Linux does, with `.git`, `.next` and `node_modules` left out, and an event with no name reads the project again.
+- **A top-level folder that a checkout brings with code in it (`@verbaly/compiler`, `@verbaly/next`).** On Linux and Windows, what the folder already held when its watcher opened was never named, so a busy process missed it. Its arrival now reads the project again, and the late error of a removed folder's watcher no longer closes the watcher of the folder made in its place.
+- **Studio said "Nothing is waiting for you" with outdated translations pending (`@verbaly/studio`)**, and the rail "all read". They showed only inside Health.
+- **The marks of Studio's overview are hidden from a screen reader (`@verbaly/studio`).** Some lines borrow the color of another state, and the mark read its word: "not translated" next to a key that only a translation has. The line already says what it is.
+
+### Notes
+
+- **How it was found.** The watcher came from reading `emit/watch.ts`, and was measured before it was touched: with a real `git checkout` of 15 files or more and the process busy for 300 ms, no source file was heard in 8 of 8; in a real `next dev` (the portfolio, 40 files), one checkout of eight was lost in each of five runs, with Turbopack and with webpack. With the fix, 0 of 8 and 0 of 40. On Linux, with the process busy for 500 ms, a checkout that brings a folder of 30 files was heard in 0 of 6 with 0.91.0 and in 6 of 6 now. `extract --watch` never lost one in 62 bursts: its process is idle. The outdated translations and the mobile export came from the queue; `scoped` is the portfolio's request, which wrote `project.verbaly.linotype` 22 times in one file.
+- **`scoped` and not `t.scope`.** The method costs 25 B (min+gzip) to every app and has to be copied on the `t` that React and Vue wrap. The function costs about 30 B to the app that imports it. Converting that file of the portfolio paints the same text in both languages and adds 106 B to the client's JavaScript, gzip: it saves typing, not bytes.
+- **The review** (`/code-review` at high): seven findings, all fixed. A prefix held in a `const` was invisible, so `--prune` deleted translations in use; a scope handed to a function whose param is called `t` failed `check`; `wrap` wrote a tagged template on a `t` that is a scope; a `<p>` in the braces of an Astro page counted as a scope named `p`; `next dev` on Windows stopped hearing a dot folder named by `include`; and two in Studio (one save dropped the undo of a whole batch, and keeping a translation that had changed on disk showed a draft as read). CodeQL flagged a pattern that escaped `$` and not the backslash, which no identifier holds: it escapes both.
+- **CI caught a test and not a bug.** On Linux Node's recursive watch calls the same `fs.watch` the test spied on, for every entry, so the simulated overflow reached Node's own listener. Reproduced and fixed in a container with Node 22 and 24.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 31, twelve for the watcher, the export and Studio, eleven for `scoped` and eight for the review. One had pinned nothing at first (two cases in one test) and was split.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.49 KB, a real app 6.38 KB and devtools 1.60 KB, byte for byte the size of 0.91.0 (3 578, 6 531 and 1 637 B). The canary that holds every export goes from 8 426 to 8 452 B, and its budget from 8.24 to 8.26 KB.
+- **Tests:** 2 355 under `pnpm test` and 1 skipped on Windows (the permissions pin), 46 more than 0.91.0 (2 309). **2 359 under `pnpm coverage`** and 1 skipped, with 97.56% of lines covered (0.91.0: 97.59%).
+- **Bench:** 16.4x, 10.1x, 4.3x and 4.5x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 9.2 million lookups a second (0.91.0: 27.1x, 10.9x, 4.0x and 3.9x at 11.2 million, on a faster day of this machine; the runtime's bytes did not move). The build receipt at 200 modules +146 ms, at 1 500 modules +755 ms with the scan at 439 ms (0.91.0: +145 and +880 ms, scan 466 ms).
+- **The differential** (0.91.0 from npm against this build): nothing differs on verbaly-web (6 363 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): the four shapes green. **The starters**, from the canonical tarballs: the seven green in 191 s, with Vite 8.4.2, React 19.3.1, Vue 3.5.47, Svelte 5.60.2, SvelteKit 3.5.2, Next 16.5.1 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.1.
+- **The skill did not change**, so its eval did not run; it does not name `scoped` yet. `claude plugin validate --strict` passes on both plugin folders and the marketplace.
+- **Dependencies:** `pnpm outdated -r` empty and `pnpm audit` clean. `css-what` keeps its override: svgo 4.1 still asks for 7.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`), and on Linux the watcher's tests and the permissions pin green. **Real consumers from those tarballs:** the portfolio passes `verbaly check`, `doctor`, `next build` and `tsc`, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, the MCP bin answers `tools/list` in the order of the cycle, `verbaly translate` marks its drafts, and verbaly-web builds and passes its `check`.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.92.0 block with four highlights.
+- **`docs/guide/keys`:** a section for `scoped`, after "Every key is typed": what it saves, the import from `verbaly`, the `t` of each adapter (`$derived(scoped($t, …))` in Svelte), where the prefix can be written and when `--prune` keeps the whole group.
+- **`docs/reference/api`:** `scoped(t, prefix)` among what `verbaly` exports.
+- **`docs/guide/studio`:** the first screen also lists translations of an older text (four of the six lines open the table now), a paragraph on the two ways out of one, and `POST /api/keep` in the table of addresses.
+- **Where the docs say how to keep an outdated translation** (`docs/guide/keys` and `docs/guide/troubleshooting`): Studio does it too.
+- **`docs/guide/translators`, mobile:** the texts travel with Verbaly's syntax, and `export` names the messages that carry it.
+- No size figure, option or command changed, and no MCP tool was added or renamed. The states the agents scene of the home draws (unread, missing) keep their words, so it stays as it is, and so does the Studio pane of the menu.
+
 ## [0.91.0] · 2026-12-11
 
 **Studio starts safely, and your coding agent travels lighter.** The command that opens Studio names its own package, and the agent reads only the part of its instructions a task needs. Breaking: nothing.
