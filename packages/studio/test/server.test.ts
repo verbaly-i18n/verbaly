@@ -3,7 +3,13 @@ import { request } from 'node:http';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
-import { loadDrafts, resolveConfig } from '@verbaly/compiler';
+import {
+  loadDrafts,
+  loadState,
+  readCatalog,
+  recordTranslations,
+  resolveConfig,
+} from '@verbaly/compiler';
 import { startStudio, type StudioServer } from '../src/server';
 
 let studio: StudioServer;
@@ -142,6 +148,35 @@ describe('routes', () => {
     });
     expect(back.status).toBe(200);
     expect(loadDrafts(resolveConfig({ root, dir: 'locales' }))).toEqual({ es: ['hello'] });
+  });
+
+  it('keeps a translation of an older text and puts it back, and refuses a stamp it never made', async () => {
+    const cfg = resolveConfig({ root, dir: 'locales' });
+    const post = (body: unknown) =>
+      call(withToken('/api/keep'), { method: 'POST', body: JSON.stringify(body) });
+    recordTranslations(cfg, { hello: 'An older hello' }, [
+      { locale: 'es', entries: [{ key: 'hello', text: readCatalog(cfg, 'es').hello! }] },
+    ]);
+    const before = loadState(cfg);
+
+    const kept = await (await post({ locale: 'es', keys: ['hello'] })).json();
+    expect(kept).toMatchObject({ locale: 'es', keys: ['hello'], undo: { drafts: ['hello'] } });
+    expect(loadState(cfg)).not.toEqual(before);
+
+    const back = await post({ locale: 'es', undo: kept.undo });
+    expect(await back.json()).toMatchObject({ locale: 'es', keys: ['hello'] });
+    expect(loadState(cfg)).toEqual(before);
+
+    for (const body of [
+      { locale: 'es' },
+      { keys: ['hello'] },
+      { locale: 'es', undo: { stamps: { hello: 'anything' }, drafts: [] } },
+      { locale: 'es', undo: { stamps: {}, drafts: [] } },
+      { locale: 'es', undo: 'hello' },
+    ]) {
+      expect((await post(body)).status).toBe(400);
+    }
+    expect(loadState(cfg)).toEqual(before);
   });
 
   it('answers 404 naming the route it does not have', async () => {

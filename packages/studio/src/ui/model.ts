@@ -1,7 +1,7 @@
 // The shapes the panel reads: StudioState restated, so the UI never imports Node code.
 export type MessageState = 'done' | 'draft' | 'missing' | 'broken';
 // what the rail can narrow the table to, and the three places the panel can be
-export type Show = 'all' | 'look' | 'clean' | 'missing' | 'draft' | 'broken';
+export type Show = 'all' | 'look' | 'clean' | 'missing' | 'outdated' | 'draft' | 'broken';
 export type View = 'overview' | 'messages' | 'health';
 
 // the reason travels with the signal: the column next to a flagged row is prose, not a label
@@ -18,11 +18,38 @@ export interface Cell {
   reasons: Reason[];
 }
 
+// the source changed after it was written: a reason to look, and never a state of its own
+const OUTDATED: Reason = { signal: 'outdated', text: 'written for an older text' };
+
+export function isOutdated(cell: Cell): boolean {
+  return cell.reasons.some((reason) => reason.signal === OUTDATED.signal);
+}
+
 // a save lands as the server stored it: whitespace is no translation, so the cell is missing again
 export function savedCell(cell: Cell, stored: string): void {
+  keptCell(cell);
   cell.text = stored;
   cell.state = stored ? 'done' : 'missing';
   cell.issue = undefined;
+}
+
+// somebody read it against the text of today; what it answers is what undo assigns back
+export function keptCell(cell: Cell): Pick<Cell, 'state' | 'reasons'> {
+  const { state, reasons } = cell;
+  if (state === 'draft') cell.state = 'done';
+  cell.reasons = reasons.filter((reason) => reason.signal !== OUTDATED.signal);
+  return { state, reasons };
+}
+
+// an undo from before a save would call a text somebody just wrote unread: that key leaves it
+export function forget<T extends { locale: string; keys: string[] }>(
+  undo: T | null,
+  locale: string,
+  key: string,
+): T | null {
+  if (!undo || undo.locale !== locale || !undo.keys.includes(key)) return undo;
+  const keys = undo.keys.filter((other) => other !== key);
+  return keys.length > 0 ? { ...undo, keys } : null;
 }
 
 export interface Row {
@@ -40,6 +67,8 @@ export interface LocaleHealth {
   draft: number;
   missing: number;
   broken: number;
+  // apart from the states above, which one of these is in as well
+  outdated: number;
 }
 
 export interface Undefined {
@@ -80,6 +109,7 @@ export interface RawState {
   triage: Record<string, Record<string, { signal: string; text: string }[]>>;
   check: {
     broken: { locale: string; key: string; severity: string; issue: string }[];
+    outdated?: { locale: string; key: string }[];
     unknown?: { key: string; files: string[] }[];
     extra?: { locale: string; key: string; files: string[] }[];
   };
@@ -117,6 +147,9 @@ export function toPanel(raw: RawState): Panel {
   for (const entry of raw.check.broken) {
     if (entry.severity === 'error') broken.set(`${entry.locale}\u0000${entry.key}`, entry.issue);
   }
+  const outdated = new Set(
+    (raw.check.outdated ?? []).map((entry) => `${entry.locale}\u0000${entry.key}`),
+  );
   const drafts = new Map<string, Set<string>>();
   for (const [locale, keys] of Object.entries(raw.drafts)) drafts.set(locale, new Set(keys));
 
@@ -137,8 +170,10 @@ export function toPanel(raw: RawState): Panel {
           : drafts.get(locale)?.has(key)
             ? 'draft'
             : 'done';
-      const reasons = own(raw.triage?.[locale], key) ?? [];
-      return { locale, text, state, issue, reasons };
+      const odd = own(raw.triage?.[locale], key) ?? [];
+      // a broken one has to be written again whatever it was written for, so that is all it says
+      const old = text && !issue && outdated.has(`${locale}\u0000${key}`);
+      return { locale, text, state, issue, reasons: old ? [OUTDATED, ...odd] : odd };
     }),
   }));
 
@@ -159,15 +194,48 @@ export function health(panel: Panel): LocaleHealth[] {
   return panel.locales.map((locale) => {
     const total = panel.rows.length;
     if (locale === panel.sourceLocale) {
-      return { locale, source: true, total, done: total, draft: 0, missing: 0, broken: 0 };
+      return {
+        locale,
+        source: true,
+        total,
+        done: total,
+        draft: 0,
+        missing: 0,
+        broken: 0,
+        outdated: 0,
+      };
     }
-    const count = { done: 0, draft: 0, missing: 0, broken: 0 };
+    const count = { done: 0, draft: 0, missing: 0, broken: 0, outdated: 0 };
     for (const row of panel.rows) {
       const cell = row.cells.find((c) => c.locale === locale);
       if (cell) count[cell.state]++;
+      if (cell && isOutdated(cell)) count.outdated++;
     }
     return { locale, source: false, total, ...count };
   });
+}
+
+// the overview's list, worst first: empty is the only thing that may say nothing is waiting
+export interface Task {
+  id: 'broken' | 'missing' | 'outdated' | 'draft' | 'undefined' | 'extra';
+  n: number;
+}
+
+export function waiting(panel: Panel): Task[] {
+  const locales = health(panel);
+  const sum = (id: 'broken' | 'missing' | 'outdated' | 'draft'): Task => ({
+    id,
+    n: locales.reduce((n, entry) => n + entry[id], 0),
+  });
+  const tasks: Task[] = [
+    sum('broken'),
+    sum('missing'),
+    sum('outdated'),
+    sum('draft'),
+    { id: 'undefined', n: panel.undefined.length },
+    { id: 'extra', n: panel.extra.length },
+  ];
+  return tasks.filter((task) => task.n > 0);
 }
 
 // A command rewrote the catalogs, so every row comes back rather than being patched key by key.
@@ -197,7 +265,7 @@ export function originsReason(scanning: boolean, origins: string[]): OriginsOff 
 
 export interface Filter {
   text: string;
-  state: MessageState | 'all' | 'look' | 'clean';
+  state: MessageState | Show;
   locales: string[];
   group?: string | null;
 }
@@ -208,6 +276,7 @@ export interface Group {
   broken: number;
   missing: number;
   draft: number;
+  outdated: number;
 }
 
 // The first segment, the unit `bundle.exclude` matches: an underscore guess measures worse.
@@ -223,16 +292,19 @@ export function groups(rows: Row[], locales: string[]): Group[] {
   for (const row of rows) {
     const name = groupOf(row.key);
     if (name === null) continue;
-    const group = out.get(name) ?? { name, total: 0, broken: 0, missing: 0, draft: 0 };
+    const group = out.get(name) ?? { name, total: 0, broken: 0, missing: 0, draft: 0, outdated: 0 };
     group.total += 1;
     for (const cell of row.cells) {
       if (!shown.has(cell.locale)) continue;
       if (cell.state !== 'done') group[cell.state] += 1;
+      else if (isOutdated(cell)) group.outdated += 1;
     }
     out.set(name, group);
   }
   return [...out.values()].sort((a, b) => (a.name < b.name ? -1 : 1));
 }
+
+const STATES = new Set<string>(['done', 'draft', 'missing', 'broken']);
 
 // One pass over every row: measured at 0.9 ms on 1573 messages, so nothing here is memoized.
 export function visible(rows: Row[], filter: Filter): Row[] {
@@ -243,9 +315,9 @@ export function visible(rows: Row[], filter: Filter): Row[] {
     if (filter.state === 'look' && !cells.some((cell) => cell.reasons.length)) return false;
     // the inverse of look, so the two chips together are the whole language and never overlap
     if (filter.state === 'clean' && cells.some((cell) => cell.reasons.length)) return false;
-    if (filter.state !== 'all' && filter.state !== 'look' && filter.state !== 'clean') {
-      if (!cells.some((cell) => cell.state === filter.state)) return false;
-    }
+    if (filter.state === 'outdated' && !cells.some(isOutdated)) return false;
+    if (STATES.has(filter.state) && !cells.some((cell) => cell.state === filter.state))
+      return false;
     if (filter.group && groupOf(row.key) !== filter.group) return false;
     if (!needle) return true;
     if (row.source.toLowerCase().includes(needle)) return true;

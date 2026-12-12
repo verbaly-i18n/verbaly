@@ -463,7 +463,10 @@ function checkOrphans(
 ): void {
   const { ok, warn } = report;
   const used = registry.usedKeys();
-  const orphans = Object.keys(source).filter((key) => !extracted.has(key) && !used.has(key));
+  const reachable = registry.inOpenScope();
+  const orphans = Object.keys(source).filter(
+    (key) => !extracted.has(key) && !used.has(key) && !reachable(key),
+  );
   // a file that did not parse may be the one reading them, and prune waits until it does
   const unread = registry.parseErrors().length > 0;
   if (orphans.length > 0) {

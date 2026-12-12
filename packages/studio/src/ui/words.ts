@@ -1,5 +1,5 @@
 import type { Added } from './api';
-import type { MessageState, Show } from './model';
+import type { LocaleHealth, MessageState, Show, Task } from './model';
 
 // The words are a product decision: each names a checkable fact, never a stage of a workflow.
 export const STATE: Record<MessageState, { short: string; long: string }> = {
@@ -12,6 +12,7 @@ export const STATE: Record<MessageState, { short: string; long: string }> = {
 export const FILTER: Record<Show, string> = {
   all: 'everything',
   missing: 'missing',
+  outdated: 'of an older text',
   draft: 'unread',
   broken: 'breaks your site',
   look: 'worth a look',
@@ -44,6 +45,7 @@ export const HEALTH: Record<string, string> = {
 
 // The signals do not score a translation, they point at the few worth reading first.
 export const SIGNAL: Record<string, string> = {
+  outdated: 'written for an older text',
   divergent: 'the source says this two ways',
   collision: 'came back as two translations',
   echo: 'still identical to the source',
@@ -85,6 +87,25 @@ export const GROUP = {
 
 export const MARK_AS_READ = 'Mark as read';
 export const UNDO = 'Undo';
+
+// for a translation of an older text: the source it answers to is the one the row shows
+export const KEEP = 'Keep it for this text';
+export const DID = {
+  read: (n: number, locale: string) => `${n} in ${locale} marked as read`,
+  kept: (n: number, locale: string) => `${n} in ${locale} kept for the new text`,
+  settled: 'Nothing to keep: it changed on disk, so the panel read your catalogs again.',
+} as const;
+
+// a language in the rail, worst first and then the rest: naming only the worst hid work to do
+export function languageLine(h: LocaleHealth): { lead: string; rest: string } {
+  if (h.source) return { lead: 'the one you write', rest: '' };
+  const out: string[] = [];
+  if (h.broken) out.push(`${h.broken} ${h.broken === 1 ? 'breaks' : 'break'} your site`);
+  if (h.missing) out.push(`${h.missing} missing`);
+  if (h.outdated) out.push(`${h.outdated} of an older text`);
+  if (h.draft) out.push(`${h.draft} nobody has read`);
+  return { lead: out[0] ?? 'all read', rest: out.slice(1).join(' · ') };
+}
 
 // The two commands the panel can run, named by what they leave behind, not by what they are called.
 export const ACTION = {
@@ -134,20 +155,22 @@ export function extractNews(result: Added): string | undefined {
 }
 
 // The first screen names what is waiting, in the order you would want to deal with it.
-export const WAITING = {
+export const WAITING: Record<Task['id'], { one: string; many: string }> = {
   broken: { one: 'translation breaks your site', many: 'translations break your site' },
   missing: { one: 'message is missing', many: 'messages are missing' },
+  outdated: { one: 'translation of an older text', many: 'translations of an older text' },
   draft: { one: 'translation nobody has read', many: 'translations nobody has read' },
   undefined: {
     one: 'key your code calls has no message',
     many: 'keys your code calls have no message',
   },
   extra: { one: 'key only a translation has', many: 'keys only a translation has' },
-} as const;
+};
 
-export const WHY: Record<keyof typeof WAITING, string> = {
+export const WHY: Record<Task['id'], string> = {
   broken: 'It lost a parameter or a tag, so the sentence would ship incomplete.',
   missing: 'Your visitor sees the source language until one is written.',
+  outdated: 'You changed the text after it was translated, so it may say something else now.',
   draft: 'A machine wrote it and nobody has looked. It is already on your site.',
   undefined: 'Nothing defines it, so the build fails and the raw key would reach your page.',
   extra: 'Your source catalog lacks it, so it is dead weight, or a raw key if your code reads it.',

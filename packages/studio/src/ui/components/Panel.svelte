@@ -5,13 +5,16 @@
   import {
     applyState,
     emptyReason,
+    forget,
     groups,
     health,
+    keptCell,
     lookFirst,
     reasonFor,
     savedCell,
     search,
     visible,
+    waiting,
     type Panel,
     type Show,
     type View,
@@ -22,7 +25,7 @@
   import Search from './Search.svelte';
   import { tick } from 'svelte';
   import type { Check, Commit, KeyCommit, StudioApi } from '../api';
-  import { EMPTY, SEARCH, TRIAGE } from '../words';
+  import { DID, EMPTY, SEARCH, TRIAGE } from '../words';
 
   interface Props {
     panel: Panel;
@@ -33,7 +36,13 @@
 
   let editing: string | null = $state(null);
   let note: { text: string; file: string } | null = $state(null);
-  let pending: { locale: string; keys: string[] } | null = $state(null);
+  // what the last reading did, and how to take it back
+  let pending: {
+    said: (n: number, locale: string) => string;
+    locale: string;
+    keys: string[];
+    undo: (keys: string[]) => void;
+  } | null = $state(null);
   let view: View = $state('overview');
   let checks: { ok: boolean; entries: Check[] } | null = $state(null);
   // null means it has not answered yet, which is not the same as a project with no git
@@ -81,7 +90,7 @@
   });
 
   // the overview counts what the table would show, so a filter from it lands on the same rows
-  function openFilter(state: 'broken' | 'missing' | 'draft'): void {
+  function openFilter(state: 'broken' | 'missing' | 'outdated' | 'draft'): void {
     picked = targets;
     only = state;
     view = 'messages';
@@ -119,17 +128,56 @@
       const cell = row.cells.find((c) => c.locale === locale);
       if (cell?.text) cell.state = undo ? 'draft' : 'done';
     }
-    pending = undo ? null : { locale, keys: result.value?.keys ?? [] };
+    const did = [...moved];
+    pending = undo
+      ? null
+      : {
+          said: DID.read,
+          locale,
+          keys: did,
+          undo: (keys) => void setRead(locale, keys, true),
+        };
+  }
+
+  const cellOf = (key: string, locale: string) =>
+    panel.rows.find((r) => r.key === key)?.cells.find((c) => c.locale === locale);
+
+  // the server answers what it replaced, and only that goes back: the panel never builds a stamp
+  async function keep(locale: string, key: string) {
+    const { value, error } = await api.keep(locale, [key]);
+    if (error || !value) {
+      note = { text: error ?? '[verbaly] the server sent no answer', file: '' };
+      return;
+    }
+    // it was settled or rewritten meanwhile, so what the row says is what is old
+    if (!value.keys.length) return refresh(DID.settled);
+    const cell = cellOf(key, locale);
+    const was = cell && keptCell(cell);
+    pending = {
+      said: DID.kept,
+      locale,
+      keys: value.keys,
+      undo: async () => {
+        const back = await api.unkeep(locale, value.undo);
+        if (back.error) {
+          note = { text: back.error, file: '' };
+          return;
+        }
+        const now = cellOf(key, locale);
+        if (now && was) Object.assign(now, was);
+        pending = null;
+      },
+    };
   }
 
   // the row shows what the server refused; the panel only celebrates what it accepted
   async function save(locale: string, key: string, text: string): Promise<string | null> {
     const result = await api.save(locale, key, text);
     if (result.error) return result.error;
-    const row = panel.rows.find((r) => r.key === key);
-    const cell = row?.cells.find((c) => c.locale === locale);
+    const cell = cellOf(key, locale);
     const stored = result.value?.text ?? text;
     if (cell) savedCell(cell, stored);
+    pending = forget(pending, locale, key);
     note = { text: stored, file: `${locale}.json` };
     return null;
   }
@@ -172,8 +220,8 @@
 
   // counted over the languages shown, so the rail never promises rows a filter hides
   const counts = $derived.by(() => {
-    const out: Record<string, number> = { all: 0, look: 0, clean: 0, missing: 0, draft: 0, broken: 0 };
-    for (const id of ['all', 'look', 'clean', 'missing', 'draft', 'broken'] as const) {
+    const out: Record<string, number> = {};
+    for (const id of ['all', 'look', 'clean', 'missing', 'outdated', 'draft', 'broken'] as const) {
       out[id] = visible(panel.rows, { text: '', state: id, locales: shown, group }).length;
     }
     return out;
@@ -298,12 +346,12 @@
       {shown}
       state={only}
       {counts}
-      {pending}
+      pending={pending && { said: pending.said(pending.keys.length, pending.locale) }}
       checks={checks ? { bad: checks.entries.filter((e) => e.level !== 'ok').length } : null}
       onToggle={toggle}
       onState={(next) => (only = next)}
       onRead={(locale) => setRead(locale, undefined, false)}
-      onUndo={() => pending && setRead(pending.locale, pending.keys, true)}
+      onUndo={() => pending?.undo(pending.keys)}
       {view}
       onView={goTo}
       groups={all}
@@ -317,7 +365,7 @@
 
     {#if view === 'overview'}
       <Overview
-        health={rail}
+        tasks={waiting(panel)}
         undefinedKeys={panel.undefined}
         extraKeys={panel.extra}
         locales={panel.locales}
@@ -358,6 +406,7 @@
               {editing}
               onEdit={(id) => (editing = id)}
               onSave={save}
+              onKeep={keep}
               why={lens ? reasonFor(row, lens) : undefined}
               scanning={panel.scanning}
               menu={menu === row.key}

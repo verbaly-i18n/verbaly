@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { act, useMemo } from 'react';
 import { createRoot, type Root } from 'react-dom/client';
-import { createVerbaly } from 'verbaly';
+import { createVerbaly, scoped } from 'verbaly';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { Trans, VerbalyProvider, useLocale, useT } from '../src/index';
 
@@ -423,6 +423,30 @@ describe('useT hands out a new t when the language changes (0.67.0)', () => {
     expect(container.textContent).toBe('Hola Aron');
     act(() => v.setLocale('en'));
     expect(container.textContent).toBe('Hello Aron');
+  });
+
+  it('a scope of that t follows it too, memoized or not', () => {
+    function Nav() {
+      const t = useT();
+      const nav = scoped(t, 'nav');
+      const kept = useMemo(() => scoped(t, 'nav'), [t]);
+      const label = useMemo(() => kept('home'), [kept]);
+      return <p>{`${nav('home')} ${label}`}</p>;
+    }
+    const v = createVerbaly({
+      locale: 'es',
+      messages: { es: { nav: { home: 'Inicio' } }, en: { nav: { home: 'Home' } } },
+    });
+    act(() => {
+      root.render(
+        <VerbalyProvider instance={v}>
+          <Nav />
+        </VerbalyProvider>,
+      );
+    });
+    expect(container.textContent).toBe('Inicio Inicio');
+    act(() => v.setLocale('en'));
+    expect(container.textContent).toBe('Home Home');
   });
 
   it('keeps t.id and the same t while nothing changes', () => {

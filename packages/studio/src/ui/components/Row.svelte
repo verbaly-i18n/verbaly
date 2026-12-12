@@ -2,8 +2,8 @@
   import Marks from './Marks.svelte';
   import RowMenu from './RowMenu.svelte';
   import { preview } from '../validate';
-  import { MENU, SIGNAL, STATE, TRIAGE } from '../words';
-  import { worst as worstOf, type Cell, type Row } from '../model';
+  import { KEEP, MENU, SIGNAL, STATE, TRIAGE } from '../words';
+  import { isOutdated, worst as worstOf, type Cell, type Row } from '../model';
   import type { KeyCommit } from '../api';
 
   interface Props {
@@ -12,6 +12,7 @@
     editing: string | null;
     onEdit: (id: string | null) => void;
     onSave: (locale: string, key: string, text: string) => Promise<string | null>;
+    onKeep: (locale: string, key: string) => void;
     // set only when one language is on screen: a reason belongs to a language, never to a row
     why?: string | null;
     scanning: boolean;
@@ -28,6 +29,7 @@
     editing,
     onEdit,
     onSave,
+    onKeep,
     why,
     scanning,
     menu,
@@ -131,8 +133,15 @@
           {/if}
           {#if !lens}
             {#each cell.reasons as reason (reason.signal)}
-              <span class="sig" title={reason.text}>{SIGNAL[reason.signal] ?? reason.signal}</span>
+              <span class="sig" class:old={reason.signal === 'outdated'} title={reason.text}>{SIGNAL[reason.signal] ?? reason.signal}</span>
             {/each}
+          {/if}
+          {#if isOutdated(cell)}
+            <button
+              class="btn sm quiet"
+              aria-label="{KEEP} ({cell.locale})"
+              onclick={() => onKeep(cell.locale, row.key)}>{KEEP}</button
+            >
           {/if}
         </span>
       {/if}
@@ -349,6 +358,12 @@
     border-radius: 4px;
     padding: 1px 6px;
     white-space: nowrap;
+  }
+
+  /* blue is what a machine wrote, and this one may be a person's */
+  .sig.old {
+    background: var(--missing-tint);
+    color: var(--missing);
   }
 
   .tv.none {

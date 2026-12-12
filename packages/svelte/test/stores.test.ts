@@ -5,6 +5,7 @@ import { localeStore, tStore } from '../src/index';
 import AppInstance from './fixtures/AppInstance.svelte';
 import Hooks from './fixtures/Hooks.svelte';
 import NoProvider from './fixtures/NoProvider.svelte';
+import Scoped from './fixtures/Scoped.svelte';
 
 function setup() {
   return createVerbaly({
@@ -102,6 +103,21 @@ describe('context hooks', () => {
     flushSync();
     expect(target.querySelector('p')?.textContent).toBe('Hello');
     expect(target.querySelector('button')?.textContent).toBe('en');
+    unmount(app);
+  });
+
+  it('a derived scope of $t follows the language', () => {
+    const instance = createVerbaly({
+      locale: 'es',
+      messages: { es: { nav: { home: 'Inicio' } }, en: { nav: { home: 'Home' } } },
+    });
+    const target = document.createElement('div');
+    const app = mount(Scoped, { target, props: { instance } });
+    flushSync();
+    expect(target.querySelector('p')?.textContent).toBe('Inicio');
+    instance.setLocale('en');
+    flushSync();
+    expect(target.querySelector('p')?.textContent).toBe('Home');
     unmount(app);
   });
 

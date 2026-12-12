@@ -131,6 +131,33 @@ describe('runCli: dispatch and exit codes', () => {
     expect(existsSync(join(root, 'verbaly-export', 'values', 'strings.xml'))).toBe(true);
     expect(existsSync(join(root, 'verbaly-export', 'values-es', 'strings.xml'))).toBe(true);
     expect(output(log)).toContain('untranslated skipped');
+    expect(output(warn)).toBe('');
+  });
+
+  it('a mobile export names the messages the app would show with their syntax', async () => {
+    const en = {
+      bye: 'Bye } now',
+      cart: '{count | one: # item | other: # items}',
+      greet: 'Hi {name}',
+      hero: 'The <em>gate</em>',
+      hint: 'Press <Enter>',
+      icu: '{n, plural, one {# day} other {# days}}',
+      json: 'Write {{id}}',
+      zed: 'Hi {name}, again',
+    };
+    const root = makeProject({ en, es: { ...en, bye: 'Adiós {name}' } });
+    await runCli(['export', '--root', root, '--format', 'ios-strings']);
+    expect(process.exitCode).toBeUndefined();
+    expect(output(warn)).toContain(
+      "7 messages with Verbaly's syntax (a {param}, variants, a tag): iOS shows it as written unless your app fills it in (bye, cart, greet, hero, icu and 2 more)",
+    );
+    expect(output(warn)).not.toContain('hint');
+  });
+
+  it('a translator export never warns about the syntax it protects', async () => {
+    const root = makeProject({ en: { greet: 'Hi {name}' }, es: { greet: '' } });
+    await runCli(['export', '--root', root]);
+    expect(output(warn)).toBe('');
   });
 });
 

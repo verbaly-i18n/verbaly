@@ -63,6 +63,7 @@ const VALUES = [
   'resolveVirtualId',
   'runBuildGate',
   'saveDrafts',
+  'saveState',
   'shippedCatalogs',
   'stableKey',
   'status',

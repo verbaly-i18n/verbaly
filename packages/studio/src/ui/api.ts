@@ -1,10 +1,11 @@
 import type { ExtractResult } from '../actions';
-import type { WriteMessageResult } from '../api';
+import type { KeepResult, KeptBefore, WriteMessageResult } from '../api';
 import { ask, type Answer } from './wire';
 import type { RawState } from './model';
 
 // Everything the panel can ask for, as one object it is handed rather than one it imports.
 export type Saved = WriteMessageResult;
+export type Kept = KeepResult;
 
 export interface ReadResult {
   locale: string;
@@ -65,6 +66,9 @@ export interface StudioApi {
   commit(key: string): Promise<Answer<KeyCommit>>;
   save(locale: string, key: string, text: string): Promise<Answer<Saved>>;
   setRead(locale: string, keys: string[] | undefined, undo: boolean): Promise<Answer<ReadResult>>;
+  // a translation of an older text that still holds, and back with what keeping it answered
+  keep(locale: string, keys: string[]): Promise<Answer<Kept>>;
+  unkeep(locale: string, undo: KeptBefore): Promise<Answer<Kept>>;
   extract(): Promise<Answer<Added>>;
   // the plan is its own call so that seeing the cost can never start the spending
   plan(locales: string[]): Promise<Answer<Plan>>;
@@ -85,6 +89,10 @@ export function serverApi(token: string): StudioApi {
       }),
     setRead: (locale, keys, undo) =>
       ask<ReadResult>(token, '/api/approve', { method: 'POST', body: { locale, keys, undo } }),
+    keep: (locale, keys) =>
+      ask<Kept>(token, '/api/keep', { method: 'POST', body: { locale, keys } }),
+    unkeep: (locale, undo) =>
+      ask<Kept>(token, '/api/keep', { method: 'POST', body: { locale, undo } }),
     extract: () => ask<Added>(token, '/api/extract', { method: 'POST' }),
     plan: (locales) => {
       const query = locales.map((locale) => `locale=${encodeURIComponent(locale)}`).join('&');

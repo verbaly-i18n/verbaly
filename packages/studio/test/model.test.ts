@@ -1,14 +1,20 @@
 import { describe, expect, it } from 'vitest';
 import {
+  forget,
+  groups,
   health,
+  isOutdated,
+  keptCell,
   lookFirst,
   reasonFor,
   savedCell,
   toPanel,
   visible,
+  waiting,
   type Cell,
   type Panel,
 } from '../src/ui/model';
+import { languageLine } from '../src/ui/words';
 
 function raw(over: Partial<Parameters<typeof toPanel>[0]> = {}) {
   return {
@@ -40,6 +46,118 @@ describe('a language named __proto__', () => {
     );
     const [row] = toPanel(raw({ ...answer, drafts: {}, triage: {} })).rows;
     expect(row!.cells[0]).toMatchObject({ locale: '__proto__', text: 'Hola', state: 'done' });
+  });
+});
+
+describe('a translation written for an older text', () => {
+  const old = (more: { locale: string; key: string }[] = [], check = {}) =>
+    toPanel(
+      raw({
+        check: {
+          broken: [],
+          outdated: [{ locale: 'es', key: 'gone' }, ...more],
+          ...check,
+        },
+        drafts: {},
+      }),
+    );
+  const cell = (panel: Panel, key: string, locale: string) =>
+    panel.rows.find((r) => r.key === key)!.cells.find((c) => c.locale === locale)!;
+
+  it('is marked on its cell, with the reason the row shows, and on no other', () => {
+    const panel = old();
+    expect(isOutdated(cell(panel, 'gone', 'es'))).toBe(true);
+    expect(cell(panel, 'gone', 'es').state).toBe('done');
+    expect(
+      reasonFor(
+        panel.rows.find((r) => r.key === 'gone')!,
+        'es',
+      ),
+    ).toMatch(/older text/);
+    expect(isOutdated(cell(panel, 'gone', 'pt'))).toBe(false);
+    expect(isOutdated(cell(panel, 'nav.home', 'es'))).toBe(false);
+  });
+
+  // a server older than the panel, or a fixture, sends no list at all
+  it('is nothing when the state names none', () => {
+    const panel = toPanel(raw());
+    expect(panel.rows.some((row) => row.cells.some(isOutdated))).toBe(false);
+  });
+
+  it('has its own filter, and counts among the ones worth a look', () => {
+    const panel = old();
+    const keys = (state: 'outdated' | 'look') =>
+      visible(panel.rows, { text: '', state, locales: ['es'] }).map((row) => row.key);
+    expect(keys('outdated')).toEqual(['gone']);
+    expect(keys('look')).toContain('gone');
+    expect(visible(panel.rows, { text: '', state: 'outdated', locales: ['pt'] })).toEqual([]);
+  });
+
+  // Proved able to fail on HEAD: the rail said "all read" and the overview that nothing waits.
+  it('keeps the rail and the overview from saying that nothing is left', () => {
+    const [, es, pt] = health(old());
+    expect(es).toMatchObject({ locale: 'es', outdated: 1 });
+    expect(languageLine(es!)).toEqual({ lead: '1 missing', rest: '1 of an older text' });
+    expect(pt!.outdated).toBe(0);
+
+    const full = { en: { a: 'New' }, es: { a: 'Viejo' }, pt: { a: 'Velho' } };
+    const only = toPanel(
+      raw({
+        catalogs: full,
+        triage: {},
+        drafts: {},
+        check: { broken: [], outdated: [{ locale: 'es', key: 'a' }] },
+      }),
+    );
+    expect(waiting(only).map((task) => [task.id, task.n])).toEqual([['outdated', 1]]);
+    expect(languageLine(health(only)[1]!)).toEqual({ lead: '1 of an older text', rest: '' });
+    expect(languageLine(health(only)[2]!)).toEqual({ lead: 'all read', rest: '' });
+    expect(
+      groups(
+        toPanel(
+          raw({
+            catalogs: { en: { 'a.b': 'New' }, es: { 'a.b': 'Viejo' }, pt: {} },
+            triage: {},
+            drafts: {},
+            check: { broken: [], outdated: [{ locale: 'es', key: 'a.b' }] },
+          }),
+        ).rows,
+        ['es'],
+      )[0],
+    ).toMatchObject({ outdated: 1 });
+  });
+
+  it('counts a broken one once, as broken: that is what has to be fixed first', () => {
+    const panel = old([], {
+      broken: [{ locale: 'es', key: 'gone', severity: 'error', issue: 'x' }],
+    });
+    expect(health(panel)[1]).toMatchObject({ broken: 1, outdated: 0 });
+    expect(waiting(panel).map((task) => task.id)).not.toContain('outdated');
+  });
+
+  it('an undo loses only the key somebody wrote after it, and goes when none is left', () => {
+    const undo = { locale: 'es', keys: ['a', 'b'], said: '2 read' };
+    expect(forget(undo, 'pt', 'a')).toBe(undo);
+    expect(forget(undo, 'es', 'c')).toBe(undo);
+    const left = forget(undo, 'es', 'a');
+    expect(left).toEqual({ locale: 'es', keys: ['b'], said: '2 read' });
+    expect(forget(left, 'es', 'b')).toBeNull();
+    expect(forget(null, 'es', 'b')).toBeNull();
+  });
+
+  it('stops being one when it is kept or written again, and goes back on undo', () => {
+    const kept = cell(old(), 'gone', 'es');
+    kept.state = 'draft';
+    const was = keptCell(kept);
+    expect(isOutdated(kept)).toBe(false);
+    expect(kept.state).toBe('done');
+    Object.assign(kept, was);
+    expect(isOutdated(kept)).toBe(true);
+    expect(kept.state).toBe('draft');
+
+    const saved = cell(old(), 'gone', 'es');
+    savedCell(saved, 'Se fue');
+    expect(isOutdated(saved)).toBe(false);
   });
 });
 

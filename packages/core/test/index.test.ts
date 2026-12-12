@@ -28,6 +28,7 @@ const VALUES = [
   'resolveRequestLocale',
   'safeAttribute',
   'safeHref',
+  'scoped',
   'stripLocalePath',
   'switchLocale',
   'warnOnce',

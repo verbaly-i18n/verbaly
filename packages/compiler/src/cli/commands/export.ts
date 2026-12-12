@@ -6,6 +6,9 @@ import { shippedCatalogs } from '../../scan/sync';
 import { counted } from '../../util/text';
 import { csv, type CliValues } from '../args';
 
+// enough keys to recognize what they share
+const SHOWN = 5;
+
 export async function exportCommand(cfg: ResolvedConfig, values: CliValues): Promise<void> {
   const format = (values.format ?? 'xliff') as ExportFormat;
   if (!['xliff', 'csv', 'po', 'android-xml', 'ios-strings'].includes(format)) {
@@ -44,6 +47,14 @@ export async function exportCommand(cfg: ResolvedConfig, values: CliValues): Pro
   for (const file of result.files) {
     console.log(
       `  ${file.locale}: ${counted(file.total, 'message')} (${file.untranslated} ${note}) → ${file.path}`,
+    );
+  }
+  if (result.syntax.length > 0) {
+    const platform = result.format === 'ios-strings' ? 'iOS' : 'Android';
+    const rest = result.syntax.length - SHOWN;
+    const keys = `${result.syntax.slice(0, SHOWN).join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
+    console.warn(
+      `[verbaly] ${counted(result.syntax.length, 'message')} with Verbaly's syntax (a {param}, variants, a tag): ${platform} shows it as written unless your app fills it in (${keys})`,
     );
   }
 }

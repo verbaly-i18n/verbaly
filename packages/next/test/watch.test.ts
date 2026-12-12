@@ -42,7 +42,7 @@ async function startLive(base: typeof compiler, cfg: compiler.ResolvedConfig): P
   const heard: string[] = [];
   const watchTree: typeof compiler.watchTree = (root, options, onFile) =>
     base.watchTree(root, options, (file) => {
-      heard.push(file.replaceAll('\\', '/'));
+      heard.push(String(file).replaceAll('\\', '/'));
       onFile(file);
     });
   startWatcher({ ...base, watchTree } as typeof compiler, cfg, {});
@@ -182,6 +182,31 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     await startLive(counting, cfg);
     writeFileSync(join(cfg.root, 'locales', 'en.json'), '{"hand":"Edited"}');
     await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
+  });
+
+  it('re-extracts when a branch switch overflows the watcher and the names are lost', async () => {
+    const cfg = makeProject();
+    let overflow: ((file: null) => void) | undefined;
+    let include: readonly string[] | undefined;
+    const lossy = {
+      ...compiler,
+      watchTree: (...[, options, onFile]: Parameters<typeof compiler.watchTree>) => {
+        overflow = onFile;
+        include = options.include;
+        return () => {};
+      },
+    } as typeof compiler;
+    startWatcher(lossy, cfg, {});
+    expect(include).toEqual(cfg.include);
+    writeFileSync(join(cfg.root, 'src', 'page.tsx'), 'export const x = t`From the branch`;\n');
+    overflow!(null);
+    await vi.waitFor(
+      () =>
+        expect(readFileSync(join(cfg.root, 'locales', 'en.json'), 'utf8')).toContain(
+          'From the branch',
+        ),
+      { timeout: EVENT },
+    );
   });
 
   it('stopWatcher is safe on an unknown root', () => {

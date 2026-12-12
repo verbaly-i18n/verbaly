@@ -1,6 +1,6 @@
 <script lang="ts">
   import { localeName } from 'verbaly';
-  import { FILTER, GROUP, MARK_AS_READ, UNDO } from '../words';
+  import { FILTER, GROUP, languageLine, MARK_AS_READ, UNDO } from '../words';
   import type { Snippet } from 'svelte';
   import type { Group, LocaleHealth, MessageState, Show, View } from '../model';
 
@@ -9,7 +9,7 @@
     shown: string[];
     state: Show;
     counts: Record<string, number>;
-    pending: { locale: string; keys: string[] } | null;
+    pending: { said: string } | null;
     onToggle: (locale: string) => void;
     onState: (state: Show) => void;
     onRead: (locale: string) => void;
@@ -48,28 +48,14 @@
     { id: 'health', label: 'Health' },
   ];
 
-  const ORDER: Show[] = ['all', 'look', 'clean', 'missing', 'draft', 'broken'];
+  const ORDER: Show[] = ['all', 'look', 'clean', 'missing', 'outdated', 'draft', 'broken'];
 
-  // the second line is the state, and it is what makes the rail worth more than a dropdown
-  function parts(h: LocaleHealth): string[] {
-    if (h.source) return ['the one you write'];
-    const out: string[] = [];
-    if (h.broken) out.push(`${h.broken} ${h.broken === 1 ? 'breaks' : 'break'} your site`);
-    if (h.missing) out.push(`${h.missing} missing`);
-    if (h.draft) out.push(`${h.draft} nobody has read`);
-    return out.length ? out : ['all read'];
-  }
-
-  // worst first and then the rest: naming only the worst hid work that was really there
-  function line(h: LocaleHealth): { lead: string; rest: string } {
-    const all = parts(h);
-    return { lead: all[0]!, rest: all.slice(1).join(' · ') };
-  }
+  const toDo = (g: Group) => g.broken + g.missing + g.outdated + g.draft;
 
   function tone(h: LocaleHealth): MessageState {
     if (h.source) return 'done';
     if (h.broken) return 'broken';
-    if (h.missing) return 'missing';
+    if (h.missing || h.outdated) return 'missing';
     if (h.draft) return 'draft';
     return 'done';
   }
@@ -99,7 +85,7 @@
   <h2 class="cap">Languages</h2>
   <ul class="langs">
     {#each health as h (h.locale)}
-      {@const state = line(h)}
+      {@const state = languageLine(h)}
       <li>
         <label class="lang" class:source={h.source}>
           <input
@@ -128,7 +114,7 @@
 
   {#if pending}
     <p class="undo">
-      <span>{pending.keys.length} in {pending.locale} marked as read</span>
+      <span>{pending.said}</span>
       <button onclick={onUndo}>{UNDO}</button>
     </p>
   {/if}
@@ -144,9 +130,7 @@
       <option value="">{GROUP.all}</option>
       {#each groups as item (item.name)}
         <option value={item.name}>
-          {item.name} ({item.total}){item.broken + item.missing + item.draft > 0
-            ? ` · ${item.broken + item.missing + item.draft} to do`
-            : ''}
+          {item.name} ({item.total}){toDo(item) > 0 ? ` · ${toDo(item)} to do` : ''}
         </option>
       {/each}
     </select>

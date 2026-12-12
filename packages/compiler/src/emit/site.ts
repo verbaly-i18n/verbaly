@@ -11,6 +11,7 @@ import {
 } from 'verbaly';
 import { emptyCatalog, loadCatalogs } from '../catalog/catalog';
 import { extractProject } from '../scan/extract';
+import type { Scope } from '../scan/scopes';
 import { shippedCatalogs } from '../scan/sync';
 import type { RedirectConfig, ResolvedConfig } from '../config/config';
 import { counted, trimTrailingSlashes } from '../util/text';
@@ -88,12 +89,32 @@ export function namedByClientCode(
   scripts: string[],
   catalogs: Record<string, Record<string, string>>,
   keys: string[],
+  scopes: readonly Scope[] = [],
 ): Set<string> {
   const named = new Set<string>();
+  const all = new Set<string>();
+  const chunks: string[] = [];
   for (const code of scripts) {
     const literals = new Set([...code.matchAll(STRING_LITERAL)].map((m) => m[2]!));
     if (isCatalogChunk(code, catalogs, keys, literals)) continue;
     for (const key of keys) if (literals.has(key)) named.add(key);
+    if (scopes.length === 0) continue;
+    for (const literal of literals) all.add(literal);
+    chunks.push(code);
+  }
+  // as text and not as a literal: a minifier folds a prefix into the template it ends up in
+  const ships = (prefix: string): boolean => chunks.some((code) => code.includes(prefix));
+  // scoped(t, 'nav') and p('home') name nav.home in two strings, which may sit in two chunks
+  for (const { prefix, asks = [] } of scopes) {
+    if (prefix !== undefined && !ships(prefix)) continue;
+    for (const key of keys) {
+      if (prefix === undefined) {
+        const rest = asks.find((ask) => key.endsWith(`.${ask}`) && all.has(ask));
+        if (rest && ships(key.slice(0, -rest.length - 1))) named.add(key);
+      } else if (key.startsWith(`${prefix}.`) && all.has(key.slice(prefix.length + 1))) {
+        named.add(key);
+      }
+    }
   }
   return named;
 }
@@ -112,6 +133,7 @@ async function clientCodeKeys(
   locales: string[],
   catalogs: Record<string, MessageTree>,
   sourceLocale: string,
+  scopes: Scope[],
 ): Promise<string[]> {
   const files = await glob('**/*.{js,mjs}', {
     cwd: site,
@@ -121,7 +143,7 @@ async function clientCodeKeys(
   const scripts = files.sort().map((file) => readFileSync(file, 'utf8'));
   const flat = emptyCatalog<Record<string, string>>();
   for (const [locale, catalog] of Object.entries(catalogs)) flat[locale] = flatten(catalog);
-  return [...namedByClientCode(scripts, flat, Object.keys(flat[sourceLocale] ?? {}))];
+  return [...namedByClientCode(scripts, flat, Object.keys(flat[sourceLocale] ?? {}), scopes)];
 }
 
 // mirrors the built site per locale: dist/index.html → dist/<locale>/index.html
@@ -152,7 +174,8 @@ export async function renderSite(
     trailingSlash: cfg.trailingSlash,
   };
   // the text the build ships, or the pre-filled page and the runtime that repaints it disagree
-  const catalogs = shippedCatalogs(cfg, loadCatalogs(cfg), await extractProject(cfg));
+  const registry = await extractProject(cfg);
+  const catalogs = shippedCatalogs(cfg, loadCatalogs(cfg), registry);
   // one runtime per locale for the whole run: rebuilding it per page reflattened every catalog
   const instances = new Map(
     locales.map((locale) => [locale, localeInstance(catalogs, locale, cfg.sourceLocale)]),
@@ -178,7 +201,9 @@ export async function renderSite(
 
   // read once for the whole site: what the client code may ask for travels with every page
   const inline = cfg.render.inlineCatalog === true;
-  const clientKeys = inline ? await clientCodeKeys(site, locales, catalogs, cfg.sourceLocale) : [];
+  const clientKeys = inline
+    ? await clientCodeKeys(site, locales, catalogs, cfg.sourceLocale, registry.scopes())
+    : [];
 
   const unfilled = emptyCatalog<Set<string>>();
   const untranslatedHead: string[] = [];

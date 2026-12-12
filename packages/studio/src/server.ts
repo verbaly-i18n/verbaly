@@ -1,7 +1,16 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ResolvedConfig } from '@verbaly/compiler';
-import { approve, buildState, health, unapprove, writeMessage } from './api';
+import {
+  approve,
+  buildState,
+  health,
+  keepOutdated,
+  unapprove,
+  unkeep,
+  writeMessage,
+  type KeptBefore,
+} from './api';
 import { planTranslate, runExtract, startTranslate } from './actions';
 import { read as readJob, running } from './jobs';
 import { catalogHistory, keyCommit } from './history';
@@ -64,6 +73,23 @@ function segment(raw: string | undefined, what: string): string {
   }
   if (!value) throw badRequest(`the url is missing a ${what}`);
   return value;
+}
+
+// two fingerprints with a dot between them: nothing else is ever a stamp in the lock
+const STAMP = /^[\w-]{8}[.][\w-]{8}$/;
+
+function strings(value: unknown): string[] {
+  return Array.isArray(value) ? value.filter((k): k is string => typeof k === 'string') : [];
+}
+
+// what a keep answered, handed back: anything else would write the lock by hand
+function keptBefore(value: unknown): KeptBefore {
+  const { stamps, drafts } = (value ?? {}) as { stamps?: unknown; drafts?: unknown };
+  const entries = typeof stamps === 'object' && stamps !== null ? Object.entries(stamps) : [];
+  if (!entries.length || !entries.every(([, s]) => typeof s === 'string' && STAMP.test(s))) {
+    throw badRequest('undoing needs the "undo" that keeping answered');
+  }
+  return { stamps: stamps as Record<string, string>, drafts: strings(drafts) };
 }
 
 // One page, JSON on every route: a framework would only add a dependency to a local tool.
@@ -139,6 +165,18 @@ export function createStudioApp(cfg: ResolvedConfig, port: number, token: string
           return;
         }
         send(res, 200, approve(cfg, body.locale, keys));
+        return;
+      }
+      if (req.method === 'POST' && url.pathname === '/api/keep') {
+        const body = await readJson(req);
+        if (typeof body.locale !== 'string') throw badRequest('body needs a "locale" string');
+        if (body.undo !== undefined) {
+          send(res, 200, unkeep(cfg, body.locale, keptBefore(body.undo)));
+          return;
+        }
+        const keys = strings(body.keys);
+        if (!keys.length) throw badRequest('keeping needs the "keys" somebody read');
+        send(res, 200, await keepOutdated(cfg, body.locale, keys));
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/extract') {

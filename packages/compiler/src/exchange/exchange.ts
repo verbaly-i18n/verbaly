@@ -7,7 +7,7 @@ import { parseCsv, toCsv } from './csv';
 import { parsePo, toPo } from './po';
 import { parseXliff, toXliff } from './xliff';
 import { isLocaleTag, projectLocale, suggestTag } from '../util/tag';
-import { structureMatches } from '../gate/validate';
+import { isPlainText, structureMatches } from '../gate/validate';
 
 export type ExchangeFormat = 'xliff' | 'csv' | 'po';
 export type MobileFormat = 'android-xml' | 'ios-strings';
@@ -36,6 +36,8 @@ export interface ExportResult {
   format: ExportFormat;
   dir: string;
   files: ExportedFile[];
+  // keys a mobile app would show with Verbaly's syntax in them; none in a translator's format
+  syntax: string[];
 }
 
 export interface ImportOptions {
@@ -99,7 +101,7 @@ export function exportCatalogs(
       untranslated: untranslated.length,
     });
   }
-  return { format, dir, files };
+  return { format, dir, files, syntax: [] };
 }
 
 // every key of the source that has a text, in the order every export writes them
@@ -120,11 +122,13 @@ function exportMobile(
 ): ExportResult {
   const keys = translatable(source);
   const files: ExportedFile[] = [];
+  const syntax = new Set<string>();
   for (const locale of [cfg.sourceLocale, ...targets]) {
     const catalog = locale === cfg.sourceLocale ? source : (catalogs[locale] ?? emptyCatalog());
     const entries = keys
       .map((key) => ({ key, text: own(catalog, key) ?? '' }))
       .filter((entry) => entry.text);
+    for (const { key, text } of entries) if (!isPlainText(text)) syntax.add(key);
     const relative =
       format === 'android-xml'
         ? join(androidValuesDir(locale, cfg.sourceLocale), 'strings.xml')
@@ -139,7 +143,7 @@ function exportMobile(
       untranslated: keys.length - entries.length,
     });
   }
-  return { format, dir, files };
+  return { format, dir, files, syntax: [...syntax].sort() };
 }
 
 // fills catalogs from translated files

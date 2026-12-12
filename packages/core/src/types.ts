@@ -87,10 +87,10 @@ export type TArgs<S extends string> = [S] extends [never]
 
 // string, or a template with a part from data: a key nobody wrote, so no catalog can check it
 // eslint-disable-next-line @typescript-eslint/no-empty-object-type
-type FromData<K> = {} extends Record<K & string, 1> ? true : false;
+export type FromData<K> = {} extends Record<K & string, 1> ? true : false;
 
 // a union of keys comes from data: each must exist, but no one message says which params it takes
-type OneKey<K> = [K] extends [
+export type OneKey<K> = [K] extends [
   (K extends unknown ? (key: K) => void : never) extends (key: infer One) => void ? One : never,
 ]
   ? true

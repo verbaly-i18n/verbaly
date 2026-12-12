@@ -9,6 +9,7 @@ import {
   type TaggedParam,
   type UsedKey,
 } from './analyze';
+import type { NamedScope, Scope } from './scopes';
 import { blocks, type BlockShape } from '../util/blocks';
 
 export const SFC_FILE_RE = /\.(?:svelte|vue|astro)$/;
@@ -53,6 +54,8 @@ export function analyzeSfc(code: string, file: string): Analysis {
   const strayImports: StrayImport[] = [];
   const missed: MissedCall[] = [];
   const renamed = new Set<string>();
+  const scopes: Scope[] = [];
+  const scoped: NamedScope[] = [];
   const lineAt = lineCounter(code);
   let parseError: string | undefined;
   let adapterImport: number | undefined;
@@ -60,9 +63,10 @@ export function analyzeSfc(code: string, file: string): Analysis {
 
   // a script block is structural: if it does not parse, the file is reported, unlike a markup slice
   const block = (content: string, offset: number): void => {
-    const segment = analyzeSegment(content, file, { tNames });
+    const segment = analyzeSegment(content, file, { tNames, scoped: [...scoped] });
     parseError ??= segment.error;
     for (const name of segment.renamed) renamed.add(name);
+    scoped.push(...segment.scoped);
     merge(segment.analysis, offset, false);
   };
 
@@ -79,12 +83,14 @@ export function analyzeSfc(code: string, file: string): Analysis {
     : code;
   const markup = blank(blank(blank(body, SCRIPT_BLOCK), STYLE_BLOCK), COMMENT_BLOCK);
   // the markup reads the script's bindings, so a t renamed there is followed here too
-  const markupOptions: AnalyzeOptions = { tNames, renamed: [...renamed] };
+  const markupOptions: AnalyzeOptions = { tNames, renamed: [...renamed], scoped };
   // display-only text never yields candidates: only expression context counts
   const ranges = file.endsWith('.vue') ? vueExpressionRanges(markup) : braceRanges(markup);
   let range = 0;
   let consumedTo = 0;
-  for (const match of markup.matchAll(candidatePattern(svelte, renamed))) {
+  for (const match of markup.matchAll(
+    candidatePattern(svelte, [...renamed, ...scoped.map(({ name }) => name)]),
+  )) {
     const start = match.index;
     if (start < consumedTo) continue;
     while (range < ranges.length && ranges[range]![1] <= start) range += 1;
@@ -95,7 +101,16 @@ export function analyzeSfc(code: string, file: string): Analysis {
     consumedTo = end;
   }
 
+  // a scope the markup hands on (:t="p") may be asked for any key of its group
+  for (const { name, prefix } of scoped) {
+    const handed = new RegExp(`(?<![\\w$.<-]|</)${name.replace(/[$]/g, '\\$')}(?![\\w$-]|\\s*[(])`);
+    if (ranges.some(([from, to]) => handed.test(markup.slice(from, to)))) {
+      scopes.push({ ...(prefix !== undefined && { prefix }), open: true });
+    }
+  }
+
   const analysis: Analysis = { tagged, usedKeys, strayImports, missed };
+  if (scopes.length > 0) analysis.scopes = scopes;
   if (parseError) analysis.parseError = parseError;
   if (adapterImport !== undefined) analysis.adapterImport = adapterImport;
   if (appImported) analysis.appImported = true;
@@ -128,12 +143,13 @@ export function analyzeSfc(code: string, file: string): Analysis {
     }
     usedKeys.push(...analysis.usedKeys);
     strayImports.push(...analysis.strayImports);
+    scopes.push(...(analysis.scopes ?? []));
   }
 }
 
 // no whitespace after the name: prose like "won't ('x')" must never become a used key
-function candidatePattern(svelte: boolean, renamed: ReadonlySet<string>): RegExp {
-  const bare = new Set(['t', ...[...renamed].map((name) => name.replace(/^\$/, ''))]);
+function candidatePattern(svelte: boolean, others: readonly string[]): RegExp {
+  const bare = new Set(['t', ...others.map((name) => name.replace(/^\$/, ''))]);
   const names = [...bare].map((name) => name.replace(/[$]/g, '\\$')).join('|');
   return new RegExp(`(?<![\\w$])${svelte ? '\\$?' : ''}(?:${names})(?=[\`(]|\\.id\\()`, 'g');
 }
@@ -157,6 +173,7 @@ function lineCounter(code: string): (offset: number) => number {
 interface SegmentResult {
   analysis?: Analysis;
   renamed: string[];
+  scoped: NamedScope[];
   error?: string;
 }
 
@@ -165,7 +182,7 @@ function analyzeSegment(code: string, file: string, options: AnalyzeOptions): Se
     return analyzeScript(code, file, options);
   } catch (error) {
     // never fail the whole file over one segment
-    return { renamed: [], error: parseErrorMessage(error) };
+    return { renamed: [], scoped: [], error: parseErrorMessage(error) };
   }
 }
 

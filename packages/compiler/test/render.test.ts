@@ -973,6 +973,21 @@ describe('renderSite: the head is half the page a search result shows', () => {
     expect(en).toContain('<h1 data-verbaly="home.hint">Find anything</h1>');
   });
 
+  // the script names the prefix and the rest of the key in two strings
+  it('inlines what the built code reads through scoped(t, prefix)', async () => {
+    const root = site('<html><head><title data-verbaly="home.hint">x</title></head></html>');
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(
+      join(root, 'src', 'app.ts'),
+      "import { scoped } from 'verbaly';\nconst p = scoped(t, 'home');\np('intro');\n",
+    );
+    writeFileSync(join(root, 'dist', 'app.js'), 'let p=s(t,"home");p("intro");');
+    const cfg = resolveConfig({ root, sourceLocale: 'en', render: { inlineCatalog: true } });
+    await renderSite(cfg);
+    const es = readFileSync(join(root, 'dist', 'es', 'index.html'), 'utf8');
+    expect(es).toContain(`"home.intro":${JSON.stringify(CATALOGS.es['home.intro'])}`);
+  });
+
   it('never flags a redirect stub: it is no search result', async () => {
     const root = site(
       '<html><head><meta http-equiv="refresh" content="0;url=/docs/init/what-is">' +

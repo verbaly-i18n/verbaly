@@ -333,6 +333,7 @@ ${lines.join('\n')}
     interface Register {
       t: typeof t;
       locale: VerbalyLocale;
+      messages: VerbalyMessages;
     }
   }
 }

@@ -1,16 +1,16 @@
 <script lang="ts">
   import Marks from './Marks.svelte';
   import { OVERVIEW, WAITING, WHY } from '../words';
-  import type { Extra, LocaleHealth, Undefined } from '../model';
+  import type { Extra, MessageState, Task, Undefined } from '../model';
 
   // the overview only ever sends you to a problem, so "done" is not one of its filters
-  type Problem = 'broken' | 'missing' | 'draft';
-  type Task = { id: keyof typeof WAITING; n: number };
+  type Problem = 'broken' | 'missing' | 'outdated' | 'draft';
 
   // the ink is the consequence: an undefined key fails the build, an extra one never does
-  const INK: Record<Task['id'], Problem> = {
+  const INK: Record<Task['id'], MessageState> = {
     broken: 'broken',
     missing: 'missing',
+    outdated: 'missing',
     draft: 'draft',
     undefined: 'broken',
     extra: 'missing',
@@ -20,7 +20,7 @@
   const LISTED = new Set<Task['id']>(['undefined', 'extra']);
 
   interface Props {
-    health: LocaleHealth[];
+    tasks: Task[];
     undefinedKeys: Undefined[];
     extraKeys: Extra[];
     locales: string[];
@@ -32,7 +32,7 @@
   }
 
   const {
-    health,
+    tasks,
     undefinedKeys,
     extraKeys,
     locales,
@@ -42,22 +42,6 @@
     onFilter,
     onHealth,
   }: Props = $props();
-
-  const targets = $derived(health.filter((entry) => !entry.source));
-
-  // counted over every target language at once: the first screen is the project, not one locale
-  const tasks = $derived.by(() => {
-    const sum = (pick: (entry: LocaleHealth) => number) =>
-      targets.reduce((n, entry) => n + pick(entry), 0);
-    const out: Task[] = [
-      { id: 'broken', n: sum((e) => e.broken) },
-      { id: 'missing', n: sum((e) => e.missing) },
-      { id: 'draft', n: sum((e) => e.draft) },
-      { id: 'undefined', n: undefinedKeys.length },
-      { id: 'extra', n: extraKeys.length },
-    ];
-    return out.filter((task) => task.n > 0);
-  });
 
   const waiting = $derived(tasks.reduce((n, task) => n + task.n, 0));
 
@@ -87,7 +71,8 @@
     <section class="jobs" aria-label="What needs you">
       {#each tasks as task (task.id)}
         <div class="job">
-          <span class="tile" data-state={INK[task.id]}>
+          <!-- hidden: the ink is borrowed, and its word is of a state this line may not be -->
+          <span class="tile" data-state={INK[task.id]} aria-hidden="true">
             <Marks state={INK[task.id]} />
           </span>
           <span class="what">

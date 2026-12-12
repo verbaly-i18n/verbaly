@@ -3,15 +3,9 @@ import { parse } from '@babel/parser';
 import type * as babel from '@babel/types';
 import MagicString from 'magic-string';
 import { glob } from 'tinyglobby';
-import {
-  cleanJsxText,
-  FUNCTIONS,
-  isTReference,
-  lineOf,
-  walk,
-  type AstNode,
-  type NodeOf,
-} from './analyze';
+import { cleanJsxText, isTReference, VERBALY_SOURCE } from './analyze';
+import { FUNCTIONS, importedName, lineOf, walk, type AstNode, type NodeOf } from './ast';
+import { SCOPED, scopedCall } from './scopes';
 import type { ResolvedConfig } from '../config/config';
 import { componentAdapters } from '../config/host';
 import { counted } from '../util/text';
@@ -340,6 +334,7 @@ type CallNode = NodeOf<'CallExpression' | 'NewExpression' | 'OptionalCallExpress
 // a t call written where nothing binds t does not compile, so wrap has to know before it writes
 function tScopes(program: AstNode): TScope[] {
   const scopes: TScope[] = [];
+  const scoped = new Set<string>();
   const mark = (scope: AstNode, bound: boolean): void => {
     scopes.push({ start: scope.start, end: scope.end, bound });
   };
@@ -358,9 +353,14 @@ function tScopes(program: AstNode): TScope[] {
     } else if (node.type === 'ImportDeclaration') {
       const locals = node.specifiers.map((spec) => spec.local);
       if (locals.some((local) => isTName(local?.name))) mark(program, true);
+      for (const spec of node.specifiers) {
+        if (spec.type !== 'ImportSpecifier' || importedName(spec.imported) !== SCOPED) continue;
+        if (VERBALY_SOURCE.test(node.source.value)) scoped.add(spec.local.name);
+      }
       return;
     } else if (node.type === 'VariableDeclarator' && bindsT(node.id)) {
-      mark(scope, true);
+      // a scope of one group takes keys and no texts
+      mark(scope, !scopedCall(node.init, scoped));
     }
     const args: AstNode[] | undefined = CALLS.has(node.type)
       ? (node as CallNode).arguments

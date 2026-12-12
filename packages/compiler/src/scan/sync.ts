@@ -73,11 +73,12 @@ export function pruneCatalogs(
   // a file the parser could not read still uses its keys, so pruning now deletes live translations
   if (registry.parseErrors().length > 0) return removed;
   const keep = new Set([...registry.messages().keys(), ...registry.usedKeys().keys()]);
+  const reachable = registry.inOpenScope();
   for (const locale of cfg.locales) {
     const catalog = own(catalogs, locale);
     if (!catalog) continue;
     for (const key of Object.keys(catalog)) {
-      if (!keep.has(key)) {
+      if (!keep.has(key) && !reachable(key)) {
         delete catalog[key];
         (removed[locale] ??= []).push(key);
       }

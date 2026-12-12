@@ -1,3 +1,4 @@
+import { EventEmitter } from 'node:events';
 import fs, { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { syncBuiltinESMExports } from 'node:module';
 import { tmpdir } from 'node:os';
@@ -5,6 +6,32 @@ import { join, sep } from 'node:path';
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveConfig, type ResolvedConfig } from '../src/config/config';
 import { watchProject, watchTree } from '../src/emit/watch';
+
+type Listener = (event: string, file: string | null) => void;
+
+// the listener of each watched directory, to send what a full buffer sends: an event with no name
+async function withListeners(
+  body: (listeners: Map<string, Listener>) => Promise<void>,
+  deaf?: string,
+): Promise<void> {
+  const listeners = new Map<string, Listener>();
+  const real = fs.watch as unknown as (...args: unknown[]) => fs.FSWatcher;
+  const spied = vi.spyOn(fs, 'watch').mockImplementation(((
+    path: string,
+    options: fs.WatchOptions,
+    listener: Listener,
+  ) => {
+    listeners.set(join(path), listener);
+    return real(path, options, join(path) === deaf ? () => {} : listener);
+  }) as unknown as typeof fs.watch);
+  syncBuiltinESMExports();
+  try {
+    await body(listeners);
+  } finally {
+    spied.mockRestore();
+    syncBuiltinESMExports();
+  }
+}
 
 function makeProject() {
   const root = mkdtempSync(join(tmpdir(), 'verbaly-watch-'));
@@ -148,6 +175,128 @@ describe('watchProject', () => {
   });
 });
 
+describe('a burst that overflows the watcher', { timeout: 15_000 }, () => {
+  it('runs again when the names of the changed files are lost', async () => {
+    const cfg = makeProject();
+    let runs = 0;
+    await withListeners(async (listeners) => {
+      const stop = watchProject(cfg, async () => void (runs += 1), { debounce: 10 });
+      try {
+        const overflowed = listeners.get(join(cfg.root, 'src')) ?? listeners.get(join(cfg.root));
+        overflowed!('change', null);
+        await vi.waitFor(() => expect(runs).toBe(1), { timeout: 5000 });
+      } finally {
+        stop();
+      }
+    });
+  });
+
+  it('looks at the top level again when the root is the one that overflowed', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-root-'));
+    const seen: (string | null)[] = [];
+    // the root hears nothing on its own, so only the overflow can tell it about app
+    await withListeners(async (listeners) => {
+      const close = watchTree(root, { native: false }, (file) => seen.push(file));
+      try {
+        mkdirSync(join(root, 'app'));
+        listeners.get(root)!('rename', null);
+        expect(seen).toEqual([null]);
+        await vi.waitFor(
+          () => {
+            writeFileSync(join(root, 'app', 'page.tsx'), String(Date.now()));
+            expect(seen.map((file) => file?.split(sep).join('/'))).toContain('app/page.tsx');
+          },
+          { timeout: 5000, interval: 100 },
+        );
+      } finally {
+        close();
+      }
+    }, root);
+  });
+
+  it('says the names are lost for a folder that arrives with code already in it', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-arrives-'));
+    const seen: (string | null)[] = [];
+    await withListeners(async (listeners) => {
+      const close = watchTree(root, { native: false }, (file) => seen.push(file));
+      try {
+        mkdirSync(join(root, 'app'));
+        writeFileSync(join(root, 'app', 'page.tsx'), '');
+        listeners.get(root)!('rename', 'app');
+        expect(seen).toEqual([null]);
+        // and once more when it goes, with the code it held
+        rmSync(join(root, 'app'), { recursive: true });
+        listeners.get(root)!('rename', 'app');
+        expect(seen.filter((file) => file === null).length).toBeGreaterThan(1);
+      } finally {
+        close();
+      }
+    }, root);
+  });
+
+  it('a late error of the folder that was removed never stops the one made again', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-late-'));
+    mkdirSync(join(root, 'app'));
+    const opened: EventEmitter[] = [];
+    const spied = vi.spyOn(fs, 'watch').mockImplementation(((path: string) => {
+      const watcher = Object.assign(new EventEmitter(), { close: vi.fn() });
+      if (String(path).endsWith('app')) opened.push(watcher);
+      return watcher;
+    }) as unknown as typeof fs.watch);
+    syncBuiltinESMExports();
+    try {
+      const close = watchTree(root, { native: false }, () => {});
+      const listener = (spied.mock.calls[0] as unknown[])[2] as Listener;
+      listener('rename', 'app');
+      expect(opened).toHaveLength(2);
+      opened[0]!.emit('error', new Error('EPERM: operation not permitted, watch'));
+      expect((opened[1] as unknown as { close: () => void }).close).not.toHaveBeenCalled();
+      expect(warn).not.toHaveBeenCalled();
+      close();
+    } finally {
+      spied.mockRestore();
+      syncBuiltinESMExports();
+      warn.mockRestore();
+    }
+  });
+
+  // git writes .git/index.lock first and a bundler writes .next: either one fills a shared buffer
+  it.runIf(process.platform === 'win32')('on Windows hears the code and never .git', async () => {
+    const cfg = makeProject();
+    mkdirSync(join(cfg.root, '.git'));
+    const seen: string[] = [];
+    const close = watchTree(cfg.root, {}, (file) => seen.push(String(file).split(sep).join('/')));
+    try {
+      writeFileSync(join(cfg.root, '.git', 'index.lock'), '');
+      writeFileSync(join(cfg.root, 'src', 'app.ts'), '');
+      await vi.waitFor(() => expect(seen).toContain('src/app.ts'), { timeout: 5000 });
+      expect(seen.filter((file) => file.startsWith('.git/'))).toEqual([]);
+    } finally {
+      close();
+    }
+  });
+
+  it.skipIf(process.platform === 'darwin')('hears a dot folder that include names', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-dot-'));
+    mkdirSync(join(root, '.vitepress', 'theme'), { recursive: true });
+    mkdirSync(join(root, '.cache'));
+    const cfg = resolveConfig({ root, include: ['docs/**/*.vue', './{.vitepress,src}/**/*.vue'] });
+    await withListeners(async (listeners) => {
+      // through watchTree, which the CLI and Next both hand their include
+      for (const start of [
+        () => watchProject(cfg, async () => {}),
+        () => watchTree(root, { keep: 'locales', include: cfg.include }, () => {}),
+      ]) {
+        listeners.clear();
+        start()();
+        expect(listeners.has(join(root, '.vitepress'))).toBe(true);
+        expect(listeners.has(join(root, '.cache'))).toBe(false);
+      }
+    });
+  });
+});
+
 // forced by hand on every platform: it is the one that runs where Node cannot watch a tree
 describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
   const closers: (() => void)[] = [];
@@ -162,7 +311,7 @@ describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
     mkdirSync(join(root, '.next'));
     mkdirSync(join(root, '.i18n'));
     const seen: string[] = [];
-    const record = (file: string) => seen.push(file.split(sep).join('/'));
+    const record = (file: string | null) => seen.push(String(file).split(sep).join('/'));
     closers.push(watchTree(root, { native: false, ...options }, record));
     // macOS starts FSEvents after watch() returns: a directory made before then is never heard
     await vi.waitFor(

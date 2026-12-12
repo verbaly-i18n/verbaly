@@ -126,6 +126,19 @@ t(titles[slug]);
 
 `defineKeys` is detected by name, like `t`. It comes from `verbaly/app`, the module generated for your project, which is the one the framework provider already loads.
 
+**When a file reads many keys of one group, write the prefix once** with `scoped`, from `verbaly`:
+
+```ts
+import { scoped } from 'verbaly';
+
+const p = scoped(t, 'project.verbaly');
+
+p('title'); // t('project.verbaly.title')
+p('intro', { name }); // params are typed as in t
+```
+
+The prefix and the rest of the key are both checked, by TypeScript and by `verbaly check`, and it adds nothing to an app that never imports it. Give it the `t` you already have: `useT()` in React and Vue, and `$derived(scoped($t, 'project.verbaly'))` in Svelte, so it follows the language. Write the prefix as text or in a `const` of the same file, so Verbaly can read it. While a scope is passed to another function or asked for a key that comes from data, `--prune` keeps its whole group.
+
 **A translation knows which source text it was written for.** For readable keys, the second and third rows, Verbaly keeps a short fingerprint of the source text and of the translation in `verbaly.lock`, next to your config. It is taken the moment the translation is written, by `translate`, `import`, Studio or an agent, so a source that changes right after is still caught; `import` takes it from the source text the translator's file carries, so a file made for an older text reads as outdated at once. When the source text changes and the translation does not, the translation is **outdated**: `status`, `check` and `doctor` say so, `review` lists it with both texts, and `review --approve` keeps it if it still holds. Editing the translation clears it on its own. Hash keys never need this, because a new text is a new key.
 
 **Plurals, selects and formats go in the template, with the value in `${…}`.** `` t`You have {${count} | one: # message | other: # messages}` `` and `` t`Total: {${total}:currency/EUR}` `` extract as the same blocks a catalog holds, and the call becomes `t('<key>', { count })`. Inside a block the catalog syntax holds: `#` is the number, and `||`, `##` and `{{` are escapes. A block written around a bare name (`{count | …}`), one that never closes, and ICU written in the template stay text, and `extract` shows how to write each.
@@ -289,7 +302,7 @@ npx verbaly export --format android-xml   # verbaly-export/values-<locale>/strin
 npx verbaly export --format ios-strings   # verbaly-export/<locale>.lproj/Localizable.strings (drop into Xcode)
 ```
 
-Your source locale becomes the platform default (`values/strings.xml`, `en.lproj`), and untranslated keys are skipped so the app falls back to it natively instead of showing empty text. Keys are sanitized to valid Android resource names (`hero.title` → `hero_title`; a collision fails loudly), values keep Verbaly's `{name}` syntax. Export-only by design: translations flow from your catalogs to the app.
+Your source locale becomes the platform default (`values/strings.xml`, `en.lproj`), and untranslated keys are skipped so the app falls back to it natively instead of showing empty text. Keys are sanitized to valid Android resource names (`hero.title` → `hero_title`; a collision fails loudly), values are written as they are in your catalog: a message with a `{param}`, variants or a tag reaches the app with that syntax in it, so `export` names those messages for you to fill in from the app. Export-only by design: translations flow from your catalogs to the app.
 
 ## 📄 Static rendering (SSG)
 
@@ -370,7 +383,7 @@ The package exports two layers, and **nothing else is public**. Anything you can
 | Bundler plumbing  | `transformSource` `transformCode` `runBuildGate` `writeBuildTypes` `createSourceFilter` `reportOutsideInclude` `isTransformTarget` `resolveVirtualId` `loadVirtualModule` `clientModules` `APP_ID` `LOCALE_IMPORT` `RESOLVED_VIRTUAL_ID` `LOCALE_MODULE_PREFIX` `SOURCE_FILE_RE` · types `PluginOptions` `TransformResult`                                                         |
 | The gate          | `check` `relativeCheck` `validateMessage` `validatePair` `formatCheckResult` `formatCheckWarnings` `collisionEntries` `formatCollision` `formatFinding` `createDevReporter` · types `Finding` `DevReporter` `CheckResult` `MissingEntry` `UnknownEntry` `BrokenEntry` `ExtraEntry` `CollisionEntry` `DivergentEntry` `OutdatedEntry` `SourceSite` `StructureIssue` `IssueSeverity` |
 | Coverage          | `status` `formatStatusResult` `counted` · types `StatusResult` `LocaleStatus`                                                                                                                                                                                                                                                                                                      |
-| Review state      | `loadDrafts` `saveDrafts` `markDrafts` `clearDrafts` `effectiveDrafts` `loadState` `readState` `updateState` `recordTranslations` `outdatedTranslations` `STATE_FILE` · types `Drafts` `State` `Fingerprints` `TranslationWrite`                                                                                                                                                   |
+| Review state      | `loadDrafts` `saveDrafts` `markDrafts` `clearDrafts` `effectiveDrafts` `loadState` `saveState` `readState` `updateState` `recordTranslations` `outdatedTranslations` `STATE_FILE` · types `Drafts` `State` `Fingerprints` `TranslationWrite`                                                                                                                                       |
 | Translation       | `translateProject` `translateCatalogs` `mergeTranslations` `writeDrafts` `resolveProvider` `formatTranslateFailures` · types `TranslateProjectOptions` `TranslateProjectResult` `DraftEntry` `WriteDraftsResult`                                                                                                                                                                   |
 | Diagnosis         | `doctor` `formatDoctorEntry` `formatDoctorHealth` · types `DoctorResult` `DoctorEntry`                                                                                                                                                                                                                                                                                             |
 | Onboarding        | `wrapProject` `formatWrapResult` · types `WrapResult` `WrapEntry` `WrapSkip` `WrapBlocked` `WrapOptions`                                                                                                                                                                                                                                                                           |

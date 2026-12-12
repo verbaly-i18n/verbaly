@@ -10,11 +10,13 @@ import {
   loadDrafts,
   loadState,
   markDrafts,
+  outdatedTranslations,
   readCatalog,
   readState,
   recordTranslations,
   relativeCheck,
   saveDrafts,
+  saveState,
   shippedCatalogs,
   STATE_FILE,
   status,
@@ -149,12 +151,7 @@ export async function writeMessage(
   key: string,
   text: string,
 ): Promise<WriteMessageResult> {
-  if (locale === cfg.sourceLocale) {
-    throw badRequest('the source text lives in your code, Studio never edits it');
-  }
-  if (!cfg.locales.includes(locale)) {
-    throw badRequest(`${locale} is not one of this project's locales`);
-  }
+  targetOf(cfg, locale);
   // the review state is written after the catalog: an unreadable one stops the save before it
   const before = loadState(cfg);
   const catalogs = { [cfg.sourceLocale]: readCatalog(cfg, cfg.sourceLocale) };
@@ -182,6 +179,65 @@ export async function writeMessage(
   const clearedDraft = (before.drafts[locale] ?? []).includes(key);
   recordTranslations(cfg, source, [{ locale, entries: [{ key, text: value }], draft: false }]);
   return { locale, key, text: value, clearedDraft };
+}
+
+// what keeping replaced, handed to the panel so undo puts back that and nothing it guesses
+export interface KeptBefore {
+  stamps: Record<string, string>;
+  drafts: string[];
+}
+
+export interface KeepResult {
+  locale: string;
+  keys: string[];
+  undo: KeptBefore;
+}
+
+function targetOf(cfg: ResolvedConfig, locale: string): void {
+  if (locale === cfg.sourceLocale) {
+    throw badRequest('the source text lives in your code, Studio never edits it');
+  }
+  if (!cfg.locales.includes(locale)) {
+    throw badRequest(`${locale} is not one of this project's locales`);
+  }
+}
+
+// A person read it against the new text and it still holds: what `review --approve` does, per key.
+export async function keepOutdated(
+  cfg: ResolvedConfig,
+  locale: string,
+  keys: string[],
+): Promise<KeepResult> {
+  targetOf(cfg, locale);
+  const catalogs = {
+    [cfg.sourceLocale]: readCatalog(cfg, cfg.sourceLocale),
+    [locale]: readCatalog(cfg, locale),
+  };
+  const registry = await extractProject(cfg);
+  const shipped = shippedCatalogs(cfg, catalogs, registry, { newKeys: false });
+  // asked again here: the panel may be older than the last extract or the last save
+  const state = loadState(cfg);
+  const asked = new Set(keys);
+  const kept = outdatedTranslations(cfg, shipped, state.fingerprints)
+    .filter((entry) => entry.locale === locale && asked.has(entry.key))
+    .map((entry) => entry.key);
+  const stamps: Record<string, string> = Object.create(null);
+  for (const key of kept) stamps[key] = state.fingerprints[locale]![key]!;
+  const drafts = (state.drafts[locale] ?? []).filter((key) => Object.hasOwn(stamps, key));
+  const entries = kept.map((key) => ({ key, text: shipped[locale]![key]! }));
+  recordTranslations(cfg, shipped[cfg.sourceLocale]!, [{ locale, entries, draft: false }]);
+  return { locale, keys: kept, undo: { stamps, drafts } };
+}
+
+export function unkeep(cfg: ResolvedConfig, locale: string, before: KeptBefore): KeepResult {
+  targetOf(cfg, locale);
+  const state = loadState(cfg);
+  const stamps = (state.fingerprints[locale] ??= Object.create(null) as Record<string, string>);
+  const keys = Object.keys(before.stamps);
+  for (const key of keys) stamps[key] = before.stamps[key]!;
+  markDrafts(state.drafts, locale, before.drafts);
+  saveState(cfg, state);
+  return { locale, keys, undo: before };
 }
 
 export interface ApproveResult {

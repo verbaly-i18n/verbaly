@@ -177,6 +177,19 @@ describe('wrapProject', () => {
 });
 
 describe('wrapCode: t is bound where the text is, or the file waits', () => {
+  // a scope puts its prefix before the key of the text, and the page would show that key
+  it('waits where t is a scope of one group, which takes keys and no texts', () => {
+    const at = (init: string, from = 'verbaly') =>
+      wrapCode(
+        `import { scoped } from '${from}';\nconst A = () => { const t = ${init}; return <h1>Welcome back</h1>; };\n`,
+        'A.jsx',
+      ).hasT;
+    expect(at(`scoped(useT(), 'nav')`)).toBe(false);
+    expect(at(`useMemo(() => scoped(tr, 'nav'), [tr])`)).toBe(false);
+    expect(at(`useT()`)).toBe(true);
+    expect(at(`scoped(useT(), 'nav')`, './mine')).toBe(true);
+  });
+
   const bound = (code: string): boolean => wrapCode(code, 'App.tsx').hasT;
 
   it('never takes the parameter of a callback for the t of a component beside it', () => {

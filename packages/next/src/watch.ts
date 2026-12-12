@@ -51,8 +51,12 @@ export function startWatcher(
   }
 
   const keep = catalogDir.split('/')[0];
-  const close = compiler.watchTree(cfg.root, { keep, persistent: false }, (filename) => {
-    if (!filename) return;
+  const options = { keep, include: cfg.include, persistent: false };
+  const close = compiler.watchTree(cfg.root, options, (filename) => {
+    if (filename === null) {
+      schedule();
+      return;
+    }
     const file = filename.replaceAll('\\', '/');
     if (
       file.startsWith(`${GENERATED_DIR}/`) ||

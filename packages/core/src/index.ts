@@ -15,6 +15,7 @@ export {
   stripLocalePath,
   switchLocale,
 } from './locale';
+export { scoped } from './scoped';
 export { parse } from './parse';
 export { parseIcu } from './icu';
 export { relativeFormatter } from './relative';
@@ -36,6 +37,7 @@ export type {
   SwitchLocaleOptions,
   TrailingSlash,
 } from './locale';
+export type { ScopedT } from './scoped';
 export type { IcuParser, MessageNode, ParamNode } from './parse';
 export type { TagNode } from './tags';
 export type {

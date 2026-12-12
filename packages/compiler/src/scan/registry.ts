@@ -1,4 +1,5 @@
 import type { Analysis, MissedCall, StrayImport, TaggedMessage } from './analyze';
+import type { Scope } from './scopes';
 
 // one key, several texts: the earliest one wins everywhere, so the others render its words
 export interface Collision {
@@ -59,6 +60,44 @@ export class MessageRegistry {
       }
     }
     return out;
+  }
+
+  // each group read through scoped(t, prefix), open when any file may read any key of it
+  scopes(): Scope[] {
+    const out = new Map<string, Scope>();
+    const unnamed: Scope[] = [];
+    for (const analysis of this.inOrder()) {
+      for (const scope of analysis.scopes ?? []) {
+        if (scope.prefix === undefined) {
+          unnamed.push(scope);
+          continue;
+        }
+        const held = out.get(scope.prefix);
+        if (!held) out.set(scope.prefix, { ...scope });
+        else if (scope.open) held.open = true;
+      }
+    }
+    return [...out.values(), ...unnamed];
+  }
+
+  // true for a key no file names that a scope may still ask for: nobody can call it unused
+  inOpenScope(): (key: string) => boolean {
+    const scopes = this.scopes();
+    return (key) =>
+      scopes.some(({ prefix, open, asks }) =>
+        prefix === undefined
+          ? open || asks?.some((rest) => key.endsWith(`.${rest}`))
+          : open && key.startsWith(`${prefix}.`),
+      );
+  }
+
+  // the whole keys a t('home') may stand for, where a scope was handed to something that calls it t
+  handed(key: string, catalog: Readonly<Record<string, string>>): boolean {
+    return this.scopes().some(({ prefix, open }) => {
+      if (!open) return false;
+      if (prefix !== undefined) return Object.hasOwn(catalog, `${prefix}.${key}`);
+      return Object.keys(catalog).some((whole) => whole.endsWith(`.${key}`));
+    });
   }
 
   strayImports(): StrayImport[] {

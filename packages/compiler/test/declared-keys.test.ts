@@ -112,6 +112,59 @@ describe('defineKeys constrains what a key module may declare', () => {
   );
 });
 
+describe('scoped reads the keys under a prefix the catalog has', () => {
+  const catalog = { 'nav.home': 'Home', 'nav.menu.open': 'Open {name}', cta: 'Buy' };
+  const head =
+    `import { t, verbaly } from 'verbaly/app';\nimport { scoped } from 'verbaly';\n` +
+    `const nav = scoped(t, 'nav');\n`;
+
+  it(
+    'takes the rest of each key with its params, and whatever comes from data',
+    () => {
+      const errors = typecheck(
+        head +
+          `export const a: string[] = [nav('home'), nav('menu.open', { name: 'it' })];\n` +
+          `export const b = scoped(verbaly.t, 'nav.menu')('open', { name: 'it' });\n` +
+          `export const c = (key: string, one: 'home' | 'menu.open') => [nav(key), nav(one)];\n` +
+          `export const d = (group: string) => scoped(t, group)('home');\n`,
+        { catalog },
+      );
+      expect(errors).toBe('');
+    },
+    TSC_TIMEOUT,
+  );
+
+  it(
+    'rejects a prefix, a key and a param that are not there, each on its line',
+    () => {
+      const errors = typecheck(
+        head +
+          `nav('hmoe');\nnav('menu.open');\nnav('home', { name: 'it' });\n` +
+          `nav('menu.open', { nmae: 'it' });\nscoped(t, 'nva');\nscoped(t, 'cta');\nexport {};\n`,
+        { catalog },
+      );
+      for (const line of [4, 5, 6, 7, 8, 9])
+        expect(errors).toMatch(new RegExp(`app\\.ts\\(${line},`));
+      expect(errors).toContain(`"home" | "menu.open"`);
+      expect(errors).toContain(`"nav" | "nav.menu"`);
+    },
+    TSC_TIMEOUT,
+  );
+
+  it(
+    'takes any prefix and any key until the project has its types',
+    () => {
+      const errors = typecheck(
+        `import { createVerbaly, scoped } from 'verbaly';\n` +
+          `const { t } = createVerbaly();\nexport const a = scoped(t, 'nav')('home', { n: 1 });\n`,
+        { dts: false },
+      );
+      expect(errors).toBe('');
+    },
+    TSC_TIMEOUT,
+  );
+});
+
 describe('a block with only other, the whole plural of a language with one form', () => {
   it(
     'takes the number it counts, and the string a select would pass',

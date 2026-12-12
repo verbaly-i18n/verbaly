@@ -110,7 +110,8 @@ export { formatCliError } from './cli/run';
 export { clearDrafts, effectiveDrafts, loadDrafts, markDrafts, saveDrafts } from './catalog/drafts';
 // the state follows the catalogs wherever they are written: the CLI, the MCP server and dev servers
 export { outdatedTranslations, updateState } from './catalog/state';
-export { loadState, STATE_FILE } from './catalog/lock';
+// saveState is public because Studio puts back what keeping an outdated translation replaced
+export { loadState, saveState, STATE_FILE } from './catalog/lock';
 // read tolerantly where it only feeds warnings, and recorded wherever a translation is written
 export { recordTranslations } from './catalog/state';
 export { readState } from './catalog/lock';

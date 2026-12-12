@@ -2,6 +2,19 @@ import { parse } from '@babel/parser';
 import type * as babel from '@babel/types';
 import { isAppModule } from '../util/ids';
 import { stableKey } from '../util/key';
+import {
+  cookedValue,
+  FUNCTIONS,
+  identifierName,
+  importedName,
+  lineOf,
+  staticString,
+  walk,
+  type AstNode,
+  type NodeOf,
+  type Parsed,
+} from './ast';
+import { readScopes, SCOPED, type NamedScope, type Scope } from './scopes';
 
 export interface TaggedParam {
   name: string;
@@ -60,25 +73,14 @@ export interface Analysis {
   adapterImport?: number;
   // the file loads verbaly/app itself, under either name
   appImported?: true;
+  // the groups it reads through scoped(t, prefix)
+  scopes?: Scope[];
 }
 
 // babel's message carries the position but never the path: every caller adds the file itself
 export function parseErrorMessage(error: unknown): string {
   return error instanceof Error ? error.message : String(error);
 }
-
-// the parser sets start and end on every node: babel's types leave them optional for built ones
-type Parsed<T> = T extends babel.Node
-  ? { [K in keyof T]: Parsed<T[K]> } & { start: number; end: number }
-  : T extends readonly (infer U)[]
-    ? Parsed<U>[]
-    : T;
-
-// exported for wrap.ts (module-internal reuse, not part of the package surface)
-export type AstNode = Parsed<babel.Node>;
-
-// the node of one type, which is what a check of node.type leaves
-export type NodeOf<T extends AstNode['type']> = Extract<AstNode, { type: T }>;
 
 // what can load another module: an import, or an export that passes one on
 type Loading = NodeOf<'ImportDeclaration' | 'ExportNamedDeclaration' | 'ExportAllDeclaration'>;
@@ -88,11 +90,11 @@ type Kinds = { type: string } & Partial<
   Pick<NodeOf<'ImportSpecifier'>, 'importKind'> & Pick<NodeOf<'ExportSpecifier'>, 'exportKind'>
 >;
 
-const SKIP_KEYS = new Set(['loc', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
-
 export interface AnalyzeOptions {
   tNames?: readonly string[];
   renamed?: readonly string[];
+  // the scopes another block of the same component declared
+  scoped?: readonly NamedScope[];
 }
 
 const DEFAULT_T_NAMES: readonly string[] = ['t'];
@@ -110,12 +112,12 @@ type Candidate =
   | { kind: 'tag'; node: NodeOf<'TaggedTemplateExpression'> }
   | { kind: 'call'; name: string; key: string };
 
-// the analysis plus the names t was renamed to, which an SFC hands on to its markup
+// the analysis plus the names t was renamed to and its scopes, which an SFC hands to its markup
 export function analyzeScript(
   code: string,
   file: string,
   options: AnalyzeOptions = {},
-): { analysis: Analysis; renamed: string[] } {
+): { analysis: Analysis; renamed: string[]; scoped: NamedScope[] } {
   const names = new Set(options.tNames ?? DEFAULT_T_NAMES);
   const ast = parse(code, {
     sourceType: 'module',
@@ -152,6 +154,7 @@ export function analyzeScript(
   const ownTrans = !bindings.other(TRANS);
 
   const program: AstNode = ast.program;
+  const scoped = readScopes(program, bindings.named(SCOPED), options.scoped);
   // visited parents first, so the last function that holds a node is the one it sits in
   const functions: AstNode[] = [];
   const scopeOf = (node: AstNode): AstNode => {
@@ -187,6 +190,7 @@ export function analyzeScript(
         file,
       });
     } else if (node.type === 'CallExpression') {
+      if (scoped.owns(node)) return;
       const callee = node.callee;
       const args = node.arguments;
       if (callee.type === 'Identifier' && callee.name === DEFINE_KEYS) {
@@ -230,10 +234,13 @@ export function analyzeScript(
     if (key !== undefined) usedKeys.push({ key, file, loose: true });
   }
 
+  for (const key of scoped.keys) usedKeys.push({ key, file });
+
   const analysis: Analysis = { tagged, usedKeys, strayImports, missed };
+  if (scoped.scopes.length > 0) analysis.scopes = scoped.scopes;
   if (adapterImport !== undefined) analysis.adapterImport = adapterImport;
   if (appImported) analysis.appImported = true;
-  return { analysis, renamed: [...renamed] };
+  return { analysis, renamed: [...renamed], scoped: scoped.named };
 }
 
 // the adapters whose hooks fall back to verbaly/app's instance; a server entry takes one passed in
@@ -247,17 +254,12 @@ function loadsAtRuntime(node: Kinds & { specifiers?: Kinds[] }): boolean {
   return specifiers.some((spec) => spec.importKind !== 'type' && spec.exportKind !== 'type');
 }
 
-export function lineOf(node: AstNode): number {
-  const loc = node.loc;
-  return loc?.start?.line ?? 1;
-}
-
 // the i18n libraries a project migrating in parts still imports a t or a Trans from
 const OTHER_I18N = /^(?:react-i18next|next-i18next|next-translate|ttag|@lingui\/[\w-]+)(?:\/.*)?$/;
 const TRANS = 'Trans';
 
 // what hands out verbaly's t: the core and every adapter; isAppModule covers the project's
-const VERBALY_SOURCE = /^(?:verbaly|@verbaly\/[\w-]+(?:\/[\w-]+)*)$/;
+export const VERBALY_SOURCE = /^(?:verbaly|@verbaly\/[\w-]+(?:\/[\w-]+)*)$/;
 
 // how each factory hands out t: useT() returns it, getT() resolves to it
 const T_FACTORIES = new Map([
@@ -274,16 +276,6 @@ interface Declared {
   init: AstNode;
   scope: AstNode;
 }
-
-// exported for wrap.ts, which asks the same question about a t: what a function is
-export const FUNCTIONS = new Set([
-  'FunctionDeclaration',
-  'FunctionExpression',
-  'ArrowFunctionExpression',
-  'ObjectMethod',
-  'ClassMethod',
-  'ClassPrivateMethod',
-]);
 
 // what hands out a t in this file, judged by where each name was imported from
 class Bindings {
@@ -324,6 +316,15 @@ class Bindings {
       const name = identifierName(target);
       if (name) this.destructured.push({ name, init, scope });
     }
+  }
+
+  // what the file calls an export of verbaly: its own name, or the one it was imported as
+  named(exported: string): Set<string> {
+    const out = new Set<string>();
+    for (const [local, { source, imported }] of this.imports) {
+      if (imported === exported && VERBALY_SOURCE.test(source)) out.add(local);
+    }
+    return out;
   }
 
   // the name was imported from another i18n library
@@ -389,14 +390,6 @@ class Bindings {
   }
 }
 
-function importedName(node: AstNode): string {
-  return node.type === 'StringLiteral' ? node.value : identifierName(node);
-}
-
-function identifierName(node: AstNode | null | undefined): string {
-  return node?.type === 'Identifier' ? node.name : '';
-}
-
 // x`…` or x.id('…')`…` where x is a renamed t
 function renamedTag(tag: AstNode, renamed: ReadonlySet<string>): string | undefined {
   if (renamed.size === 0) return undefined;
@@ -447,17 +440,6 @@ function collectDeclaredKeys(node: AstNode | undefined, file: string, out: UsedK
       collectDeclaredKeys(value, file, out);
     }
   }
-}
-
-// a key is a literal however it is spelled: '…', `…` with no ${}, or {'…'} in a JSX attribute
-function staticString(node: AstNode | null | undefined): string | undefined {
-  if (!node) return undefined;
-  if (node.type === 'StringLiteral') return node.value;
-  if (node.type === 'TemplateLiteral' && node.expressions.length === 0) {
-    return cookedValue(node.quasis[0]);
-  }
-  if (node.type === 'JSXExpressionContainer') return staticString(node.expression);
-  return undefined;
 }
 
 // the most plausible onboarding error: only the bundler used to complain, and never about verbaly
@@ -738,12 +720,6 @@ function blockEnd(tokens: Token[], start: number, pairs: boolean): number | unde
   return undefined;
 }
 
-function cookedValue(element: NodeOf<'TemplateElement'> | undefined): string {
-  if (!element) return '';
-  const value = element.value;
-  return value.cooked ?? value.raw;
-}
-
 // literal braces → escaped
 function escapeText(text: string): string {
   return text.replace(/[{}]/g, (m) => m + m);
@@ -767,27 +743,4 @@ function uniqueName(base: string, source: string, taken: Map<string, string>): s
   }
   taken.set(name, source);
   return name;
-}
-
-export function walk(node: AstNode, visit: (node: AstNode) => void): void {
-  visit(node);
-  for (const key in node) {
-    if (SKIP_KEYS.has(key)) continue;
-    const value = (node as unknown as Record<string, unknown>)[key];
-    if (Array.isArray(value)) {
-      for (const item of value) {
-        if (isNode(item)) walk(item, visit);
-      }
-    } else if (isNode(value)) {
-      walk(value, visit);
-    }
-  }
-}
-
-function isNode(value: unknown): value is AstNode {
-  return (
-    typeof value === 'object' &&
-    value !== null &&
-    typeof (value as { type?: unknown }).type === 'string'
-  );
 }

@@ -2,9 +2,15 @@ import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'nod
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
 import { afterEach, describe, expect, it } from 'vitest';
-import { loadDrafts, resolveConfig, saveDrafts } from '@verbaly/compiler';
+import {
+  loadDrafts,
+  loadState,
+  recordTranslations,
+  resolveConfig,
+  saveDrafts,
+} from '@verbaly/compiler';
 import type { ResolvedConfig } from '@verbaly/compiler';
-import { approve, buildState, unapprove, writeMessage } from '../src/api';
+import { approve, buildState, keepOutdated, unapprove, unkeep, writeMessage } from '../src/api';
 
 const made: string[] = [];
 
@@ -57,6 +63,57 @@ function plural(): ResolvedConfig {
 
 afterEach(() => {
   for (const dir of made.splice(0)) rmSync(dir, { recursive: true, force: true });
+});
+
+// hello was translated, and then its source text changed: es is a machine's, de a person's
+function outdated(): ResolvedConfig {
+  const cfg = project();
+  const source = { hello: 'Hello', bye: 'Bye' };
+  recordTranslations(cfg, source, [
+    { locale: 'es', entries: [{ key: 'hello', text: 'Hola' }], draft: true },
+    { locale: 'de', entries: [{ key: 'hello', text: 'Hallo' }], draft: false },
+  ]);
+  writeFileSync(join(cfg.dir, 'en.json'), JSON.stringify({ ...source, hello: 'Welcome back' }));
+  return cfg;
+}
+
+const outdatedNow = async (cfg: ResolvedConfig) =>
+  (await buildState(cfg)).check.outdated.map(({ locale, key }) => `${locale}:${key}`);
+
+describe('keeping a translation of an older text', () => {
+  it('stamps it for the text that ships now and counts it as read', async () => {
+    const cfg = outdated();
+    expect(await outdatedNow(cfg)).toEqual(['de:hello', 'es:hello']);
+
+    const kept = await keepOutdated(cfg, 'es', ['hello']);
+    expect(kept.keys).toEqual(['hello']);
+    expect(await outdatedNow(cfg)).toEqual(['de:hello']);
+    expect(loadDrafts(cfg)).toEqual({});
+    expect(JSON.parse(readFileSync(join(cfg.dir, 'es.json'), 'utf8')).hello).toBe('Hola');
+  });
+
+  it('undoes to what was there: outdated again, and a draft again where it was one', async () => {
+    const cfg = outdated();
+    const before = loadState(cfg);
+    const es = await keepOutdated(cfg, 'es', ['hello']);
+    const de = await keepOutdated(cfg, 'de', ['hello']);
+    expect(await outdatedNow(cfg)).toEqual([]);
+
+    unkeep(cfg, 'es', es.undo);
+    unkeep(cfg, 'de', de.undo);
+    expect(await outdatedNow(cfg)).toEqual(['de:hello', 'es:hello']);
+    expect(loadState(cfg)).toEqual(before);
+  });
+
+  // the panel may be minutes old: a key that is not outdated any more is never stamped again
+  it('keeps only what is outdated right now', async () => {
+    const cfg = outdated();
+    const before = loadState(cfg);
+    expect((await keepOutdated(cfg, 'es', ['bye', '__proto__', 'made.up'])).keys).toEqual([]);
+    expect(loadState(cfg)).toEqual(before);
+    await expect(keepOutdated(cfg, 'fr', ['hello'])).rejects.toThrow(/not one of this project/);
+    await expect(keepOutdated(cfg, 'en', ['hello'])).rejects.toThrow(/source text/);
+  });
 });
 
 describe('writeMessage', () => {

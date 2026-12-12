@@ -1,5 +1,5 @@
 // @vitest-environment happy-dom
-import { createVerbaly } from 'verbaly';
+import { createVerbaly, scoped } from 'verbaly';
 import { describe, expect, it } from 'vitest';
 import { createApp, defineComponent, h, nextTick, type Component, type VNodeChild } from 'vue';
 import { Trans, useLocale, useT, verbalyPlugin } from '../src/index';
@@ -74,6 +74,24 @@ describe('@verbaly/vue', () => {
     v.setLocale('en');
     await nextTick();
     expect(el.textContent).toBe('Hello Aron');
+  });
+
+  it('a scope made once in setup follows the language', async () => {
+    const Nav = defineComponent({
+      setup() {
+        const nav = scoped(useT(), 'nav');
+        return () => h('p', nav('home'));
+      },
+    });
+    const v = createVerbaly({
+      locale: 'es',
+      messages: { es: { nav: { home: 'Inicio' } }, en: { nav: { home: 'Home' } } },
+    });
+    const { el } = mount(Nav, verbalyPlugin(v));
+    expect(el.textContent).toBe('Inicio');
+    v.setLocale('en');
+    await nextTick();
+    expect(el.textContent).toBe('Home');
   });
 
   it('updates when messages arrive', async () => {

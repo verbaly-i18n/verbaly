@@ -70,18 +70,19 @@ accepts the name alone, because that is what a browser sends.
 Every route calls the same compiler function the CLI calls, so there is no second implementation to
 keep in step. Every answer is JSON, including the errors, which are `{ "error": "[verbaly] …" }`.
 
-| Method and route                | What it does                                                                                                |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------- |
-| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, triage and problems                    |
-| `GET /api/health`               | what `verbaly doctor` reports                                                                               |
-| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                             |
-| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…" }`, answered with the text it stored  |
-| `POST /api/approve`             | approve drafts; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted       |
-| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free |
-| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                        |
-| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                              |
-| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                 |
-| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                         |
+| Method and route                | What it does                                                                                                     |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, triage and problems                         |
+| `GET /api/health`               | what `verbaly doctor` reports                                                                                    |
+| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                  |
+| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…" }`, answered with the text it stored       |
+| `POST /api/approve`             | approve drafts; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted            |
+| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back |
+| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free      |
+| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                             |
+| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                   |
+| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                      |
+| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                              |
 
 `GET /api/state` is unpaginated on purpose: the biggest catalog we know is more than 1600 messages, and over
 localhost that is instant. Its `problems` array is why nothing Studio reads can take the server
@@ -96,6 +97,10 @@ Whitespace is stored as the empty string, because that is what untranslated mean
 **A write clears the draft flag** because a human wrote it, the same rule `verbaly import` already
 applies. Without it you would fix a bad machine translation by hand and `verbaly check --drafts`
 would keep failing on your own text.
+
+**A translation of an older text waits for you.** When a source text changes, its translations still
+show what the old one said. The overview counts them, the table has a filter for them, and each row
+offers two ways out: write it again, or keep it because it still holds for the new text.
 
 **Studio can approve and `@verbaly/mcp` deliberately cannot, and that is not a contradiction.** The
 MCP server is the agent's hands, and an agent approving its own translation is the safeguard

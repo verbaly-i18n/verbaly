@@ -95,6 +95,16 @@ function markupNames(message: string): Set<string> {
   return out;
 }
 
+// the text a page would show is the message as written: no param, no variants, no tag, no escape
+export function isPlainText(message: string): boolean {
+  const nodes = read(message);
+  return (
+    markupNames(message).size === 0 &&
+    nodes.every((node) => node.kind === 'text') &&
+    nodes.map((node) => (node as { value: string }).value).join('') === message
+  );
+}
+
 // read as the runtime reads it: <br>, <br/> and <br /> are one break, and </br> is no tag at all
 function tagTokens(message: string, markup: Set<string>): string[] {
   const out: string[] = [];

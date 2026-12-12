@@ -149,7 +149,7 @@ function checkPass(
   for (const [key, files] of registry.usedKeys(true)) {
     const known =
       extracted.has(key) || cfg.locales.some((locale) => flat[locale]?.[key] !== undefined);
-    if (!known) unknown.push({ key, files });
+    if (!known && !registry.handed(key, source)) unknown.push({ key, files });
   }
 
   const needed = new Set<string>([...extracted.keys(), ...Object.keys(source)]);
