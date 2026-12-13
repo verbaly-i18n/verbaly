@@ -1,0 +1,94 @@
+import { readFileSync } from 'node:fs';
+import { dirname, join } from 'node:path';
+import { fileURLToPath } from 'node:url';
+import { describe, expect, it } from 'vitest';
+import type { ExtractResult } from '../../src/jobs/actions';
+import { COUNTED } from '../../src/ui/logic/work';
+import { extractNews, HEALTH, nameOf, partsOf, whyOf } from '../../src/ui/logic/words';
+
+const result = (more: Partial<ExtractResult> = {}): ExtractResult => ({
+  added: {},
+  found: 0,
+  replaced: 0,
+  messages: 4,
+  ...more,
+});
+
+describe('what Find new text says, which is also whether the panel reads the catalogs again', () => {
+  it('has no news when the run changed nothing on disk', () => {
+    expect(extractNews(result())).toBeUndefined();
+  });
+
+  it('counts the messages the code uses and the catalogs did not have', () => {
+    expect(extractNews(result({ found: 2 }))).toBe('2 new texts from your code');
+  });
+
+  // the catalog changed on disk with nothing new in it: saying "nothing new" left the old text up
+  it('has news when the code rewrote a source text and nothing else is new', () => {
+    expect(extractNews(result({ replaced: 1 }))).toBe('1 text now reads as your code writes it');
+    expect(extractNews(result({ replaced: 3 }))).toBe('3 texts now read as your code writes them');
+  });
+
+  it('says both when a run found new text and rewrote one', () => {
+    expect(extractNews(result({ found: 1, replaced: 2 }))).toBe(
+      '1 new text from your code. 2 texts now read as your code writes them',
+    );
+  });
+
+  it('never hides a lock it could not write behind good news, or behind none', () => {
+    const problem = 'verbaly.lock is not valid JSON';
+    expect(extractNews(result({ stateProblem: problem }))).toBe(
+      'verbaly.lock is not valid JSON, so drafts are not tracked',
+    );
+    expect(extractNews(result({ found: 1, stateProblem: problem }))).toBe(
+      '1 new text from your code. verbaly.lock is not valid JSON, so drafts are not tracked',
+    );
+  });
+});
+
+// doctor types every name an entry can carry: a new one with no title shows its raw name
+describe('the setup view', () => {
+  it('has a title for every check doctor can name', () => {
+    const doctor = readFileSync(
+      join(dirname(fileURLToPath(import.meta.url)), '../../../compiler/src/project/doctor.ts'),
+      'utf8',
+    );
+    const union = /type CheckName =([^;]+);/.exec(doctor)?.[1] ?? '';
+    const names = [...union.matchAll(/'([^']+)'/g)].map((match) => match[1]!);
+    expect(names).toContain('config');
+    expect(names.filter((name) => !Object.hasOwn(HEALTH, name))).toEqual([]);
+    // a name doctor drops would leave its line in the setup for good, or hide another one
+    expect(COUNTED.filter((name) => !names.includes(name))).toEqual([]);
+  });
+});
+
+describe('what a line says', () => {
+  it('starts with a capital in the language itself, and falls back to the code', () => {
+    expect(nameOf('es')).toBe('Español');
+    expect(nameOf('tr')).toBe('Türkçe');
+    expect(nameOf('not a tag')).toBe('not a tag');
+  });
+
+  it('names what is left in a language worst first, and only what there is', () => {
+    const none = { broken: 0, missing: 0, outdated: 0, look: 0, unread: 0, ready: 5 };
+    const some = { ...none, broken: 1, unread: 2, ready: 2, todo: 3, total: 5 };
+    expect(partsOf(some).map((part) => part.text)).toEqual(['1 breaks your site', '2 unread']);
+    expect(partsOf({ ...none, todo: 0, total: 5 })).toEqual([
+      { kind: 'ready', text: 'Ready to ship' },
+    ]);
+  });
+
+  // the row of a broken text used to say nothing, and the reason was in the answer all along
+  it('gives a broken text the reason the server sent, as a sentence', () => {
+    const cell = { locale: 'es', text: 'Hola', reasons: [] };
+    expect(
+      whyOf({ ...cell, state: 'broken', issue: 'the translation lost {name}' }, 'broken'),
+    ).toBe('The translation lost {name}.');
+  });
+
+  // a build only fails when the project asks it to: what always fails is `verbaly check`
+  it('never says that the build fails', () => {
+    const file = join(dirname(fileURLToPath(import.meta.url)), '../../src/ui/logic/words.ts');
+    expect(readFileSync(file, 'utf8')).not.toMatch(/build (?:fails|passes)/);
+  });
+});

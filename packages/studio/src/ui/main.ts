@@ -1,22 +1,25 @@
 import { mount } from 'svelte';
-import Panel from './components/Panel.svelte';
-import { serverApi } from './api';
-import { reactivePanel } from './store.svelte';
+import '@fontsource-variable/geist/index.css';
+import '@fontsource-variable/outfit/index.css';
+import '@fontsource-variable/jetbrains-mono/index.css';
+import App from './App.svelte';
+import { serverApi } from './data/api';
+import { Studio } from './data/studio.svelte';
 import './css/tokens.css';
-import './css/boot.css';
+import './css/base.css';
 
 // the token rides in the url the command printed, so the page can ask for its own state
 const token = new URLSearchParams(location.search).get('t') ?? '';
 
-async function boot() {
+async function boot(): Promise<void> {
   const target = document.getElementById('app')!;
   const api = serverApi(token);
-  const first = await api.state();
-  if (first.error || !first.value) {
-    target.textContent = first.error ?? '[verbaly] the server sent no state';
+  const { value, error } = await api.state();
+  if (!value) {
+    target.textContent = error ?? 'Studio sent no state';
     return;
   }
-  mount(Panel, { target, props: { panel: reactivePanel(first.value), api } });
+  mount(App, { target, props: { studio: new Studio(api, value) } });
 }
 
 void boot();

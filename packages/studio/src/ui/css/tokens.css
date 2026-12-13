@@ -1,112 +1,76 @@
-/* The Studio's own layer, on one class: a host puts it on a wrapper, the command on <html>. */
-.verbaly-studio {
-  --paper: #f8fbf7;
-  --ground: #eff4ee;
-  --hollow: #e5ede4;
-  --rule: #d7dfd5;
-  --rule-strong: #828d80;
-  --muted: #636c61;
-  --body: #374036;
-  --ink: #061005;
-  /* the bar never turns: lime on paper is 1.2:1 and the one brand colour cannot vanish on a theme */
-  --bar: #131e12;
-  --on-bar: #f8fbf7;
+/* Grafito neutrals, the lime for what is yours and the glacier for what a machine wrote: the site's */
+:root {
+  color-scheme: light dark;
 
-  --broken: #b43931;
-  --broken-tint: #eee0db;
-  --missing: #8e5a04;
-  --missing-tint: #e9e4d5;
-  --draft: #2267ad;
-  --draft-tint: #dae6ed;
-  --done: #2e7428;
-  --done-tint: #dce8da;
+  --bg: light-dark(#f6f7f6, #0c0e0c);
+  --sheet: light-dark(#fdfefd, #151815);
+  --sunk: light-dark(#eceeec, #1e221f);
+  --line: light-dark(#dcdfdd, #2b2f2c);
+  --line-strong: light-dark(#7e817e, #757a75);
+  --ink: light-dark(#191b19, #f2f4f2);
+  --body: light-dark(#313431, #d1d3d1);
+  --mute: light-dark(#5c605d, #a0a5a0);
 
-  --sans: 'Schibsted Grotesk', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
-  --serif: 'Newsreader', ui-serif, Georgia, 'Times New Roman', serif;
-  --mono: 'JetBrains Mono', ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
+  /* a fill, the same in both themes: the one button a screen wants you to press */
+  --lime: #bef12d;
+  --on-lime: #17240c;
+  --leaf: light-dark(#2c6f43, #bef12d);
+  /* the lime under a word, thin enough in the dark for the word to win */
+  --marker: light-dark(rgb(190 241 45 / 0.5), rgb(190 241 45 / 0.24));
 
-  --lift: 0 2px 6px rgb(6 16 5 / 0.07), 0 34px 64px -28px rgb(6 16 5 / 0.36);
+  /* each state has an ink that reads at 4.5:1 on the sheet and on its own tint, in both themes */
+  --broken: light-dark(#b03a30, #ff9085);
+  --broken-tint: light-dark(#f6e6e2, #351d1a);
+  --missing: light-dark(#855503, #e6b85a);
+  --missing-tint: light-dark(#f3ebd9, #2f2713);
+  --machine: light-dark(#34677e, #9ee2e6);
+  --machine-tint: light-dark(#e0edf0, #15292c);
+  --done: light-dark(#2c6f43, #a6d15a);
+  --done-tint: light-dark(#e3eee3, #1c2a14);
 
-  --rail: 232px;
-  --radius: 6px;
+  /* the strip: a text that is fine stays quiet, and a language with nothing left lights up */
+  --tick: light-dark(#a9b5a9, #4d564e);
+  --tick-all: light-dark(#9ccc2a, #bef12d);
+
+  --veil: light-dark(rgb(25 27 25 / 0.34), rgb(2 3 2 / 0.6));
+  --lift:
+    0 2px 6px light-dark(rgb(25 27 25 / 0.08), rgb(0 0 0 / 0.45)),
+    0 22px 48px -18px light-dark(rgb(25 27 25 / 0.28), rgb(0 0 0 / 0.8));
+
+  --sans: 'Geist Variable', ui-sans-serif, system-ui, -apple-system, 'Segoe UI', sans-serif;
+  --display: 'Outfit Variable', var(--sans);
+  --mono: 'JetBrains Mono Variable', ui-monospace, 'Cascadia Code', 'SF Mono', monospace;
+  --ease: cubic-bezier(0.16, 1, 0.3, 1);
 }
 
-/* The panel had a dark palette and no way to reach it, so it opened light on a dark machine. */
-@media (prefers-color-scheme: dark) {
-  .verbaly-studio:not([data-theme='light']) {
-    --paper: #10170f;
-    --ground: #161e15;
-    --hollow: #1d271c;
-    --rule: #2a352a;
-    --rule-strong: #6f7a6d;
-    --muted: #9aa598;
-    --body: #d3dbd1;
-    --ink: #f2f7f1;
-
-    --broken: #f08a82;
-    --broken-tint: #3a211f;
-    --missing: #dcae4e;
-    --missing-tint: #352c16;
-    --draft: #7db6e8;
-    --draft-tint: #172a3a;
-    --done: #79c46f;
-    --done-tint: #182c16;
-    --lift: 0 2px 6px rgb(0 0 0 / 0.45), 0 34px 64px -28px rgb(0 0 0 / 0.8);
-  }
+/* the icon writes the attribute; without it the page is whatever the system is */
+:root[data-theme='light'] {
+  color-scheme: light;
 }
 
-/* an embedder sets the attribute, which is why it wins over the machine in both directions */
-.verbaly-studio[data-theme='dark'] {
-  --paper: #10170f;
-  --ground: #161e15;
-  --hollow: #1d271c;
-  --rule: #2a352a;
-  --rule-strong: #6f7a6d;
-  --muted: #9aa598;
-  --body: #d3dbd1;
-  --ink: #f2f7f1;
-
-  --broken: #f08a82;
-  --broken-tint: #3a211f;
-  --missing: #dcae4e;
-  --missing-tint: #352c16;
-  --draft: #7db6e8;
-  --draft-tint: #172a3a;
-  --done: #79c46f;
-  --done-tint: #182c16;
-  --lift: 0 2px 6px rgb(0 0 0 / 0.45), 0 34px 64px -28px rgb(0 0 0 / 0.8);
+:root[data-theme='dark'] {
+  color-scheme: dark;
 }
 
-.verbaly-studio,
-.verbaly-studio *,
-.verbaly-studio *::before,
-.verbaly-studio *::after {
-  box-sizing: border-box;
+/* the ink of a kind, for whatever carries it: a mark, a tick, a line of text */
+[data-kind='broken'] {
+  --kind: var(--broken);
+  --kind-tint: var(--broken-tint);
 }
 
-.verbaly-studio {
-  /* the class is the whole layer, so it paints its own ground: a host owes it nothing */
-  background: var(--ground);
-  color: var(--body);
-  font-family: var(--sans);
-  font-size: 14px;
-  line-height: 1.5;
-  -webkit-font-smoothing: antialiased;
+[data-kind='missing'],
+[data-kind='outdated'] {
+  --kind: var(--missing);
+  --kind-tint: var(--missing-tint);
 }
 
-.verbaly-studio code,
-.verbaly-studio kbd {
-  font-family: var(--mono);
-  font-size: 0.92em;
+[data-kind='look'],
+[data-kind='unread'] {
+  --kind: var(--machine);
+  --kind-tint: var(--machine-tint);
 }
 
-/* Nothing loops and nothing moves on its own: only what reports a real process animates. */
-@media (prefers-reduced-motion: reduce) {
-  .verbaly-studio,
-  .verbaly-studio *,
-  .verbaly-studio *::before,
-  .verbaly-studio *::after {
-    animation-duration: 0.01ms !important;
-    transition-duration: 0.01ms !important;
-  }
+[data-kind='ready'] {
+  --kind: var(--done);
+  --kind-tint: var(--done-tint);
 }

@@ -52,7 +52,7 @@
     "verbaly": "workspace:^"
   },
   "devDependencies": {
-    "astro": "^7.5.0",
+    "astro": "^7.5.1",
     "verbaly": "workspace:^"
   },
   "scripts": {

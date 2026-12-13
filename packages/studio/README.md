@@ -18,10 +18,10 @@
 Your JSON catalogs are the database and git is the history. Studio is a window onto them, which is
 why it cannot fall out of sync with your code: it does not own anything.
 
-> **The panel is here.** `npx @verbaly/studio` opens a page that shows every message in your project,
-> in as many languages as you tick, with its state on each one. You edit in the row itself, you mark
-> what a machine wrote as read, you read what `verbaly doctor` found, and you run the two commands
-> that change your catalogs: finding new text in your code, and translating what is missing.
+> **`npx @verbaly/studio` opens a page that answers three questions:** what needs you in each
+> language, what changed since your last commit, and whether your project is wired. You read the
+> translations one by one or fix them in the list, and what your coding agent writes meanwhile shows
+> up on its own.
 
 > **Studio edits translations. It never edits the source text.** The source lives in your code and
 > the key derives from it, so editing it here would be undone by the next `verbaly extract`. A write
@@ -52,6 +52,37 @@ npx @verbaly/studio
 `--json` is the panel without the panel: the same object the interface reads, so it can be piped,
 diffed and scripted. Opening the printed url gets you the screen instead.
 
+## 🧭 The three screens
+
+- **Home** says how many texts need you, with one line per language and one mark per text, in the
+  order of your app: you see where the work is and not only how much is left. A mark opens its text.
+- **Changes** puts each text that moved since your last commit next to what it said before, with the
+  exact words that are different. **Put it back** returns one text to the commit, and **Copy the
+  commit** gives you the command. Studio never commits for you.
+- **Setup** is `verbaly doctor` in plain words: first the keys your code calls that have no text,
+  then what could be better, and what is fine stays folded.
+
+Each language has a list split by what to do: what breaks your site, what is missing, what was
+written for an older text, what is worth a look, what nobody has read and what is ready. **Go one by
+one** shows one text at a time, with the keyboard: Enter says it is good, E edits it, the arrow skips
+it. The icon next to your project's name switches between light and dark.
+
+## 🤝 Next to your coding agent
+
+Studio has no assistant, because you already have one. It looks at your files once a second while its
+page is in front, and the two share the work:
+
+- **What your agent writes shows up on its own**, unread, and Studio tells you how many arrived.
+- **Nobody's text is lost.** If a text changes on disk while you are writing it, Studio shows you the
+  other one and asks which stays. It never writes over a text you have not seen.
+- **Hand to your agent** copies a request with everything it needs: each text, where it is used and
+  what is wrong with it. You paste it in Claude Code, Codex, Cursor or the one you use, and Studio
+  sends nothing. Adding a language works the same way.
+
+Your agent saves with the `verbaly_write_drafts` tool of
+[`@verbaly/mcp`](https://github.com/verbaly-i18n/verbaly/tree/develop/packages/mcp), which leaves
+every text unread until a person reads it here.
+
 ## 🔒 Security, which is not optional for a server that writes files
 
 Any page open in your browser can talk to a local server, so three defenses ship on by default:
@@ -70,19 +101,23 @@ accepts the name alone, because that is what a browser sends.
 Every route calls the same compiler function the CLI calls, so there is no second implementation to
 keep in step. Every answer is JSON, including the errors, which are `{ "error": "[verbaly] …" }`.
 
-| Method and route                | What it does                                                                                                     |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------- |
-| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, triage and problems                         |
-| `GET /api/health`               | what `verbaly doctor` reports                                                                                    |
-| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                  |
-| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…" }`, answered with the text it stored       |
-| `POST /api/approve`             | approve drafts; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted            |
-| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back |
-| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free      |
-| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                             |
-| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                   |
-| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                      |
-| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                              |
+| Method and route                | What it does                                                                                                           |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, triage and problems, with the mark it was read at |
+| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does              |
+| `GET /api/health`               | what `verbaly doctor` reports                                                                                          |
+| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add                        |
+| `GET /api/history`              | the last commits that touched your catalogs                                                                            |
+| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                        |
+| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw     |
+| `POST /api/restore`             | put a text back: as the last commit had it, or as a write answered in `undo`                                           |
+| `POST /api/approve`             | approve drafts; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                  |
+| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back       |
+| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free            |
+| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                   |
+| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                         |
+| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                            |
+| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                    |
 
 `GET /api/state` is unpaginated on purpose: the biggest catalog we know is more than 1600 messages, and over
 localhost that is instant. Its `problems` array is why nothing Studio reads can take the server
@@ -94,13 +129,18 @@ A write runs the same two validations `verbaly check` runs, so a translation tha
 a tag, or the `other` case of a plural is refused with the reason instead of failing your CI later.
 Whitespace is stored as the empty string, because that is what untranslated means everywhere else.
 
+**A write says which text it answers to.** Send the text you read in `was`, and a catalog that holds
+another one answers 409 with it in `now`, with nothing written. `approve` and `keep` take `texts`, by
+key, for the same reason: a text that changed after you read it is not called read. Without them, the
+write goes ahead, which is what a script that owns the file wants.
+
 **A write clears the draft flag** because a human wrote it, the same rule `verbaly import` already
 applies. Without it you would fix a bad machine translation by hand and `verbaly check --drafts`
 would keep failing on your own text.
 
 **A translation of an older text waits for you.** When a source text changes, its translations still
-show what the old one said. The overview counts them, the table has a filter for them, and each row
-offers two ways out: write it again, or keep it because it still holds for the new text.
+show what the old one said. Home counts them, the list has a part for them, and there are two ways
+out: write it again, or say it is still right.
 
 **Studio can approve and `@verbaly/mcp` deliberately cannot, and that is not a contradiction.** The
 MCP server is the agent's hands, and an agent approving its own translation is the safeguard
@@ -122,7 +162,8 @@ that rule, so a finished run leaves you a list to read, not a job marked done.
 fixing messages while it is out: anything you saved in the meantime keeps your text, never becomes
 a draft, and the panel says how many it left alone.
 
-**`GET /api/commit/:key` answers about values, not about lines.** It walks your catalogs' history
+**`GET /api/changes` and `GET /api/commit/:key` answer about values, not about lines.** Both compare
+parsed catalogs, so adding a key next to another is not a change of the other one. The second walks your catalogs' history
 once and remembers, per message, the newest commit where that message's text really differs from its
 parent's. `git blame` is the obvious way to ask and it is wrong here: adding a key rewrites the
 previous line's comma, so blame blames that commit, which on our own site is 26 messages in every 100. When there is no answer the route says which of the three reasons applies, because "never
@@ -149,6 +190,9 @@ worth a human eye:
 A locale that still carries drafts is never used as the reviewed control, and neither is a blank:
 an unfinished translation is not a second opinion.
 
+**A signal asks for a look until somebody reads the text.** After that it stays at hand, among the
+ones that are ready, and asks for nothing: "Total" is the right word in more than one language.
+
 **Every signal here was measured against this project's own site before it shipped, and two of them
 changed because of what the measurement said.** `digits` was reading the comma after a number as
 part of it, and it was flagging a number the translation added where the source had none, which is
@@ -158,6 +202,7 @@ both are now excluded. The result is **21 messages** flagged in Spanish and 20 i
 ## 🧩 Programmatic API
 
 ```ts
+import { loadConfig } from '@verbaly/compiler';
 import { startStudio } from '@verbaly/studio';
 
 const studio = await startStudio(await loadConfig(process.cwd()), { port: 0 });
@@ -166,9 +211,13 @@ await studio.close();
 ```
 
 `startStudio(cfg, options)` returns `{ server, port, token, url, close }`, and
-`createStudioApp(cfg, port, token)` is the bare request handler for mounting it somewhere else.
-Nothing else is public.
+`createStudioApp(cfg, port, token)` is the bare request handler for mounting it somewhere else. Both
+take a `reload` (an option of the first, the fourth argument of the second), a function that reads your
+config again: with it, a language somebody adds shows up without a restart, as it does in the command. Nothing else is public.
 
 ## License
+
+The panel ships three typefaces under the SIL Open Font License: Geist, Outfit and JetBrains Mono.
+Their licenses travel with them in `dist/ui/fonts`.
 
 [MIT](https://github.com/verbaly-i18n/verbaly/blob/develop/LICENSE) © Aron Soto

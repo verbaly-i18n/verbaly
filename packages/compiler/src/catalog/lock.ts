@@ -165,6 +165,18 @@ export function saveState(cfg: ResolvedConfig, state: State): void {
   for (const file of legacy) rmSync(file, { force: true });
 }
 
+// the state one revision of the lock holds: what a commit knew, with nothing read from disk
+export function parseState(text: string): State {
+  const side = parseObject(STATE_FILE, stripBom(text), false);
+  checkVersion(STATE_FILE, side.version);
+  const migrated = readMigrated(side.migrated);
+  return {
+    drafts: readDrafts(side.drafts),
+    fingerprints: readFingerprints(side.fingerprints),
+    ...(migrated && { migrated }),
+  };
+}
+
 function readText(path: string): string | undefined {
   try {
     return readFileSync(path, 'utf8');

@@ -102,10 +102,10 @@ npx @verbaly/studio
 ```
 
 <p align="center">
-  <img src="assets/studio.png" alt="Verbaly Studio: an overview that says five things are waiting, one translation that breaks the site, two missing messages and two machine translations nobody has read, with the languages and the last commits to the catalogs" width="860" />
+  <img src="assets/studio.png" alt="Verbaly Studio: 31 texts need you in 4 languages, with a line for Spanish, Portuguese, German and French where each text is a mark that stands out when it breaks the site, is missing or nobody has read it" width="860" />
 </p>
 
-Studio serves your project over localhost: what is missing, what is broken, what a machine wrote and where each text lives in your code. Your JSON files are the database and git is the history, a save runs the same validations as `verbaly check`, and it never edits your source text.
+Studio serves your project over localhost: what is missing, what is broken, what a machine wrote and what changed since your last commit. What your coding agent writes shows up while it is open, and one button hands it the texts you want fixed. Your JSON files are the database and git is the history, a save runs the same validations as `verbaly check`, and it never edits your source text.
 
 ## How it compares
 
@@ -116,8 +116,8 @@ Studio serves your project over localhost: what is missing, what is broken, what
 | Key maintenance           | ✅ None, auto-extracted                      | Written by hand, synced by its CLI      | Extract → compile step              | By hand                            |
 | Dynamic / CMS content     | ✅ Real runtime path                         | Yes                                     | Yes                                 | Best with keys known at build time |
 | Plain HTML (no framework) | ✅ DOM interpreter                           | With a jQuery plugin                    | ❌                                  | ❌                                 |
-| Missing translations      | ✅ Fails CI, every build lists it            | A CLI command, for CI                   | CI step                             | inlang check, in CI                |
-| Broken translations       | ✅ Fails CI, every build lists it            | CLI lint, a warning by default          | Syntax errors only                  | inlang check, in CI                |
+| Missing translations      | ✅ Listed after every build, check fails CI  | A CLI command, for CI                   | CI step                             | inlang check, in CI                |
+| Broken translations       | ✅ Compared with your text, no setup         | CLI lint, a warning by default          | Syntax errors only                  | inlang check, in CI                |
 | Catalog format            | ✅ Plain JSON                                | JSON                                    | PO, JSON or CSV                     | inlang format, others by plugin    |
 | Coding agents             | ✅ MCP server + skill                        | Skill, hosted MCP (Locize)              | Skills + plugin                     | ❌                                 |
 | Maturity & ecosystem      | Pre-1.0: the API can still change            | Proven at scale, modules for everything | Stable, standard PO for translators | Stable, with the inlang tools      |

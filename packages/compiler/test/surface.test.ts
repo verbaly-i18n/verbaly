@@ -51,6 +51,7 @@ const VALUES = [
   'needsRelative',
   'outdatedTranslations',
   'parseCatalog',
+  'parseState',
   'pruneCatalogs',
   'readCatalog',
   'readState',

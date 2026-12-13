@@ -7,6 +7,11 @@ import { afterEach, describe, expect, it, vi } from 'vitest';
 import { resolveConfig, type ResolvedConfig } from '../src/config/config';
 import { watchProject, watchTree } from '../src/emit/watch';
 
+// a stalled disk delivers an event seconds late and a lost one never comes: only that one fails
+const EVENT = 20_000;
+// a test waits for a few of them, one after another
+const SEVERAL = { timeout: EVENT * 4 };
+
 type Listener = (event: string, file: string | null) => void;
 
 // the listener of each watched directory, to send what a full buffer sends: an event with no name
@@ -70,7 +75,7 @@ async function watchLive(
         expect(probes).toBeGreaterThan(0);
       },
       // a probe sooner than the debounce restarts it, and the run it waits for never comes
-      { timeout: 5000, interval: debounce + 200 },
+      { timeout: EVENT, interval: debounce + 200 },
     );
     await quiet(() => probes);
   } catch (error) {
@@ -81,7 +86,7 @@ async function watchLive(
   return stop;
 }
 
-describe('watchProject', () => {
+describe('watchProject', SEVERAL, () => {
   it('runs on source changes and ignores catalog and dts writes', async () => {
     const cfg = makeProject();
     let runs = 0;
@@ -94,7 +99,7 @@ describe('watchProject', () => {
     );
     try {
       writeFileSync(join(cfg.root, 'src', 'app.ts'), 't`Hola`;');
-      await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: 5000 });
+      await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
       const settled = runs;
       writeFileSync(join(cfg.root, 'locales', 'en.json'), '{"a":"A"}');
       writeFileSync(join(cfg.root, 'verbaly.d.ts'), 'declare const x: string;');
@@ -118,10 +123,10 @@ describe('watchProject', () => {
     );
     try {
       writeFileSync(join(cfg.root, 'src', 'a.ts'), 't`a`;');
-      await vi.waitFor(() => expect(runs).toBe(1), { timeout: 5000 });
+      await vi.waitFor(() => expect(runs).toBe(1), { timeout: EVENT });
       // the first run is still sleeping: this change must queue, not get lost
       writeFileSync(join(cfg.root, 'src', 'b.ts'), 't`b`;');
-      await vi.waitFor(() => expect(runs).toBe(2), { timeout: 5000 });
+      await vi.waitFor(() => expect(runs).toBe(2), { timeout: EVENT });
     } finally {
       stop();
     }
@@ -141,12 +146,12 @@ describe('watchProject', () => {
     );
     try {
       writeFileSync(join(cfg.root, 'src', 'a.ts'), 't`a`;');
-      await vi.waitFor(() => expect(runs).toBe(1), { timeout: 5000 });
+      await vi.waitFor(() => expect(runs).toBe(1), { timeout: EVENT });
       await vi.waitFor(() =>
         expect(warn.mock.calls.map((c) => c.join(' ')).join('\n')).toContain('watch run failed'),
       );
       writeFileSync(join(cfg.root, 'src', 'b.ts'), 't`b`;');
-      await vi.waitFor(() => expect(runs).toBe(2), { timeout: 5000 });
+      await vi.waitFor(() => expect(runs).toBe(2), { timeout: EVENT });
     } finally {
       stop();
       warn.mockRestore();
@@ -167,7 +172,7 @@ describe('watchProject', () => {
       for (let i = 0; i < 5; i += 1) {
         writeFileSync(join(cfg.root, 'src', `f${i}.ts`), 't`x`;');
       }
-      await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: 5000 });
+      await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
       await new Promise((resolve) => setTimeout(resolve, 400));
       expect(runs).toBe(1);
     } finally {
@@ -176,7 +181,7 @@ describe('watchProject', () => {
   });
 });
 
-describe('a burst that overflows the watcher', { timeout: 15_000 }, () => {
+describe('a burst that overflows the watcher', SEVERAL, () => {
   it('runs again when the names of the changed files are lost', async () => {
     const cfg = makeProject();
     let runs = 0;
@@ -185,7 +190,7 @@ describe('a burst that overflows the watcher', { timeout: 15_000 }, () => {
       try {
         const overflowed = listeners.get(join(cfg.root, 'src')) ?? listeners.get(join(cfg.root));
         overflowed!('change', null);
-        await vi.waitFor(() => expect(runs).toBe(1), { timeout: 5000 });
+        await vi.waitFor(() => expect(runs).toBe(1), { timeout: EVENT });
       } finally {
         stop();
       }
@@ -207,7 +212,7 @@ describe('a burst that overflows the watcher', { timeout: 15_000 }, () => {
             writeFileSync(join(root, 'app', 'page.tsx'), String(Date.now()));
             expect(seen.map((file) => file?.split(sep).join('/'))).toContain('app/page.tsx');
           },
-          { timeout: 5000, interval: 100 },
+          { timeout: EVENT, interval: 100 },
         );
       } finally {
         close();
@@ -271,7 +276,7 @@ describe('a burst that overflows the watcher', { timeout: 15_000 }, () => {
     try {
       writeFileSync(join(cfg.root, '.git', 'index.lock'), '');
       writeFileSync(join(cfg.root, 'src', 'app.ts'), '');
-      await vi.waitFor(() => expect(seen).toContain('src/app.ts'), { timeout: 5000 });
+      await vi.waitFor(() => expect(seen).toContain('src/app.ts'), { timeout: EVENT });
       expect(seen.filter((file) => file.startsWith('.git/'))).toEqual([]);
     } finally {
       close();
@@ -299,7 +304,7 @@ describe('a burst that overflows the watcher', { timeout: 15_000 }, () => {
 });
 
 // forced by hand on every platform: it is the one that runs where Node cannot watch a tree
-describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
+describe('watchTree without a native tree watch', SEVERAL, () => {
   const closers: (() => void)[] = [];
   afterEach(() => {
     for (const close of closers.splice(0)) close();
@@ -320,7 +325,7 @@ describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
         writeFileSync(join(root, 'probe.txt'), String(Date.now()));
         expect(seen).toContain('probe.txt');
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: EVENT, interval: 100 },
     );
     return { root, seen };
   }
@@ -337,7 +342,7 @@ describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
         expect(seen).toContain('src/deep/page.tsx');
         expect(seen).toContain('.i18n/en.json');
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: EVENT, interval: 100 },
     );
     expect(seen.filter((file) => /^(node_modules|[.]next)[/]/.test(file))).toEqual([]);
   });
@@ -351,7 +356,7 @@ describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
         writeFileSync(join(root, 'app', 'page.tsx'), String(Date.now()));
         expect(seen).toContain('app/page.tsx');
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: EVENT, interval: 100 },
     );
   });
 
@@ -379,7 +384,7 @@ describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
             '[verbaly] could not watch blocked:',
           );
         },
-        { timeout: 5000, interval: 100 },
+        { timeout: EVENT, interval: 100 },
       );
     } finally {
       limited.mockRestore();
@@ -399,7 +404,7 @@ describe('watchTree without a native tree watch', { timeout: 15_000 }, () => {
         writeFileSync(join(root, 'src', 'again.tsx'), String(Date.now()));
         expect(seen).toContain('src/again.tsx');
       },
-      { timeout: 5000, interval: 100 },
+      { timeout: EVENT, interval: 100 },
     );
   });
 });

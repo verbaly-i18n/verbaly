@@ -158,7 +158,7 @@ describe('the packages a line with npx asks npm for', () => {
   ];
 
   it('names only a package we publish or the CLI it means, never a bare bin', () => {
-    const runs = /\b(?:npx|pnpm dlx|bunx|yarn dlx)\s+(?:-y\s+|--yes\s+)?((?:@[\w-]+\/)?[\w-]+)/g;
+    const runs = /\b(?:npx|pnpm dlx|bunx|yarn dlx)\s+(?:--?[a-z-]+\s+)*((?:@[\w-]+\/)?[\w-]+)/g;
     const named = new Set<string>();
     const strays: string[] = [];
     for (const file of shipped) {

@@ -202,14 +202,34 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
   it('says what it runs, in a README the directory accepts', () => {
     expect(proseWords(DIRECTORY)).toBeGreaterThanOrEqual(40);
     const readme = readFileSync(join(repo, DIRECTORY, 'README.md'), 'utf8');
-    // the skill asks for a machine translation, so the README names where the texts go
+    // the one command that sends texts away is named with what it sends, and the skill agrees
     const skill = readFileSync(join(repo, DIRECTORY, 'SKILL.md'), 'utf8');
-    if (skill.includes('verbaly translate')) {
-      expect(readme).toContain('npx verbaly translate');
-      expect(readme).toContain('ANTHROPIC_API_KEY');
-      // the README promises the texts leave only when asked, so the skill tells the agent so
-      expect(readme).toContain('It runs only when asked');
-      expect(skill).toContain('only when the user asks');
+    expect(readme).toContain('`verbaly translate` sends it the texts to translate');
+    expect(readme).toContain('not to run it unless you ask for it by name');
+    expect(skill).toMatch(
+      /leave `verbaly translate` and `verbaly_translate` alone unless they ask/,
+    );
+  });
+
+  // its policy holds a plugin that downloads a package, uses a key or sends data somewhere
+  it('asks an agent for nothing but the command the project has, with no key and no download', () => {
+    for (const file of ['README.md', ...SKILL_FILES]) {
+      const text = readFileSync(join(repo, DIRECTORY, file), 'utf8');
+      const launches = [...text.matchAll(/\b(?:npx|bunx|dlx)\s+(\S+)/g)].map(([, next]) => next);
+      expect(
+        launches.filter((next) => next !== '--no-install'),
+        file,
+      ).toEqual([]);
+      expect(text, file).not.toMatch(/API_KEY|(?:npm|pnpm|yarn) (?:add|install|i) /);
+    }
+  });
+
+  it('gives an agent with no server a way to save drafts that the command really has', () => {
+    const skill = readFileSync(join(repo, DIRECTORY, 'SKILL.md'), 'utf8');
+    const args = readFileSync(join(repo, 'packages/compiler/src/cli/run.ts'), 'utf8');
+    for (const line of ['export --missing --format csv', 'import --draft verbaly-export/es.csv']) {
+      expect(skill).toContain(`\`verbaly ${line}\``);
+      for (const [flag] of line.matchAll(/--[a-z]+/g)) expect(args).toContain(flag);
     }
   });
 

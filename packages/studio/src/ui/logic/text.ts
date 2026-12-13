@@ -1,0 +1,174 @@
+import { parse, parseIcu, parseTags, type MessageNode } from 'verbaly';
+import { preview } from './validate';
+
+// what a message is made of for a reader: its words, the values it gets and the marks around them
+export interface Bit {
+  t: 'text' | 'slot' | 'rich' | 'or' | 'hit';
+  v: string;
+}
+
+const TAG = /(<\/?[a-zA-Z][\w-]*\s*\/?>)/;
+const CLOSES = /^<\//;
+const WHOLE = /^<(?:br|wbr)\b|\/>$/;
+
+// a form inside a plural, flat: a slot in there is named in braces and the count stays a #
+function flat(nodes: MessageNode[]): string {
+  return nodes
+    .map((node) => {
+      if (node.kind === 'text') return node.value;
+      return node.kind === 'hash' ? '#' : `{${node.name}}`;
+    })
+    .join('')
+    .trim();
+}
+
+// the count already stands in front as a slot, so forms that all start with it do not repeat it
+function forms(variants: [string, MessageNode[]][]): string[] {
+  const all = variants.map(([, nodes]) => flat(nodes));
+  return all.every((form) => form.startsWith('# ')) ? all.map((form) => form.slice(2)) : all;
+}
+
+const count = (text: string, brace: string) => text.split(brace).length - 1;
+
+function nodesOf(message: string): MessageNode[] {
+  // a block left open reads as half a message: what somebody has to fix is what they wrote
+  if (count(message, '{') !== count(message, '}')) return [{ kind: 'text', value: message }];
+  try {
+    return parse(message, parseIcu);
+  } catch {
+    // a message the runtime cannot read is shown as it was written
+    return [{ kind: 'text', value: message }];
+  }
+}
+
+// `quoted` is the evidence a reason names ("24"), underlined where it is in the text
+export function bitsOf(message: string, quoted: readonly string[] = []): Bit[] {
+  const out: Bit[] = [];
+  let depth = 0;
+  const say = (value: string) => {
+    const hit = depth ? undefined : quoted.find((word) => value.includes(word));
+    if (hit === undefined) {
+      out.push({ t: depth ? 'rich' : 'text', v: value });
+      return;
+    }
+    const at = value.indexOf(hit);
+    if (at) out.push({ t: 'text', v: value.slice(0, at) });
+    out.push({ t: 'hit', v: hit });
+    if (at + hit.length < value.length) out.push({ t: 'text', v: value.slice(at + hit.length) });
+  };
+  for (const node of nodesOf(message)) {
+    if (node.kind === 'hash') say('#');
+    else if (node.kind === 'param') {
+      out.push({ t: 'slot', v: node.name });
+      forms(node.variants ?? []).forEach((form, i) => {
+        out.push(i ? { t: 'or', v: '/' } : { t: 'text', v: ' ' }, { t: 'text', v: form });
+      });
+    } else {
+      for (const part of node.value.split(TAG)) {
+        if (!part) continue;
+        if (!TAG.test(part)) say(part);
+        else if (!WHOLE.test(part)) depth = Math.max(0, depth + (CLOSES.test(part) ? -1 : 1));
+      }
+    }
+  }
+  return out;
+}
+
+export function quotedIn(reason: string): string[] {
+  return [...reason.matchAll(/"([^"]{1,24})"/g)].map((match) => match[1]!);
+}
+
+function tagNames(message: string): string[] {
+  const names: string[] = [];
+  const walk = (nodes: ReturnType<typeof parseTags>) => {
+    for (const node of nodes) {
+      if (typeof node === 'string') continue;
+      names.push(node.name);
+      walk(node.children);
+    }
+  };
+  walk(parseTags(message));
+  return names;
+}
+
+// what the translation dropped, so the row can show the hole before anybody opens it
+export function lostIn(source: string, translated: string): string[] {
+  const params = preview(source, translated)
+    .params.filter((param) => param.inSource && !param.inTarget)
+    .map((param) => param.name);
+  const left = tagNames(translated);
+  const tags = tagNames(source).filter((name) => {
+    const at = left.indexOf(name);
+    if (at < 0) return true;
+    left.splice(at, 1);
+    return false;
+  });
+  return [...params, ...new Set(tags.map((name) => `<${name}>`))];
+}
+
+export interface Part {
+  t: 'same' | 'gone' | 'new';
+  v: string;
+}
+
+const ATOM = /(\{[^{}]*\}|<\/?[a-zA-Z][\w-]*\s*\/?>)/;
+
+// words as the language cuts them: Japanese has no spaces, and a full stop is not part of a word
+function words(text: string, locale: string): string[] {
+  let cut: (part: string) => string[];
+  try {
+    const segmenter = new Intl.Segmenter(locale, { granularity: 'word' });
+    cut = (part) => [...segmenter.segment(part)].map((piece) => piece.segment);
+  } catch {
+    cut = (part) => part.split(/(\s+)/);
+  }
+  return text.split(ATOM).flatMap((part) => (ATOM.test(part) ? [part] : cut(part)));
+}
+
+const LIMIT = 90_000;
+
+// Word by word, so a 30 that became a 60 is the only thing that stands out.
+export function diff(before: string, now: string, locale: string): { old: Part[]; fresh: Part[] } {
+  const a = words(before, locale).filter(Boolean);
+  const b = words(now, locale).filter(Boolean);
+  // two pages of text: comparing every pair would freeze the list to show a wall of marks
+  if (a.length * b.length > LIMIT) {
+    return { old: [{ t: 'gone', v: before }], fresh: [{ t: 'new', v: now }] };
+  }
+  const common = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
+  for (let i = a.length - 1; i >= 0; i--) {
+    for (let j = b.length - 1; j >= 0; j--) {
+      common[i]![j] =
+        a[i] === b[j]
+          ? common[i + 1]![j + 1]! + 1
+          : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
+    }
+  }
+  const old: Part[] = [];
+  const fresh: Part[] = [];
+  let i = 0;
+  let j = 0;
+  while (i < a.length || j < b.length) {
+    if (i < a.length && j < b.length && a[i] === b[j]) {
+      old.push({ t: 'same', v: a[i++]! });
+      fresh.push({ t: 'same', v: b[j++]! });
+    } else if (j >= b.length || (i < a.length && common[i + 1]![j]! >= common[i]![j + 1]!)) {
+      old.push({ t: 'gone', v: a[i++]! });
+    } else fresh.push({ t: 'new', v: b[j++]! });
+  }
+  return { old: joined(old), fresh: joined(fresh) };
+}
+
+// the space between two changed words changed with them: one mark, and not a row of chips
+function joined(parts: Part[]): Part[] {
+  const out: Part[] = [];
+  parts.forEach((part, at) => {
+    const last = out.at(-1);
+    const blank = !part.v.trim();
+    const bridge = blank && last && last.t !== 'same' && parts[at + 1]?.t === last.t;
+    const t = bridge ? last.t : blank ? 'same' : part.t;
+    if (last?.t === t) last.v += part.v;
+    else out.push({ t, v: part.v });
+  });
+  return out;
+}

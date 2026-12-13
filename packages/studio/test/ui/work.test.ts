@@ -1,0 +1,213 @@
+import { describe, expect, it } from 'vitest';
+import { toPanel, type Panel, type RawState } from '../../src/ui/logic/model';
+import {
+  areasOf,
+  arrived,
+  ASKS,
+  countsOf,
+  itemsOf,
+  readingOf,
+  sectionsOf,
+  ticksOf,
+  UNREAD,
+} from '../../src/ui/logic/work';
+
+const en = {
+  'nav.home': 'Home',
+  'nav.out': 'Log out',
+  'pay.total': 'Total: {n}',
+  'pay.now': 'Pay now',
+  'pay.old': 'Pay within 2 days',
+  'help.us': 'Write to us',
+};
+const es = {
+  'nav.home': 'Inicio',
+  'nav.out': 'Salir',
+  'pay.total': 'Total',
+  'pay.now': '',
+  'pay.old': 'Paga en 3 días',
+  'help.us': 'Escríbenos',
+};
+
+function raw(over: Partial<RawState> = {}): RawState {
+  return {
+    root: '/app',
+    dir: '/app/locales',
+    sourceLocale: 'en',
+    locales: ['en', 'es'],
+    scanning: true,
+    catalogs: { en, es },
+    origins: {},
+    drafts: { es: ['nav.out', 'help.us'] },
+    triage: {
+      es: {
+        'nav.out': [{ signal: 'echo', text: 'still the source text' }],
+        'nav.home': [{ signal: 'echo', text: 'still the source text' }],
+      },
+    },
+    check: {
+      broken: [{ locale: 'es', key: 'pay.total', severity: 'error', issue: 'it lost {n}' }],
+      outdated: [{ locale: 'es', key: 'pay.old' }],
+    },
+    problems: [],
+    ...over,
+  };
+}
+
+const panel = toPanel(raw());
+const items = itemsOf(panel, 'es');
+const kinds = () => Object.fromEntries(items.map((item) => [item.row.key, item.kind]));
+
+describe('what each text asks of you', () => {
+  it('is one thing, worst first, so a language adds up to its texts', () => {
+    expect(kinds()).toEqual({
+      'nav.home': 'ready',
+      'nav.out': 'look',
+      'pay.total': 'broken',
+      'pay.now': 'missing',
+      'pay.old': 'outdated',
+      'help.us': 'unread',
+    });
+    expect(countsOf(items)).toMatchObject({ broken: 1, look: 1, ready: 1, todo: 5, total: 6 });
+  });
+
+  // "Total: {amount}" is the same in Spanish: somebody read it, and it led the list for ever
+  it('lets a signal go once a person has read the text, and keeps what it said at hand', () => {
+    const read = items.find((item) => item.row.key === 'nav.home')!;
+    expect(read.kind).toBe('ready');
+    expect(read.why).toBe('Still the source text.');
+  });
+
+  it('has nothing to say about a language the project does not translate into', () => {
+    expect(itemsOf(panel, 'en')).toEqual([]);
+    expect(itemsOf(panel, 'xx')).toEqual([]);
+  });
+});
+
+describe('the list, which is its parts', () => {
+  const titles = (area = '') =>
+    sectionsOf(items, area).map(({ kind, items: mine }) => `${kind} ${mine.length}`);
+
+  // The bug: "2 break your site, so they are first", and they came out ninth and twenty-fourth.
+  it('opens with what breaks the site, and leaves out a part with nothing in it', () => {
+    expect(titles()).toEqual([
+      'broken 1',
+      'missing 1',
+      'outdated 1',
+      'look 1',
+      'unread 1',
+      'ready 1',
+    ]);
+    expect(titles('nav')).toEqual(['look 1', 'ready 1']);
+  });
+
+  // Proved able to fail without `held`: the row moved to "unread" and took the half typed text away
+  it('keeps the row being written in where it was while an agent fills it', () => {
+    const written = toPanel(
+      raw({
+        catalogs: { en, es: { ...es, 'pay.now': 'Pagar ya' } },
+        drafts: { es: ['pay.now'] },
+      }),
+    );
+    const now = itemsOf(written, 'es');
+    const held = { key: 'pay.now', kind: 'missing' as const };
+    const missing = sectionsOf(now, '', held).find((section) => section.kind === 'missing');
+    expect(missing?.items.map((item) => item.cell.text)).toEqual(['Pagar ya']);
+    expect(sectionsOf(now).some((section) => section.kind === 'missing')).toBe(false);
+  });
+
+  it('opens the ready ones with those a signal still points at', () => {
+    const all = toPanel(
+      raw({ drafts: {}, check: { broken: [] }, catalogs: { en, es: { ...es, 'pay.now': 'Ya' } } }),
+    );
+    const ready = sectionsOf(itemsOf(all, 'es')).at(-1)!;
+    expect(ready.items.slice(0, 2).map((item) => item.row.key)).toEqual(['nav.home', 'nav.out']);
+  });
+});
+
+describe('going one by one', () => {
+  it('takes them worst first, and only the kinds it was asked for', () => {
+    expect(readingOf(items, ASKS)).toEqual([
+      'pay.total',
+      'pay.now',
+      'pay.old',
+      'nav.out',
+      'help.us',
+    ]);
+    expect(readingOf(items, UNREAD)).toEqual(['nav.out', 'help.us']);
+  });
+});
+
+describe('what a machine wrote while the panel was open', () => {
+  const after = (catalog: Record<string, string>, drafts: string[], more: Partial<RawState> = {}) =>
+    arrived(
+      panel,
+      toPanel(raw({ catalogs: { en, es: catalog }, drafts: { es: drafts }, ...more })),
+    );
+
+  it('is a text that is new or different, and that nobody has read', () => {
+    const found = after({ ...es, 'pay.now': 'Pagar', 'nav.home': 'Portada' }, ['pay.now']);
+    expect(Object.fromEntries(found)).toEqual({ es: ['pay.now'] });
+  });
+
+  it('is nothing when the disk says what the panel already shows', () => {
+    expect(after(es, ['nav.out', 'help.us']).size).toBe(0);
+    // the mark came back, the text did not change: an undo is not news
+    expect(after(es, ['nav.out', 'help.us', 'nav.home']).size).toBe(0);
+  });
+
+  it('is a whole language when an agent adds one', () => {
+    const it = { 'nav.home': 'Inizio' };
+    const added = raw({
+      locales: ['en', 'es', 'it'],
+      catalogs: { en, es, it },
+      drafts: { es: ['nav.out'], it: ['nav.home'] },
+    });
+    expect(Object.fromEntries(arrived(panel, toPanel(added)))).toEqual({ it: ['nav.home'] });
+  });
+
+  // a catalog half written for an instant cannot be read, and the next read is not 44 new texts
+  it('is nothing for a catalog that could not be read a moment ago', () => {
+    const lost = toPanel(raw({ problems: [{ scope: 'es', message: 'not valid JSON' }] }));
+    expect(arrived(lost, panel).size).toBe(0);
+  });
+});
+
+describe('the strip', () => {
+  const areas = areasOf(panel.rows);
+
+  it('has one tick per text when they fit, with a gap before each area', () => {
+    const ticks = ticksOf(items, areas, 100);
+    expect(ticks.map((tick) => tick.key)).toEqual(items.map((item) => item.row.key));
+    expect(ticks.filter((tick) => tick.first).map((tick) => tick.key)).toEqual([
+      'pay.total',
+      'help.us',
+    ]);
+  });
+
+  // Proved able to fail by showing the first of each group: the one broken text vanished.
+  it('shares a tick among neighbours when they do not, and shows the worst of them', () => {
+    const many: Record<string, string> = {};
+    for (let i = 0; i < 1500; i++) many[`a${i % 30}.k${i}`] = `Text ${i}`;
+    const big: Panel = toPanel(
+      raw({
+        catalogs: { en: many, es: { ...many } },
+        drafts: {},
+        triage: {},
+        check: { broken: [{ locale: 'es', key: 'a7.k907', severity: 'error', issue: 'x' }] },
+      }),
+    );
+    const list = itemsOf(big, 'es');
+    const ticks = ticksOf(list, areasOf(big.rows), 120);
+    expect(ticks.length).toBeLessThanOrEqual(120);
+    expect(ticks.reduce((n, tick) => n + 1 + tick.more, 0)).toBe(1500);
+    expect(ticks.filter((tick) => tick.kind === 'broken').map((tick) => tick.key)).toEqual([
+      'a7.k907',
+    ]);
+  });
+
+  it('keeps a tick for every area, however little room there is', () => {
+    expect(ticksOf(items, areas, 1)).toHaveLength(3);
+    expect(ticksOf([], [], 100)).toEqual([]);
+  });
+});
