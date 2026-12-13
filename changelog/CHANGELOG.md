@@ -8,6 +8,74 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.93.0] · 2026-12-13
+
+**Studio shows what your coding agent writes while it is open.** Its three screens tell you what needs you in each language, what changed since your last commit and whether your project is set up. Breaking: nothing.
+
+### Highlights
+
+- **Read one translation at a time.** Press Enter when it is good, and the next one is on screen.
+- **Compare each text before you commit.** Studio puts what it said next to what it says now, with the words that changed marked.
+- **Two writers never lose a text.** When your agent and you change the same one, Studio shows both and asks which stays.
+- **Hand the work to the agent you already use.** A button copies the request, with each text and what is wrong with it.
+- **No key is needed for your agent to translate.** It writes the missing texts itself and saves them on your machine, waiting for your review.
+
+### Added
+
+- **Changes (`@verbaly/studio`).** `GET /api/changes` compares the parsed catalogs with the last commit, `POST /api/restore` puts one text back with the draft mark and the stamp that commit had, and the panel copies the commit command. Studio never commits.
+- **Live (`@verbaly/studio`).** `GET /api/pulse` answers a mark of the catalogs, the lock, the config and HEAD, made of `stat` calls; the panel asks once a second while its page is in front. `startStudio` takes `reload`, so a language added to the config shows up without a restart.
+- **Saves that say what they answer to (`@verbaly/studio`).** `was` in `PUT /api/message`, and `texts` in `POST /api/approve` and `POST /api/keep`: a text that changed on disk answers 409 with the one that won, or stays unread. Every write answers `undo`.
+- **Requests for an agent (`@verbaly/studio`):** the texts of a language that break or are missing, the keys your code calls that have no text, and a new language.
+- **A light and dark icon (`@verbaly/studio`)**, which follows your system until you press it, and Geist, Outfit and JetBrains Mono shipped in the package with their licences: nothing is asked of the network.
+- **`parseState` (`@verbaly/compiler`)**: the state one revision of `verbaly.lock` holds.
+
+### Changed
+
+- **The panel, whole (`@verbaly/studio`).** Home, one list per language split by what to do, reading one by one, Changes and Setup replace the overview, the table, its filters and Health.
+- **A signal asks for a look until somebody reads the text (`@verbaly/studio`).** Before, a translation that is right and equal to its source led the list for ever.
+- **The editor says what `verbaly check` says (`@verbaly/studio`).** The panel bundles the check itself, where it had a copy with other sentences. A plural form a language asks for now shows on its text; before, Health only counted them.
+- **The skill has the agent translate by itself.** Without the MCP server, the only way it gave was `verbaly translate`, which needs a key and sends the texts to a provider. Now the agent fills the file of `verbaly export --missing --format csv` and saves it with `verbaly import --draft`, with no key and no network. `verbaly translate` is left to the person, unless they ask for it by name. Each command is `npx --no-install verbaly`, the one the project already has, and the skill names `scoped`.
+- **Studio's source is in folders by job (`@verbaly/studio`)**, as the compiler's is: `util`, `project`, `git`, `jobs`, `server` and, in `ui`, `logic`, `browser`, `data` and `components`. `test/layers.test.ts` pins the order. What the package exports is the same.
+- **Dependencies:** `@babel/parser` 8.1.7, the only one that ships. For development, `eslint` 10.17.0, `astro` 7.5.1, `svelte-check` 4.8.0, `i18next` 27.2.12 and the three fonts of Studio.
+
+### Fixed
+
+All in `@verbaly/studio`.
+
+- **A save over a text an agent had just written** lost it, and said "Saved".
+- **What you were typing** was lost when a search or the menu closed the row. It waits for you until you open that text again.
+- **The broken ones were not first**, though the screen said so, and nothing said what was wrong with them.
+- **The commit that changed a message** was never found when the project is a folder of its repository, nor in a repository that names its objects with sha256.
+- **The page had two scroll bars**: 6 654 px of height in a window of 860, with 44 messages.
+- **Studio said that a key with no text fails the build.** It fails `verbaly check`; a build only fails with `failOnMissing: true`.
+
+### Notes
+
+- **Where the time goes** (Chromium, a copy of verbaly-web's catalogs, 2 104 messages): Studio opens in 264 ms, a language in 37 ms and a search in 64 ms. The panel's JavaScript goes from 37 to 49.7 KB gzip, plus the fonts, all served from your machine.
+- **No assistant inside Studio.** Whoever reviews translations already has a coding agent open, with the whole project in front of it: Studio is live next to it and writes the request.
+- **The review** (`/code-review` at high): nine findings, all fixed. A config saved while the last one was being read never reached the panel; a problem fixed in the code stayed on Setup, because no mark covers the code; a repository with sha256 object names read as having no commit, and putting a text back emptied it; a first `git` call that failed was remembered for the whole session; a failing read repeated its notice every second; one lost answer ended the progress of a translation run; the end of a reading counted texts it had not marked; Home said that everything was wired with a key missing; and the typing lost when the row closed.
+- **Why the skill changed:** Anthropic's plugin directory refused the last three versions with "Needs a person's approval", which names a key, data sent elsewhere, instructions fetched from a server and little-known packages. The skill asked for the first two and named packages to download. `manifests.test.ts` now holds it to none of them.
+- **The eval of the skill** (`pnpm eval:skill`, Sonnet, three runs per arm): every one of the eight cases scores 1.00 with the plugin, as with the 0.92.0 text, and the skill loads in the seven that call for it and never in the one with nothing to translate. The 24 runs with the plugin cost 1.73 USD (1.56 for the last text, measured in 0.91.0). `SKILL.md` goes from 10 536 to 11 254 bytes.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 41. One had pinned nothing at first, a race that needed two saves in a row, and was rewritten.
+- **A test that failed for another reason.** `compiler/test/watch.test.ts` waited 5 s for the first event of a file, and 3 of 8 full runs lost it once the new suites shared the disk. It waits 20 s, as the one of `@verbaly/next` does.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.49 KB, a real app 6.38 KB, devtools 1.60 KB and every export 8.25 KB, as in 0.92.0.
+- **Tests:** 2 441 under `pnpm test` and 1 skipped on Windows (the permissions pin), 86 more than 0.92.0 (2 355). **2 445 under `pnpm coverage`** and 1 skipped, on Linux with Node 24, with 96.88% of lines covered (0.92.0: 97.56%). `pnpm test` is also green on Linux with Node 22.
+- **Bench:** 21.9x, 8.6x, 5.7x and 3.6x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 8.4 million lookups a second (0.92.0: 16.4x, 10.1x, 4.3x and 4.5x at 9.2 million; the runtime's bytes did not move). The build receipt at 200 modules +147 ms, at 1 500 modules +970 ms with the scan at 493 ms (0.92.0: +146 and +755 ms, scan 439 ms), with the eval running on the same machine.
+- **The differential** (0.92.0 from npm against this build): nothing differs on verbaly-web (6 414 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.2, React 19.3.1, Vue 3.5.47, Svelte 5.60.2, SvelteKit 3.5.2, Next 16.5.1 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.1.
+- **Dependencies:** `pnpm outdated -r` empty and `pnpm audit` clean.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`). **Real consumers from those tarballs:** Studio installed with npm opens and answers every screen, verbaly-web builds and passes its `check`, the portfolio passes `verbaly check`, `next build` and `tsc`, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, the MCP bin answers `tools/list` in the order of the cycle, and `verbaly translate` marks its drafts.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.93.0 block with five highlights.
+- **`docs/guide/studio`:** written again with the three screens, reading one by one, working next to an agent, the light and dark icon, and the table of addresses (`pulse`, `changes`, `history`, `restore`, `was`, `texts` and `undo`).
+- **Where the docs say how to keep an outdated translation** (`docs/guide/keys` and `docs/guide/troubleshooting`): the button reads "Still right".
+- **`docs/guide/agents`:** without the server, an agent translates with `verbaly export --missing --format csv` and `verbaly import --draft`, and `verbaly translate` is the person's to run. `npx skills` installs the new text, and `public/.well-known/agent-skills/verbaly/` takes the new copy.
+- **`docs/reference/api`:** `parseState`, if the page lists the compiler.
+- **The home's agents scene (`src/pages/_home/`) and the Studio pane of the menu (`VNavStudio`)** draw the old panel with its words: draw them again with the words of `packages/studio/src/ui/logic/words.ts` (the file moved) and the strip of marks.
+- **The `/studio` page:** decide whether "In development" stays, and take the new `assets/studio.png` if it shows that picture.
+
 ## [0.92.0] · 2026-12-11
 
 **Nothing changes without you hearing about it.** A translation that fell behind its text, a branch you just switched to, a text your mobile app cannot read: Verbaly now says so, or takes care of it. Breaking: nothing.
