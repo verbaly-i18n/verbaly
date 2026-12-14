@@ -12,18 +12,20 @@ import {
   STATE_FILE,
   status,
   targetLocales,
+  triageLocale,
+  unreadDrafts,
 } from '@verbaly/compiler';
 import type {
-  Catalog,
   Catalogs,
   CheckResult,
   DoctorResult,
   Drafts,
   ResolvedConfig,
+  ReviewMode,
   StatusResult,
+  TriageResult,
 } from '@verbaly/compiler';
 import { scrub } from '../util/errors';
-import { triage, type TriageResult } from './triage';
 
 export interface StudioProblem {
   scope: string;
@@ -40,7 +42,11 @@ export interface StudioState {
   origins: Record<string, string[]>;
   status: StatusResult;
   check: CheckResult;
+  // who approves in this project: what a request for your agent asks it to do
+  review: ReviewMode;
+  // what waits for a person, and what an agent approved and no person has read
   drafts: Drafts;
+  approvedByAgent: Drafts;
   triage: Record<string, TriageResult>;
   problems: StudioProblem[];
 }
@@ -80,8 +86,7 @@ export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
   const { state: sidecar, problem } = readState(cfg);
   if (problem) problems.push({ scope: STATE_FILE, message: scrub(problem, cfg.root) });
   const live = effectiveDrafts(sidecar.drafts, catalogs);
-  const source = (catalogs[cfg.sourceLocale] ?? {}) as Catalog;
-  const targets = targetLocales(cfg);
+  const { waiting, byAgent } = unreadDrafts(cfg, catalogs, sidecar);
 
   for (const { file, message } of registry.parseErrors()) {
     problems.push({
@@ -91,15 +96,8 @@ export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
   }
 
   const perLocale: Record<string, TriageResult> = Object.create(null);
-  for (const locale of targets) {
-    perLocale[locale] = triage({
-      source,
-      target: (catalogs[locale] ?? {}) as Catalog,
-      // a locale still carrying drafts has not been reviewed, so it cannot be the control
-      reviewed: targets
-        .filter((other) => other !== locale && !(live[other] ?? []).length)
-        .map((other) => ({ locale: other, catalog: (catalogs[other] ?? {}) as Catalog })),
-    });
+  for (const locale of targetLocales(cfg)) {
+    perLocale[locale] = triageLocale(cfg, catalogs, locale, live);
   }
 
   return {
@@ -111,10 +109,12 @@ export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
     scanning: cfg.include.length > 0,
     catalogs,
     origins: await collectOrigins(cfg, registry),
-    status: status(cfg, catalogs, registry, live, sidecar.fingerprints),
+    status: status(cfg, catalogs, registry, live, sidecar.fingerprints, sidecar.approvedByAgent),
     // check() names the files a key was used in by absolute path, origins already do not
     check: relativeCheck(cfg.root, check(cfg, catalogs, registry, sidecar.fingerprints)),
-    drafts: live,
+    review: cfg.review,
+    drafts: waiting,
+    approvedByAgent: byAgent,
     triage: perLocale,
     problems,
   };

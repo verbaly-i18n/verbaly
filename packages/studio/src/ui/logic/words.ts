@@ -34,16 +34,21 @@ export const SECTION: Record<Kind, { title: (n: number) => string; why: string }
     why: 'Something in them does not match the text you wrote.',
   },
   unread: { title: (n) => `${n} unread`, why: 'A machine wrote them and nobody has looked.' },
+  agent: {
+    title: (n) => `${n} approved by an agent`,
+    why: 'It read them again, and no person has.',
+  },
   ready: { title: (n) => `${n} ready`, why: '' },
 };
 
-// the same six, short: a line under a language holds them all
+// the same, short: a line under a language holds them all
 const PART: Record<Exclude<Kind, 'ready'>, (n: number) => string> = {
   broken: SECTION.broken.title,
   missing: SECTION.missing.title,
   outdated: (n) => `${n} of an older text`,
   look: SECTION.look.title,
   unread: SECTION.unread.title,
+  agent: SECTION.agent.title,
 };
 
 export function partsOf(counts: Counts): { kind: Kind; text: string }[] {
@@ -60,6 +65,7 @@ export const KIND: Record<Kind, string> = {
   outdated: 'Written for an older text',
   look: 'Worth a look',
   unread: 'A machine wrote it and nobody has read it',
+  agent: 'An agent approved it and no person has read it',
   ready: 'Ready',
 };
 
@@ -282,7 +288,7 @@ export const SEARCH = {
 } as const;
 
 export const HAND = {
-  why: 'Paste this in Claude Code, Codex, Cursor or the one you use. What it writes shows up here, unread. Studio sends nothing.',
+  why: 'Paste this in Claude Code, Codex, Cursor or the one you use. What it writes shows up here. Studio sends nothing.',
   copy: 'Copy for your agent',
   copied: 'Copied',
   close: 'Close',
@@ -291,7 +297,7 @@ export const HAND = {
 export const ADD = {
   placeholder: 'Which language?',
   none: 'No language by that name. You can type its code, like pt-AO.',
-  why: 'Studio writes the request and your agent does the work. The new language shows up here, unread.',
+  why: 'Studio writes the request and your agent does the work. The new language shows up here.',
 } as const;
 
 export const BILL = {

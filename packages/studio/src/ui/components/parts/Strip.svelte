@@ -83,6 +83,11 @@
     background: var(--tick);
   }
 
+  /* whose word it is, and quieter than what still waits for you */
+  i[data-kind='agent'] {
+    background: color-mix(in srgb, var(--kind) 45%, var(--tick));
+  }
+
   i[data-kind='broken'] {
     height: 100%;
   }

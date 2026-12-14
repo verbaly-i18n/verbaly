@@ -1,0 +1,316 @@
+import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { tmpdir } from 'node:os';
+import { join } from 'node:path';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { loadCatalogs, readCatalog, writeCatalog } from '../src/catalog/catalog';
+import { clearDrafts, loadState, parseState, saveState, STATE_FILE } from '../src/catalog/lock';
+import { recordTranslations, unreadDrafts, updateState } from '../src/catalog/state';
+import { runCli } from '../src/cli/run';
+import { loadConfig, resolveConfig, type ResolvedConfig } from '../src/config/config';
+import { writeDrafts } from '../src/exchange/translate';
+import { status } from '../src/gate/status';
+import { approveAsAgent, formatAgentApproval } from '../src/project/approve';
+import { MessageRegistry } from '../src/scan/registry';
+import { stableKey } from '../src/util/key';
+
+const EN = { title: 'Welcome back', pay: 'Pay in 30 days', bye: 'See you' };
+const ES = { title: 'Bienvenido', pay: 'Paga en 30 días', bye: 'Hasta pronto' };
+
+// a project whose Spanish a machine wrote, with or without the line that lets an agent approve it
+function project(
+  options: {
+    review?: 'person' | 'agent' | null;
+    en?: Record<string, string>;
+    catalogs?: Record<string, Record<string, string>>;
+  } = {},
+): ResolvedConfig {
+  const { review = 'agent', en = EN, catalogs = { es: ES } } = options;
+  const root = mkdtempSync(join(tmpdir(), 'verbaly-approve-'));
+  mkdirSync(join(root, 'locales'));
+  const locales = Object.keys(catalogs);
+  const config = { locales, ...(review && { review }) };
+  writeFileSync(join(root, 'verbaly.config.json'), JSON.stringify(config));
+  const cfg = resolveConfig({ root, ...config });
+  for (const [locale, catalog] of Object.entries({ en, ...catalogs })) {
+    writeCatalog(cfg, locale, catalog);
+  }
+  for (const [locale, catalog] of Object.entries(catalogs)) {
+    const entries = Object.entries(catalog).map(([key, text]) => ({ key, text }));
+    recordTranslations(cfg, en, [{ locale, entries, draft: true }]);
+  }
+  return cfg;
+}
+
+const approve = (cfg: ResolvedConfig, reads: { key: string; text?: string }[], locale = 'es') =>
+  approveAsAgent(cfg, locale, reads, new MessageRegistry());
+const unread = (cfg: ResolvedConfig) => unreadDrafts(cfg, loadCatalogs(cfg), loadState(cfg));
+const lockOf = (cfg: ResolvedConfig) =>
+  JSON.parse(readFileSync(join(cfg.root, STATE_FILE), 'utf8')) as Record<string, unknown>;
+
+let log: ReturnType<typeof vi.spyOn>;
+let error: ReturnType<typeof vi.spyOn>;
+let warn: ReturnType<typeof vi.spyOn>;
+
+beforeEach(() => {
+  process.exitCode = undefined;
+  log = vi.spyOn(console, 'log').mockImplementation(() => {});
+  error = vi.spyOn(console, 'error').mockImplementation(() => {});
+  warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+});
+
+afterEach(() => {
+  vi.restoreAllMocks();
+  process.exitCode = undefined;
+});
+
+const output = (spy: { mock: { calls: unknown[][] } }): string =>
+  spy.mock.calls.map((call) => call.join(' ')).join('\n');
+
+describe('who reviews, in the config', () => {
+  it('is a person until the project says an agent does', () => {
+    expect(resolveConfig({}).review).toBe('person');
+    expect(resolveConfig({ review: 'agent' }).review).toBe('agent');
+    expect(warn).not.toHaveBeenCalled();
+  });
+
+  it('a word it does not know lets no agent approve, and is said', () => {
+    expect(resolveConfig({ review: 'Agent' as 'agent' }).review).toBe('person');
+    expect(output(warn)).toContain(
+      'review is "Agent" in your verbaly config, so a person approves',
+    );
+  });
+});
+
+describe('an agent approving what it wrote', () => {
+  it('is refused without the line, naming the file the person would change', () => {
+    const cfg = project({ review: null });
+    expect(() => approve(cfg, [{ key: 'title' }])).toThrow(
+      /a person approves translations, not an agent[\s\S]*add "review": "agent" to verbaly\.config\.json/,
+    );
+    expect(lockOf(cfg)).not.toHaveProperty('approvedByAgent');
+  });
+
+  it('leaves the text a draft and writes which words it approved', () => {
+    const cfg = project();
+    const result = approve(cfg, [{ key: 'title', text: ES.title }, { key: 'bye' }]);
+    expect(result).toEqual({ approved: ['title', 'bye'], held: [], changed: [], notDrafts: [] });
+    expect(lockOf(cfg)).toMatchObject({
+      version: 1,
+      drafts: { es: ['bye', 'pay', 'title'] },
+      approvedByAgent: { es: { bye: stableKey(ES.bye), title: stableKey(ES.title) } },
+    });
+    expect(unread(cfg)).toEqual({ waiting: { es: ['pay'] }, byAgent: { es: ['bye', 'title'] } });
+  });
+
+  it('asks a person again for all of it once the line is gone', () => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }, { key: 'pay' }, { key: 'bye' }]);
+    expect(unread(cfg).waiting).toEqual({});
+    expect(unread({ ...cfg, review: 'person' })).toEqual({
+      waiting: { es: ['bye', 'pay', 'title'] },
+      byAgent: {},
+    });
+  });
+
+  it('stops where the catalog no longer holds the words it read', () => {
+    const cfg = project();
+    const result = approve(cfg, [{ key: 'title', text: 'Bienvenida' }]);
+    expect(result).toMatchObject({ approved: [], changed: ['title'] });
+    expect(unread(cfg).waiting.es).toContain('title');
+  });
+
+  it('leaves to a person what a signal points at, with the evidence', () => {
+    const cfg = project({ catalogs: { es: { ...ES, pay: 'Paga en 60 días' } } });
+    const result = approve(cfg, [{ key: 'pay' }, { key: 'title' }]);
+    expect(result.approved).toEqual(['title']);
+    expect(result.held).toEqual([
+      { key: 'pay', reasons: ['the source says "30", this one says "60"'] },
+    ]);
+    expect(formatAgentApproval('es', result).join('\n')).toContain(
+      '  pay: the source says "30", this one says "60"',
+    );
+  });
+
+  // Proved able to fail by asking the doubts first: it said held while status said approved.
+  it('says approved for words it approved before another text made them doubtful', () => {
+    const en = { a: 'Get started', b: 'Get started' };
+    const cfg = project({ en, catalogs: { es: { a: 'Empezar' } } });
+    expect(approve(cfg, [{ key: 'a' }]).approved).toEqual(['a']);
+    writeDrafts(cfg, 'es', [{ key: 'b', text: 'Comenzar' }]);
+    expect(approve(cfg, [{ key: 'a' }, { key: 'b' }])).toMatchObject({
+      approved: ['a'],
+      held: [{ key: 'b', reasons: ['a has the same source text and says "Empezar"'] }],
+    });
+  });
+
+  it('leaves what cannot render, and what was written for an older text', () => {
+    const en = { hi: 'Hi {name}', bio: 'Our story' };
+    const cfg = project({ en, catalogs: { es: { hi: 'Hola', bio: 'Historia' } } });
+    writeCatalog(cfg, 'en', { ...en, bio: 'Our whole story' });
+    const result = approve(cfg, [{ key: 'hi' }, { key: 'bio' }]);
+    expect(result.approved).toEqual([]);
+    expect(result.held.map(({ key }) => key)).toEqual(['hi', 'bio']);
+    expect(result.held[1]!.reasons).toEqual(['the source text changed after it was written']);
+  });
+
+  it('has nothing to approve in a text a person read, or that nobody wrote', () => {
+    const cfg = project();
+    const state = loadState(cfg);
+    clearDrafts(state.drafts, 'es', ['title']);
+    saveState(cfg, state);
+    const result = approve(cfg, [{ key: 'title' }, { key: 'nope' }, { key: 'toString' }]);
+    expect(result.notDrafts).toEqual(['title', 'nope', 'toString']);
+  });
+
+  it('refuses a language the project lacks, and the one it is written in', () => {
+    const cfg = project();
+    expect(() => approve(cfg, [{ key: 'title' }], 'fr')).toThrow(/locale names "fr"/);
+    expect(() => approve(cfg, [{ key: 'title' }], 'en')).toThrow(/not a language this project/);
+  });
+});
+
+describe('an approval is for the words that were read', () => {
+  const approved = (): ResolvedConfig => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }, { key: 'bye' }]);
+    return cfg;
+  };
+
+  it('is gone when the text is written again, even with the same words', () => {
+    const cfg = approved();
+    writeDrafts(cfg, 'es', [{ key: 'title', text: ES.title }], { overwrite: true });
+    expect(unread(cfg)).toEqual({ waiting: { es: ['pay', 'title'] }, byAgent: { es: ['bye'] } });
+  });
+
+  it('is gone when somebody edits the catalog by hand, and the next run drops it', () => {
+    const cfg = approved();
+    writeCatalog(cfg, 'es', { ...readCatalog(cfg, 'es'), title: 'Hola otra vez' });
+    expect(unread(cfg).waiting.es).toContain('title');
+    updateState(cfg, loadCatalogs(cfg));
+    expect(lockOf(cfg).approvedByAgent).toEqual({ es: { bye: stableKey(ES.bye) } });
+  });
+
+  it('is kept by a run that changes nothing, and by one that was not shown the language', () => {
+    const cfg = approved();
+    const before = lockOf(cfg);
+    updateState(cfg, loadCatalogs(cfg));
+    expect(lockOf(cfg)).toEqual(before);
+    updateState(cfg, { en: EN });
+    expect(lockOf(cfg)).toEqual(before);
+  });
+
+  it('is over once a person approves the text: nothing of the agent stays', () => {
+    const cfg = approved();
+    const state = loadState(cfg);
+    clearDrafts(state.drafts, 'es', ['title', 'bye']);
+    saveState(cfg, state);
+    expect(lockOf(cfg)).not.toHaveProperty('approvedByAgent');
+    expect(parseState(readFileSync(join(cfg.root, STATE_FILE), 'utf8'))).not.toHaveProperty(
+      'approvedByAgent',
+    );
+  });
+
+  it('survives a merge for the translation the catalog holds, and only for that one', () => {
+    const cfg = approved();
+    const path = join(cfg.root, STATE_FILE);
+    const lock = lockOf(cfg) as { approvedByAgent: { es: Record<string, string> } };
+    const side = (es: Record<string, string>): string =>
+      JSON.stringify({ ...lock, approvedByAgent: { es } });
+    const merge = (ours: string, theirs: string): void =>
+      writeFileSync(path, `<<<<<<< HEAD\n${ours}\n=======\n${theirs}\n>>>>>>> two\n`);
+    const held = { title: stableKey(ES.title) };
+    merge(side({ title: stableKey('Otra cosa') }), side(held));
+    expect(unread(cfg).byAgent).toEqual({ es: ['title'] });
+    merge(side({ title: stableKey('Otra cosa') }), side({ title: stableKey('Y otra') }));
+    expect(unread(cfg).byAgent).toEqual({});
+  });
+
+  it('skips entries of the wrong shape instead of reading them as data', () => {
+    const cfg = project();
+    const lock = { ...lockOf(cfg), approvedByAgent: { es: { title: 7, bye: '' }, pt: 'x' } };
+    writeFileSync(join(cfg.root, STATE_FILE), JSON.stringify(lock));
+    expect(loadState(cfg).approvedByAgent?.es).toEqual({});
+    expect(unread(cfg).byAgent).toEqual({});
+  });
+});
+
+describe('the counts and the gate', () => {
+  it('status counts it apart from what waits, and as waiting without the line', () => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }]);
+    const { drafts, fingerprints, approvedByAgent } = loadState(cfg);
+    const count = (c: ResolvedConfig) =>
+      status(c, loadCatalogs(c), new MessageRegistry(), drafts, fingerprints, approvedByAgent)
+        .locales[0]!;
+    expect(count(cfg)).toMatchObject({ drafts: 2, approvedByAgent: 1 });
+    expect(count({ ...cfg, review: 'person' })).toMatchObject({ drafts: 3, approvedByAgent: 0 });
+  });
+
+  it('check --drafts takes it where the project says an agent reviews, and only there', async () => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }, { key: 'pay' }, { key: 'bye' }]);
+    await runCli(['check', '--root', cfg.root, '--drafts']);
+    expect(process.exitCode).toBeUndefined();
+
+    writeFileSync(join(cfg.root, 'verbaly.config.json'), JSON.stringify({ locales: ['es'] }));
+    await runCli(['check', '--root', cfg.root, '--drafts']);
+    expect(output(error)).toContain('[es] 3 unreviewed: bye, pay, title');
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('verbaly review, with an agent in it', () => {
+  it('an agent approves the keys it names, and the answer says no person read them', async () => {
+    const cfg = project();
+    await runCli(['review', 'title', 'bye', '--root', cfg.root, '--approve', '--agent']);
+    expect(output(log)).toContain('es: 2 approved by an agent, and no person has read them');
+    expect(output(log)).toContain('[verbaly] 2 translations approved by an agent');
+    expect(unread(await loadConfig(cfg.root)).byAgent).toEqual({ es: ['bye', 'title'] });
+  });
+
+  it('an agent names the keys and one language, and --agent goes with --approve', async () => {
+    const cfg = project({ catalogs: { es: ES, pt: ES } });
+    const said = async (...args: string[]): Promise<string> => {
+      error.mockClear();
+      process.exitCode = undefined;
+      await runCli(['review', '--root', cfg.root, '--agent', ...args]);
+      expect(process.exitCode).toBe(1);
+      return output(error);
+    };
+    expect(await said('title')).toContain('--agent goes with --approve');
+    expect(await said('title', '--approve')).toContain('one language at a time, add --locale');
+    expect(await said('--approve', '--locale', 'es')).toContain('so name their keys');
+    expect(lockOf(cfg)).not.toHaveProperty('approvedByAgent');
+  });
+
+  it('leaves them out of what waits for a person, and says how many there are', async () => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }, { key: 'bye' }]);
+    await runCli(['review', '--root', cfg.root]);
+    expect(output(log)).toContain('1 machine translation awaiting review');
+    expect(output(log)).not.toContain('Bienvenido');
+    expect(output(log)).toContain('2 more translations approved by an agent and read by no person');
+  });
+
+  it('a person keeping one of an older text read it, so the approval of the agent is over', async () => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }, { key: 'bye' }]);
+    writeCatalog(cfg, 'en', { ...EN, title: 'Welcome back!' });
+    await runCli(['review', '--root', cfg.root, '--approve']);
+    expect(output(log)).toContain('es: 1 kept for the new source text');
+    expect(loadState(cfg).drafts).toEqual({ es: ['bye'] });
+  });
+
+  it('a person approving the list leaves them, and approving one by its key is a reading', async () => {
+    const cfg = project();
+    approve(cfg, [{ key: 'title' }, { key: 'bye' }]);
+    await runCli(['review', '--root', cfg.root, '--approve']);
+    expect(unread(cfg)).toEqual({ waiting: {}, byAgent: { es: ['bye', 'title'] } });
+    log.mockClear();
+    await runCli(['review', '--root', cfg.root]);
+    expect(output(log)).toContain('nothing awaiting review ✓');
+    expect(output(log)).toContain('2 more translations approved by an agent');
+    await runCli(['review', 'title', '--root', cfg.root, '--approve']);
+    expect(loadState(cfg).drafts).toEqual({ es: ['bye'] });
+  });
+});

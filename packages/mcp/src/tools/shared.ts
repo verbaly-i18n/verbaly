@@ -81,6 +81,12 @@ export function lockOf(findings: Finding[], rel: (file: string) => string): { lo
   );
 }
 
+// what happens to a draft next depends on who reviews in this project
+export const afterSaving = (cfg: ResolvedConfig): string =>
+  cfg.review === 'agent'
+    ? 'read each one again (verbaly_drafts), then approve what holds with verbaly_approve'
+    : 'awaiting human review';
+
 // the line a person reads about it, the one the CLI prints
 export function lockLine(news: LockNews | undefined, root: string): string[] {
   return news ? [formatFinding({ kind: 'lock', ...news }, root)] : [];

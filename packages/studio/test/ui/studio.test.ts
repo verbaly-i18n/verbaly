@@ -70,15 +70,17 @@ function server() {
       const keys = Object.keys(texts).filter((key) => disk.es[key] === texts[key]);
       disk.drafts = disk.drafts.filter((key) => !keys.includes(key));
       disk.rev += 1;
-      return ok({ locale, approved: keys.length, keys });
+      return ok({ locale, approved: keys.length, keys, byAgent: {} });
     },
     unapprove: async (locale, keys) => {
       disk.drafts.push(...keys);
       disk.rev += 1;
-      return ok({ locale, approved: keys.length, keys });
+      return ok({ locale, approved: keys.length, keys, byAgent: {} });
     },
-    keep: async (locale) => ok({ locale, keys: [], undo: { stamps: {}, drafts: [] } }),
-    unkeep: async (locale) => ok({ locale, keys: [], undo: { stamps: {}, drafts: [] } }),
+    keep: async (locale) =>
+      ok({ locale, keys: [], undo: { stamps: {}, drafts: [], approved: {} } }),
+    unkeep: async (locale) =>
+      ok({ locale, keys: [], undo: { stamps: {}, drafts: [], approved: {} } }),
     extract: async () => ok({ added: {}, found: 0, replaced: 0, messages: 3 }),
     plan: async () => ok({ pending: { es: ['new'] }, total: 1 }),
     translate: async () => {

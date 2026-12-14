@@ -109,6 +109,7 @@ export async function restoreFromCommit(
     text,
     draft: text !== '' && (state?.drafts[locale] ?? []).includes(key),
     stamp: own(state?.fingerprints[locale], key),
+    approved: own(state?.approvedByAgent?.[locale], key),
   };
   return putBack(cfg, locale, key, before, was);
 }

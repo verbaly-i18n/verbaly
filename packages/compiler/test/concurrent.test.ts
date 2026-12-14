@@ -202,13 +202,13 @@ describe('a lock saved by another process between the read and the write', () =>
   }
 
   // the state is refreshed between the read and the save, and that is where the other one lands
-  function meanwhile(c: Config, drafts: string[]) {
+  function meanwhile(c: Config, drafts: string[], more: Record<string, unknown> = {}) {
     const exists = fs.existsSync;
     let landed = false;
     vi.spyOn(fs, 'existsSync').mockImplementation((path) => {
       if (!landed && String(path) === catalogPath(c, 'es')) {
         landed = true;
-        writeFileSync(lockPath(c), JSON.stringify({ version: 1, drafts: { es: drafts } }));
+        writeFileSync(lockPath(c), JSON.stringify({ version: 1, drafts: { es: drafts }, ...more }));
       }
       return exists(path);
     });
@@ -230,5 +230,15 @@ describe('a lock saved by another process between the read and the write', () =>
     meanwhile(c, [BYE]);
     updateState(c, loadCatalogs(c));
     expect(loadState(c).drafts.es).toEqual([BYE]);
+  });
+
+  // an agent approves over MCP while the dev server extracts: its approval is not written over
+  it('keeps what an agent approved in the other process', () => {
+    const c = project('');
+    withLock(c, [BYE, HELLO]);
+    const approvedByAgent = { es: { [HELLO]: stableKey('Hola') } };
+    meanwhile(c, [BYE, HELLO], { approvedByAgent });
+    updateState(c, loadCatalogs(c));
+    expect(loadState(c).approvedByAgent).toEqual(approvedByAgent);
   });
 });

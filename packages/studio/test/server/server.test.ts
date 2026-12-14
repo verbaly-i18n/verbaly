@@ -114,6 +114,8 @@ describe('what keeps the panel and an agent apart', () => {
     ).json();
     const undo = { locale: 'es', key: 'hello', was: 'Ey', undo: saved.undo };
     const bad = { ...undo, undo: { ...saved.undo, stamp: '../../x' } };
+    const alsoBad = { ...undo, undo: { ...saved.undo, approved: '../../x' } };
+    expect((await call(withToken('/api/restore'), body(alsoBad))).status).toBe(400);
     expect((await call(withToken('/api/restore'), body(bad))).status).toBe(400);
     expect((await call(withToken('/api/restore'), body({ key: 'hello' }))).status).toBe(400);
     expect((await call(withToken('/api/restore'), body(undo))).status).toBe(200);
@@ -134,7 +136,7 @@ describe('what keeps the panel and an agent apart', () => {
       withToken('/api/approve'),
       body({ locale: 'es', keys: ['hello'], texts }),
     );
-    expect(await res.json()).toEqual({ locale: 'es', approved: 0, keys: [] });
+    expect(await res.json()).toEqual({ locale: 'es', approved: 0, keys: [], byAgent: {} });
   });
 });
 
@@ -188,7 +190,7 @@ describe('routes', () => {
       method: 'POST',
       body: JSON.stringify({ locale: 'es' }),
     });
-    expect(await res.json()).toEqual({ locale: 'es', approved: 1, keys: ['hello'] });
+    expect(await res.json()).toEqual({ locale: 'es', approved: 1, keys: ['hello'], byAgent: {} });
   });
 
   it('undoes an approval when asked, and refuses to guess what to put back', async () => {

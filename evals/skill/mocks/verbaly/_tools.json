@@ -5,7 +5,6 @@
       "title": "Set up Verbaly in a project",
       "description": "Create the config file and the locale catalogs, and detect the bundler or meta-framework so the answer names the package to add and the line to wire (what `verbaly init` does). A file already there is kept, never overwritten, so running it again is safe; an AGENTS.md or CLAUDE.md at the root gets a short section on the cycle added at its end, once. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
@@ -27,19 +26,10 @@
               "type": "string"
             }
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "created": {
@@ -118,7 +108,17 @@
           "refused",
           "agents"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
@@ -126,24 +126,16 @@
       "title": "Diagnose the setup",
       "description": "Diagnose a Verbaly project end to end (what `verbaly doctor` does). It checks the config file, the catalogs and their JSON, the bundler plugin for the detected framework, the generated types, files the parser could not read, a t imported from a package that never exports it, orphan keys, and every failure `verbaly check` would report, and it reports them all at once instead of stopping at the first. Run it first when something does not work. Read-only. For the missing or broken translations themselves, use verbaly_missing.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
             "description": "Project root holding verbaly.config (defaults to the server working directory)",
             "type": "string"
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "ok": {
@@ -187,7 +179,15 @@
           "ok",
           "entries"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
@@ -195,7 +195,6 @@
       "title": "Wrap hardcoded JSX text",
       "description": "Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. Text it cannot wrap safely (a sentence split across markup, an expression rendering JSX) is listed as needing a human. A file that does not bind t is never written, because the rewrite would not compile. It comes back in blocked, with the binding this project needs there, so you can add it and run again.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
@@ -206,19 +205,10 @@
             "description": "Apply the rewrites instead of only reporting",
             "type": "boolean"
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "files": {
@@ -333,7 +323,17 @@
           "skipped",
           "blocked"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
@@ -341,7 +341,6 @@
       "title": "Extract messages",
       "description": "Scan the source files, add new messages to the locale catalogs and refresh the generated types (what `verbaly extract` does). It writes the catalogs unless dryRun is set, and with the same code a second run changes nothing. prune also drops keys the code no longer references, translations included, and waits while any source file fails to parse. In a project without Verbaly, run verbaly_init first; for text still hardcoded in JSX, verbaly_wrap.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
@@ -356,19 +355,10 @@
             "description": "Report what would change, write nothing",
             "type": "boolean"
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "messages": {
@@ -667,32 +657,34 @@
           "positional",
           "escaped"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
       "name": "verbaly_status",
       "title": "Translation coverage",
-      "description": "Translation coverage of the Verbaly project as numbers per locale: total messages, translated, machine translations awaiting review (drafts), broken, and translations written for an older source text (outdated). It scans the source like verbaly_extract but writes nothing. Read-only. For the entries behind the numbers, use verbaly_missing (what is missing or broken) or verbaly_drafts (each draft with its source text).",
+      "description": "Translation coverage of the Verbaly project as numbers per locale: total messages, translated, machine translations awaiting review (drafts), the ones an agent approved (approvedByAgent), broken, and translations written for an older source text (outdated). It scans the source like verbaly_extract but writes nothing. Read-only. For the entries behind the numbers, use verbaly_missing (what is missing or broken) or verbaly_drafts (each draft with its source text).",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
             "description": "Project root holding verbaly.config (defaults to the server working directory)",
             "type": "string"
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "messages": {
@@ -719,7 +711,11 @@
                 },
                 "drafts": {
                   "type": "number",
-                  "description": "Machine translations awaiting human review"
+                  "description": "Machine translations awaiting review"
+                },
+                "approvedByAgent": {
+                  "type": "number",
+                  "description": "Approved by an agent and read by no person: 0 unless the config says review: 'agent'"
                 },
                 "broken": {
                   "type": "number",
@@ -735,6 +731,7 @@
                 "translated",
                 "total",
                 "drafts",
+                "approvedByAgent",
                 "broken",
                 "outdated"
               ],
@@ -751,26 +748,8 @@
           "source",
           "locales"
         ],
-        "additionalProperties": false
-      }
-    },
-    {
-      "name": "verbaly_missing",
-      "title": "Missing and broken translations",
-      "description": "The gate `verbaly check` runs in CI, as lists: missing translations, unknown keys, keys written with two texts (collisions: every place shows the first text) and translations that cannot render what the source renders. A dropped {param}, a lost rich tag or a flattened plural block is that last kind. Warnings never fail the gate and are listed too: an incomplete plural set for the locale, keys only a translation has (extra), texts the code and the source catalog disagree on (divergent: the text in the code ships) and translations written for an older source text (outdated). With drafts set, it also lists the machine translations awaiting review. Read-only. For counts use verbaly_status, to review drafts with their source text verbaly_drafts, and for setup problems verbaly_doctor.",
-      "inputSchema": {
         "$schema": "http://json-schema.org/draft-07/schema#",
-        "type": "object",
-        "properties": {
-          "root": {
-            "description": "Project root holding verbaly.config (defaults to the server working directory)",
-            "type": "string"
-          },
-          "drafts": {
-            "description": "Also list machine translations awaiting human review",
-            "type": "boolean"
-          }
-        }
+        "additionalProperties": false
       },
       "annotations": {
         "readOnlyHint": true,
@@ -778,9 +757,27 @@
       },
       "execution": {
         "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "verbaly_missing",
+      "title": "Missing and broken translations",
+      "description": "The gate `verbaly check` runs in CI, as lists: missing translations, unknown keys, keys written with two texts (collisions: every place shows the first text) and translations that cannot render what the source renders. A dropped {param}, a lost rich tag or a flattened plural block is that last kind. Warnings never fail the gate and are listed too: an incomplete plural set for the locale, keys only a translation has (extra), texts the code and the source catalog disagree on (divergent: the text in the code ships) and translations written for an older source text (outdated). With drafts set, it also lists the machine translations awaiting review. Read-only. For counts use verbaly_status, to review drafts with their source text verbaly_drafts, and for setup problems verbaly_doctor.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "drafts": {
+            "description": "Also list machine translations awaiting review",
+            "type": "boolean"
+          }
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "ok": {
@@ -1026,15 +1023,22 @@
           "outdated",
           "unreviewed"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
       "name": "verbaly_translate",
       "title": "Machine-translate missing entries",
-      "description": "Fill missing translations with the configured provider (what `verbaly translate` does). The default provider is Claude, which needs @anthropic-ai/sdk and ANTHROPIC_API_KEY. Every new translation is saved as a draft awaiting human review (`verbaly review`), which no tool here can approve. Each language is saved as soon as its last batch lands, so a run that is cut keeps the languages it finished. A batch the provider never answers, or a language whose file cannot be saved, is reported in failed and everything else stays written, so a retry only asks for what is left. dryRun lists what would be translated without calling the provider. A locale the project does not have is an error that lists the ones it has, never an empty result. To see what is missing first, use verbaly_missing; to save translations you wrote yourself, verbaly_write_drafts.",
+      "description": "Fill missing translations with the configured provider (what `verbaly translate` does). The default provider is Claude, which needs @anthropic-ai/sdk and ANTHROPIC_API_KEY. Every new translation is saved as a draft awaiting review (verbaly_drafts lists them), never as an approved one. Each language is saved as soon as its last batch lands, so a run that is cut keeps the languages it finished. A batch the provider never answers, or a language whose file cannot be saved, is reported in failed and everything else stays written, so a retry only asks for what is left. dryRun lists what would be translated without calling the provider. A locale the project does not have is an error that lists the ones it has, never an empty result. To see what is missing first, use verbaly_missing; to save translations you wrote yourself, verbaly_write_drafts.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
@@ -1052,19 +1056,10 @@
             "description": "List missing entries per locale, call no provider",
             "type": "boolean"
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": false,
-        "idempotentHint": true,
-        "openWorldHint": true
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "dryRun": {
@@ -1091,7 +1086,7 @@
               ],
               "additionalProperties": false
             },
-            "description": "Saved as drafts, a human still has to approve them"
+            "description": "Saved as drafts, still to be reviewed"
           },
           "kept": {
             "type": "array",
@@ -1217,15 +1212,24 @@
           "failed",
           "pending"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": true
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
       "name": "verbaly_write_drafts",
       "title": "Save translations an agent wrote",
-      "description": "Save translations you wrote yourself, so neither a catalog nor the state file is ever edited by hand. Each one is checked the way verbaly_translate checks a provider (params, rich tags and plural cases must survive), written only for keys the source catalog has, and marked as a draft awaiting human review. Existing translations are kept unless overwrite is set, which is how an outdated one gets rewritten. Approving is not a tool here: a human reads the drafts (verbaly_drafts lists them) and runs `verbaly review --approve`.",
+      "description": "Save translations you wrote yourself, so neither a catalog nor the state file is ever edited by hand. Each one is checked the way verbaly_translate checks a provider (params, rich tags and plural cases must survive), written only for keys the source catalog has, and marked as a draft awaiting review. Existing translations are kept unless overwrite is set, which is how an outdated one gets rewritten. Saving never approves: a person reads the drafts (verbaly_drafts lists them) and approves them, or you do in a second step, with verbaly_approve, where the project config says review: 'agent'.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
@@ -1263,19 +1267,10 @@
         "required": [
           "locale",
           "entries"
-        ]
-      },
-      "annotations": {
-        "readOnlyHint": false,
-        "destructiveHint": true,
-        "idempotentHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "written": {
@@ -1283,7 +1278,7 @@
             "items": {
               "type": "string"
             },
-            "description": "Saved as drafts, a human still has to approve them"
+            "description": "Saved as drafts, still to be reviewed"
           },
           "kept": {
             "type": "array",
@@ -1332,15 +1327,24 @@
           "invalid",
           "unknown"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": true,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     },
     {
       "name": "verbaly_drafts",
       "title": "Machine translations awaiting review",
-      "description": "Every machine translation still waiting for a human, each with the source text and what the provider wrote, so a person can read both and decide. Read-only. Approving is deliberately not a tool here and never will be: a machine translation is unreviewed by definition, so accepting one is `verbaly review --approve`, run by a human. For how many drafts each locale has, verbaly_status is enough; verbaly_missing lists them next to the gate.",
+      "description": "Every machine translation still waiting for review, each with the source text, what the machine wrote and what looks doubtful in it, so whoever decides can read both. Read-only. A person approves them, with `verbaly review --approve` or in Verbaly Studio. Only in a project whose config says review: 'agent' do you approve them yourself, with verbaly_approve, after reading them here. For how many drafts each locale has, verbaly_status is enough; verbaly_missing lists them next to the gate.",
       "inputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "root": {
@@ -1354,17 +1358,10 @@
               "type": "string"
             }
           }
-        }
-      },
-      "annotations": {
-        "readOnlyHint": true,
-        "openWorldHint": false
-      },
-      "execution": {
-        "taskSupport": "forbidden"
+        },
+        "$schema": "http://json-schema.org/draft-07/schema#"
       },
       "outputSchema": {
-        "$schema": "http://json-schema.org/draft-07/schema#",
         "type": "object",
         "properties": {
           "total": {
@@ -1387,14 +1384,22 @@
                 },
                 "translated": {
                   "type": "string",
-                  "description": "What the provider wrote, still unreviewed"
+                  "description": "What the machine wrote, still unreviewed"
+                },
+                "doubts": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  },
+                  "description": "What looks wrong in it, such as a number that changed: with verbaly_write_drafts you write it again, and an agent cannot approve it as it is"
                 }
               },
               "required": [
                 "locale",
                 "key",
                 "source",
-                "translated"
+                "translated",
+                "doubts"
               ],
               "additionalProperties": false
             }
@@ -1404,7 +1409,143 @@
           "total",
           "entries"
         ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
         "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
+      }
+    },
+    {
+      "name": "verbaly_approve",
+      "title": "Approve drafts you read again",
+      "description": "Approve machine translations yourself, in a project whose config says review: 'agent'. Anywhere else it is refused and a person approves: add that line only when the person asked you to approve for them, and tell them you did. Read each draft against its source first (verbaly_drafts lists both) and send the words you read: a text that changed since is not approved. A draft with something doubtful, such as a number that changed, stays for a person with the reason; if the translation is wrong, write it again with verbaly_write_drafts. An approval is recorded as an agent's, so Verbaly Studio and `verbaly status` never show it as read by a person.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "root": {
+            "description": "Project root holding verbaly.config (defaults to the server working directory)",
+            "type": "string"
+          },
+          "locale": {
+            "type": "string",
+            "description": "Target locale, one of the project's non-source locales"
+          },
+          "entries": {
+            "minItems": 1,
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "text": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "key",
+                "text"
+              ]
+            },
+            "description": "The drafts you read and stand behind: each key with its translation, word for word as verbaly_drafts showed it"
+          }
+        },
+        "required": [
+          "locale",
+          "entries"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#"
+      },
+      "outputSchema": {
+        "type": "object",
+        "properties": {
+          "approved": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Approved by an agent, and read by no person yet"
+          },
+          "held": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "key": {
+                  "type": "string"
+                },
+                "reasons": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                }
+              },
+              "required": [
+                "key",
+                "reasons"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Still drafts, with what made each one doubtful: write it again, or a person decides"
+          },
+          "changed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "The translation is no longer the one you sent: read it again"
+          },
+          "notDrafts": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Nothing to approve: a person read it already, or it has no translation"
+          },
+          "lock": {
+            "description": "This run created verbaly.lock, moved an older state file (from) into it, or rewrote it whole after a merge conflict (merged): it belongs in git with the catalogs, so tell the user to commit it",
+            "type": "object",
+            "properties": {
+              "file": {
+                "type": "string"
+              },
+              "from": {
+                "type": "string"
+              },
+              "merged": {
+                "type": "boolean"
+              }
+            },
+            "required": [
+              "file"
+            ],
+            "additionalProperties": false
+          }
+        },
+        "required": [
+          "approved",
+          "held",
+          "changed",
+          "notDrafts"
+        ],
+        "$schema": "http://json-schema.org/draft-07/schema#",
+        "additionalProperties": false
+      },
+      "annotations": {
+        "readOnlyHint": false,
+        "destructiveHint": false,
+        "idempotentHint": true,
+        "openWorldHint": false
+      },
+      "execution": {
+        "taskSupport": "forbidden"
       }
     }
   ]

@@ -91,7 +91,7 @@ await setLocale('es'); // loads only the Spanish module
   <tr>
     <td width="33%" valign="top"><h3>🪶 Small and fast</h3>Zero dependencies, one module per language, and a hot path benchmarked against i18next on every release.</td>
     <td width="33%" valign="top"><h3>🔄 Any workflow</h3>Plain JSON, XLIFF, CSV and gettext PO for translators, Android and iOS exports, and AI drafts a person approves.</td>
-    <td width="33%" valign="top"><h3>🤖 Agent ready</h3>An MCP server, an Agent Skill and <code>llms.txt</code>, with drafts an agent can write but never approve.</td>
+    <td width="33%" valign="top"><h3>🤖 Agent ready</h3>An MCP server, an Agent Skill and <code>llms.txt</code>, with drafts your agent writes and you approve, or the agent too if your project says so.</td>
   </tr>
 </table>
 
@@ -142,7 +142,7 @@ claude plugin install verbaly@verbaly
 
 Gemini CLI takes the same pair as an extension: `gemini extensions install https://github.com/verbaly-i18n/verbaly`.
 
-The MCP server gives your agent the whole cycle as tools, with structured output and resources to read your config and catalogs. Machine translations stay drafts until a person approves them (`verbaly review --approve`, or Studio): approving is deliberately not a tool. The [Agent Skill](skills/verbaly/SKILL.md) teaches the write, extract, check and translate cycle (`npx skills add verbaly-i18n/verbaly`, which copies it into the folder of each agent you use), and the docs publish [llms.txt](https://verbaly.dev/llms.txt).
+The MCP server gives your agent the whole cycle as tools, with structured output and resources to read your config and catalogs. Machine translations stay drafts until a person approves them (`verbaly review --approve`, or Studio). To let your agent approve its own work, add `review: 'agent'` to `verbaly.config`: it reads each draft again, leaves the doubtful ones to you, and Verbaly records which texts an agent approved and no person has read. The [Agent Skill](skills/verbaly/SKILL.md) teaches the write, extract, check and translate cycle (`npx skills add verbaly-i18n/verbaly`, which copies it into the folder of each agent you use), and the docs publish [llms.txt](https://verbaly.dev/llms.txt).
 
 ## Packages
 

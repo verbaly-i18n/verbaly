@@ -409,11 +409,19 @@ export class Studio {
 
   // A person read them and they hold. The mark moves at once, and comes back if the disk disagrees.
   async approve(locale: string, keys: string[]): Promise<string[]> {
+    return (await this.#approve(locale, keys)).done;
+  }
+
+  // what an agent had approved comes back with it, so undoing a whole list is exact
+  async #approve(
+    locale: string,
+    keys: string[],
+  ): Promise<{ done: string[]; byAgent: Record<string, string> }> {
     const items = keys.map((key) => this.item(key, locale)).filter((item) => item !== undefined);
     const texts = (kind: (item: Item) => boolean) =>
       Object.fromEntries(items.filter(kind).map(({ row, cell }) => [row.key, cell.text]));
     const old = texts((item) => item.kind === 'outdated');
-    const read = texts((item) => item.kind === 'look' || item.kind === 'unread');
+    const read = texts(({ kind }) => kind === 'look' || kind === 'unread' || kind === 'agent');
     for (const { cell } of items) keptCell(cell);
 
     const [kept, approved] = await this.#write(async () => [
@@ -424,14 +432,14 @@ export class Studio {
     const error = kept?.error ?? approved?.error;
     if (error) this.fail(error);
     else if (done.length < items.length) this.fail(EDIT.moved);
-    return done;
+    return { done, byAgent: approved?.value?.byAgent ?? {} };
   }
 
   async approveAll(locale: string, keys: string[]): Promise<void> {
-    const done = await this.approve(locale, keys);
+    const { done, byAgent } = await this.#approve(locale, keys);
     if (done.length < keys.length) return;
     this.say(LIST.wasRead(done.length), async () => {
-      const { error } = await this.#write(() => this.#api.unapprove(locale, done));
+      const { error } = await this.#write(() => this.#api.unapprove(locale, done, byAgent));
       if (error) this.fail(error);
     });
   }

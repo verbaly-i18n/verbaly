@@ -2,7 +2,14 @@ import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { loadConfig, loadState, recordTranslations, writeDrafts } from '@verbaly/compiler';
+import {
+  approveAsAgent,
+  loadConfig,
+  loadState,
+  MessageRegistry,
+  recordTranslations,
+  writeDrafts,
+} from '@verbaly/compiler';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startStudio, type StudioServer } from '../../src/server/server';
 import { serverApi, type StudioApi } from '../../src/ui/data/api';
@@ -19,8 +26,12 @@ const ES = { 'nav.home': 'Inicio', 'pay.old': 'Cancela hasta 48 horas antes', 'p
 const put = (locale: string, catalog: Record<string, string>) =>
   writeFileSync(join(root, 'locales', `${locale}.json`), JSON.stringify(catalog, null, 2) + '\n');
 const es = () => JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8'));
-const config = (locales: string[]) =>
-  writeFileSync(join(root, 'verbaly.config.json'), JSON.stringify({ locales, include: [] }));
+const config = (locales: string[], more = {}) =>
+  writeFileSync(
+    join(root, 'verbaly.config.json'),
+    JSON.stringify({ locales, include: [], ...more }),
+  );
+const lock = () => readFileSync(join(root, 'verbaly.lock'), 'utf8');
 
 // nothing of the machine's git, and no GIT_DIR of a hook that runs this suite
 const env = Object.fromEntries(
@@ -126,6 +137,35 @@ describe('the panel on the real server', () => {
     await studio.putBack(studio.changes!.changes[0]!);
     expect(es()['nav.home']).toBe('Inicio');
     await vi.waitFor(() => expect(changed()).toEqual([]));
+  });
+
+  // Proved able to fail by leaving the approval out of what undo hands back: it was unread again.
+  it('shows what an agent approved apart, and undoing your reading gives it back exactly', async () => {
+    config(['en', 'es'], { review: 'agent' });
+    const cfg = await loadConfig(root);
+    approveAsAgent(cfg, 'es', [{ key: 'nav.home' }], new MessageRegistry());
+    const before = lock();
+    await studio.pulse();
+    expect(kinds()).toEqual(['nav.home agent', 'pay.old outdated', 'pay.hi missing']);
+    expect(studio.language('es')!.counts).toMatchObject({ todo: 2, agent: 1 });
+    expect(studio.panel.review).toBe('agent');
+
+    await studio.approveAll('es', ['nav.home']);
+    expect(loadState(cfg).drafts.es).toBeUndefined();
+    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home ready'));
+    await studio.undo();
+    expect(lock()).toBe(before);
+    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home agent'));
+
+    expect(await studio.save('es', 'nav.home', 'Portada', 'Inicio')).toBeNull();
+    expect(loadState(cfg).approvedByAgent).toBeUndefined();
+    await studio.undo();
+    expect(lock()).toBe(before);
+
+    // and without the line the same text waits for you again
+    config(['en', 'es']);
+    await studio.pulse();
+    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home unread'));
   });
 
   it('finds a language somebody adds to the config, without a restart', async () => {

@@ -1,5 +1,5 @@
 import { describe, expect, it } from 'vitest';
-import { triage } from '../../src/project/triage';
+import { triage } from '../src/gate/triage';
 
 const signals = (result: ReturnType<typeof triage>, key: string) =>
   (result[key] ?? []).map((r) => r.signal).sort();

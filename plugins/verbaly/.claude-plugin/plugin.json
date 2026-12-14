@@ -2,7 +2,7 @@
   "name": "verbaly",
   "displayName": "Verbaly",
   "version": "0.93.0",
-  "description": "The Verbaly Agent Skill: the i18n cycle of a Verbaly project and the rules that keep it safe. Machine translations stay drafts until a person approves them.",
+  "description": "The Verbaly Agent Skill: the i18n cycle of a Verbaly project and the rules that keep it safe. Machine translations stay drafts until a person approves them, unless your project lets the agent do it.",
   "author": {
     "name": "Aron Soto",
     "url": "https://github.com/AronSoto"

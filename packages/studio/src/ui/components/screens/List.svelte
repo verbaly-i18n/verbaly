@@ -6,7 +6,7 @@
   import Place from '../parts/Place.svelte';
   import { handTexts } from '../../logic/handoff';
   import type { Studio } from '../../data/studio.svelte';
-  import { sectionsOf, type Item, type Kind } from '../../logic/work';
+  import { sectionsOf, settled, type Item, type Kind } from '../../logic/work';
   import { LIST, nameOf, SECTION } from '../../logic/words';
 
   const { studio }: { studio: Studio } = $props();
@@ -17,7 +17,9 @@
   const limit = (kind: Kind) => limits[kind] ?? STEP;
 
   let area: string = $state('');
-  let ready: boolean = $state(false);
+  // what asks nothing of you is folded until you open it
+  const shown: Partial<Record<Kind, boolean>> = $state({});
+  const open = (kind: Kind) => !settled(kind) || !!shown[kind];
   let compare: boolean = $state(false);
   let body: HTMLElement | undefined = $state();
 
@@ -37,7 +39,7 @@
   async function done(item: Item, saved: boolean, next: boolean): Promise<void> {
     const rows = sections.flatMap(({ kind, items }) => items.map((other) => ({ item: other, kind })));
     const after = rows[rows.findIndex((row) => row.item.row.key === item.row.key) + 1];
-    const goes = saved && next && after && after.kind !== 'ready';
+    const goes = saved && next && after && !settled(after.kind);
     if (goes) edit(after.item, after.kind);
     else edit(undefined);
     await tick();
@@ -68,7 +70,7 @@
       studio.focus = null;
       return;
     }
-    if (section.kind === 'ready') ready = true;
+    shown[section.kind] = true;
     const at = section.items.findIndex((item) => item.row.key === key);
     if (at >= limit(section.kind)) limits[section.kind] = at + STEP;
     void tick().then(() => {
@@ -112,7 +114,7 @@
       <div class="cap">
         <Mark {kind} />
         <h2>{SECTION[kind].title(items.length)}</h2>
-        <p>{kind === 'ready' && second(items) ? LIST.second(second(items)) : SECTION[kind].why}</p>
+        <p>{settled(kind) && second(items) ? LIST.second(second(items)) : SECTION[kind].why}</p>
         {#if kind === 'broken' || kind === 'missing'}
           {#if kind === 'missing'}
             <button
@@ -124,10 +126,17 @@
           <button class="btn sm" onclick={() => (studio.handoff = handTexts(panel, items))}
             >{LIST.hand}</button
           >
-        {:else if kind === 'ready'}
-          <button class="btn sm bare" aria-expanded={ready} onclick={() => (ready = !ready)}
-            >{ready ? LIST.hide : LIST.show}</button
+        {:else if settled(kind)}
+          <button
+            class="btn sm bare"
+            aria-expanded={open(kind)}
+            onclick={() => (shown[kind] = !shown[kind])}>{open(kind) ? LIST.hide : LIST.show}</button
           >
+          {#if kind === 'agent'}
+            <button class="btn sm" onclick={() => studio.read(locale, keysOf(items))}
+              >{LIST.read(items.length)}</button
+            >
+          {/if}
         {:else}
           {#if kind === 'unread'}
             <button class="btn sm bare" onclick={() => studio.approveAll(locale, keysOf(items))}
@@ -139,21 +148,21 @@
           >
         {/if}
       </div>
-      {#if kind !== 'ready' || ready}
+      {#if open(kind)}
         <ul>
           {#each items.slice(0, limit(kind)) as item (item.row.key)}
-            {@const open = studio.held?.key === item.row.key}
+            {@const held = studio.held?.key === item.row.key}
             <li data-row={item.row.key}>
               <div class="source">
                 <Msg text={item.row.source} locale={panel.sourceLocale} />
-                {#if open}<Place {studio} row={item.row} />{/if}
+                {#if held}<Place {studio} row={item.row} />{/if}
               </div>
               <div class="target">
-                {#if open}
+                {#if held}
                   <Editor
                     {studio}
                     {item}
-                    next={kind !== 'ready'}
+                    next={!settled(kind)}
                     onDone={(saved, next) => done(item, saved, next)}
                   />
                 {:else}

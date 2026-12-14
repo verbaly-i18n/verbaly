@@ -11,6 +11,7 @@ export async function statusCommand(cfg: ResolvedConfig, values: CliValues): Pro
   if (problem) {
     console.warn(`[verbaly] ${problem}, so drafts and outdated translations are not counted`);
   }
-  const result = status(cfg, loadCatalogs(cfg), registry, state.drafts, state.fingerprints);
+  const { drafts, fingerprints, approvedByAgent } = state;
+  const result = status(cfg, loadCatalogs(cfg), registry, drafts, fingerprints, approvedByAgent);
   console.log(values.json ? JSON.stringify(result) : formatStatusResult(result));
 }

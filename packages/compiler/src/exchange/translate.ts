@@ -6,7 +6,7 @@ import {
   type Catalog,
   type Catalogs,
 } from '../catalog/catalog';
-import { strangerLocales, targetLocales, type ResolvedConfig } from '../config/config';
+import { oneTarget, targetLocales, type ResolvedConfig } from '../config/config';
 import { shippedCatalogs } from '../scan/sync';
 import type { MessageRegistry } from '../scan/registry';
 import { recordTranslations } from '../catalog/state';
@@ -240,17 +240,6 @@ export function mergePlan(
   return { current, landed };
 }
 
-export function mergeTranslations(
-  cfg: ResolvedConfig,
-  locale: string,
-  translated: Catalog,
-  keys: string[],
-): string[] {
-  const { current, landed } = mergePlan(cfg, locale, translated, keys);
-  if (landed.length > 0) writeCatalog(cfg, locale, current);
-  return landed;
-}
-
 export interface DraftEntry {
   key: string;
   text: string;
@@ -278,14 +267,7 @@ export function writeDrafts(
   entries: DraftEntry[],
   options: WriteDraftsOptions = {},
 ): WriteDraftsResult {
-  const typo = strangerLocales(cfg, 'locale', [locale]);
-  if (typo) throw new Error(typo);
-  // one of the project's, so the only one left to refuse is the language the text is written in
-  if (locale === cfg.sourceLocale) {
-    throw new Error(
-      `[verbaly] "${locale}" is not a language this project translates into (${targetLocales(cfg).join(', ') || 'none yet'})`,
-    );
-  }
+  oneTarget(cfg, locale);
   // the draft flag is what keeps it from passing as reviewed: an unreadable state writes nothing
   loadState(cfg);
   const catalogs = emptyCatalog<Catalog>();

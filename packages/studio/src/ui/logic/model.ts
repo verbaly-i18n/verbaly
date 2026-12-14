@@ -1,5 +1,7 @@
 // The shapes the panel reads: StudioState restated, so the UI never imports Node code.
-export type MessageState = 'done' | 'draft' | 'missing' | 'broken';
+
+// `agent` is a machine's text that an agent approved and no person has read
+export type MessageState = 'done' | 'agent' | 'draft' | 'missing' | 'broken';
 
 // the reason travels with the signal: what the row says is prose, not a label
 export interface Reason {
@@ -33,7 +35,7 @@ export function savedCell(cell: Cell, stored: string): void {
 // somebody read it against the text of today; what it answers is what undo assigns back
 export function keptCell(cell: Cell): Pick<Cell, 'state' | 'reasons'> {
   const { state, reasons } = cell;
-  if (state === 'draft') cell.state = 'done';
+  if (state === 'draft' || state === 'agent') cell.state = 'done';
   cell.reasons = reasons.filter((reason) => reason.signal !== OUTDATED.signal);
   return { state, reasons };
 }
@@ -68,6 +70,8 @@ export interface Panel {
   // the catalogs, named from the root: what a person or an agent would type
   dir: string;
   scanning: boolean;
+  // who approves here: a person, or the agent as well
+  review: 'person' | 'agent';
   sourceLocale: string;
   locales: string[];
   // the languages you translate into, without the ones whose catalog cannot be read
@@ -93,7 +97,9 @@ export interface RawState {
   scanning: boolean;
   catalogs: Catalogs;
   origins: Record<string, string[]>;
+  review?: 'person' | 'agent';
   drafts: Record<string, string[]>;
+  approvedByAgent?: Record<string, string[]>;
   triage: Record<string, Record<string, Reason[]>>;
   check: {
     broken: { locale: string; key: string; severity: string; issue: string }[];
@@ -169,8 +175,10 @@ export function toPanel(raw: RawState): Panel {
   const outdated = new Set(
     (raw.check.outdated ?? []).map((entry) => `${entry.locale}\u0000${entry.key}`),
   );
-  const drafts = new Map<string, Set<string>>();
-  for (const [locale, keys] of Object.entries(raw.drafts)) drafts.set(locale, new Set(keys));
+  const setsOf = (lists: Record<string, string[]> = {}): Map<string, Set<string>> =>
+    new Map(Object.entries(lists).map(([locale, keys]) => [locale, new Set(keys)]));
+  const drafts = setsOf(raw.drafts);
+  const agent = setsOf(raw.approvedByAgent);
 
   const source = flat[raw.sourceLocale] ?? {};
   const failed = new Set(raw.problems.map((problem) => problem.scope));
@@ -193,7 +201,9 @@ export function toPanel(raw: RawState): Panel {
             ? 'missing'
             : drafts.get(locale)?.has(key)
               ? 'draft'
-              : 'done';
+              : agent.get(locale)?.has(key)
+                ? 'agent'
+                : 'done';
         const odd = [
           ...(warned.get(`${locale}\u0000${key}`) ?? []),
           ...(own(raw.triage?.[locale], key) ?? []),
@@ -211,6 +221,7 @@ export function toPanel(raw: RawState): Panel {
     root: raw.root,
     dir: dir.startsWith(`${root}/`) ? dir.slice(root.length + 1) : dir,
     scanning: raw.scanning,
+    review: raw.review ?? 'person',
     sourceLocale: raw.sourceLocale,
     locales: raw.locales,
     targets,

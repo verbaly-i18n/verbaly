@@ -1,8 +1,7 @@
 import { emptyCatalog, type Catalogs } from '../catalog/catalog';
 import type { ResolvedConfig } from '../config/config';
-import { effectiveDrafts, type Drafts } from '../catalog/drafts';
-import { outdatedTranslations } from '../catalog/state';
-import type { Fingerprints } from '../catalog/lock';
+import { outdatedTranslations, unreadDrafts } from '../catalog/state';
+import type { AgentApprovals, Drafts, Fingerprints } from '../catalog/lock';
 import type { MessageRegistry } from '../scan/registry';
 import { counted } from '../util/text';
 import { gateViews, translationIssues } from './check';
@@ -11,7 +10,10 @@ export interface LocaleStatus {
   locale: string;
   translated: number;
   total: number;
+  // machine text that waits for a person
   drafts: number;
+  // machine text an agent approved, counted only where the config lets it
+  approvedByAgent: number;
   broken: number;
   outdated: number;
 }
@@ -29,12 +31,13 @@ export function status(
   registry: MessageRegistry,
   drafts: Drafts = emptyCatalog(),
   fingerprints: Fingerprints = emptyCatalog(),
+  approvedByAgent: AgentApprovals = emptyCatalog(),
 ): StatusResult {
   const extracted = registry.messages();
   // the views check reads, from the function check reads them from
   const { flat, source, shipped, sourceText } = gateViews(cfg, catalogs, registry);
   const needed = new Set<string>([...extracted.keys(), ...Object.keys(source)]);
-  const live = effectiveDrafts(drafts, flat);
+  const { waiting, byAgent } = unreadDrafts(cfg, flat, { drafts, approvedByAgent });
   const outdated = outdatedTranslations(cfg, shipped, fingerprints);
 
   const locales: LocaleStatus[] = [];
@@ -55,7 +58,8 @@ export function status(
       locale,
       translated,
       total: needed.size,
-      drafts: live[locale]?.length ?? 0,
+      drafts: waiting[locale]?.length ?? 0,
+      approvedByAgent: byAgent[locale]?.length ?? 0,
       broken,
       outdated: outdated.filter((entry) => entry.locale === locale).length,
     });
@@ -69,11 +73,13 @@ export function formatStatusResult(result: StatusResult): string {
     lines.push('  no target locales (add locales to your config)');
     return lines.join('\n');
   }
-  for (const { locale, translated, total, drafts, broken, outdated } of result.locales) {
+  for (const row of result.locales) {
+    const { locale, translated, total, drafts, approvedByAgent, broken, outdated } = row;
     const pct = total === 0 ? 100 : Math.floor((translated / total) * 100);
     const mark = translated === total && broken === 0 && outdated === 0 ? ' ✓' : '';
     const notes = [
       drafts > 0 ? `${drafts} unreviewed` : '',
+      approvedByAgent > 0 ? `${approvedByAgent} approved by an agent` : '',
       broken > 0 ? `${broken} broken` : '',
       outdated > 0 ? `${outdated} outdated` : '',
     ].filter(Boolean);

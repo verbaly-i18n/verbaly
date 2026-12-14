@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { counted, extractProject, writeDrafts } from '@verbaly/compiler';
 import { z } from 'zod';
 import {
+  afterSaving,
   lockData,
   lockLine,
   lockOutput,
@@ -18,7 +19,7 @@ export function registerWriteDrafts(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Save translations an agent wrote',
       description:
-        'Save translations you wrote yourself, so neither a catalog nor the state file is ever edited by hand. Each one is checked the way verbaly_translate checks a provider (params, rich tags and plural cases must survive), written only for keys the source catalog has, and marked as a draft awaiting human review. Existing translations are kept unless overwrite is set, which is how an outdated one gets rewritten. Approving is not a tool here: a human reads the drafts (verbaly_drafts lists them) and runs `verbaly review --approve`.',
+        "Save translations you wrote yourself, so neither a catalog nor the state file is ever edited by hand. Each one is checked the way verbaly_translate checks a provider (params, rich tags and plural cases must survive), written only for keys the source catalog has, and marked as a draft awaiting review. Existing translations are kept unless overwrite is set, which is how an outdated one gets rewritten. Saving never approves: a person reads the drafts (verbaly_drafts lists them) and approves them, or you do in a second step, with verbaly_approve, where the project config says review: 'agent'.",
       inputSchema: {
         root: rootInput,
         locale: z.string().describe("Target locale, one of the project's non-source locales"),
@@ -31,7 +32,7 @@ export function registerWriteDrafts(server: McpServer, ctx: ToolContext): void {
           .describe('Replace translations that already exist, for example outdated ones'),
       },
       outputSchema: {
-        written: z.array(z.string()).describe('Saved as drafts, a human still has to approve them'),
+        written: z.array(z.string()).describe('Saved as drafts, still to be reviewed'),
         kept: z
           .array(z.string())
           .describe('Already translated, left as they were (overwrite replaces them)'),
@@ -50,7 +51,7 @@ export function registerWriteDrafts(server: McpServer, ctx: ToolContext): void {
       const { lock, ...result } = writeDrafts(cfg, locale, entries, { overwrite, registry });
       const lines: string[] = [];
       if (result.written.length > 0) {
-        lines.push(`${locale}: +${result.written.length} saved as drafts, awaiting human review`);
+        lines.push(`${locale}: +${result.written.length} saved as drafts, ${afterSaving(cfg)}`);
       }
       if (result.kept.length > 0) {
         lines.push(

@@ -206,7 +206,17 @@ describe('runCli: status', () => {
     expect(parsed).toEqual({
       messages: 1,
       source: 'en',
-      locales: [{ locale: 'es', translated: 0, total: 1, drafts: 0, broken: 0, outdated: 0 }],
+      locales: [
+        {
+          locale: 'es',
+          translated: 0,
+          total: 1,
+          drafts: 0,
+          approvedByAgent: 0,
+          broken: 0,
+          outdated: 0,
+        },
+      ],
     });
     expect(process.exitCode).toBeUndefined();
   });
@@ -1038,6 +1048,23 @@ describe('runCli: translate + review drafts', () => {
     await runCli(['review', 'hi', '--root', root, '--approve']);
     expect(output(log)).toContain('es: 1 approved');
     expect(readState(root).drafts).toEqual({ es: ['bye'] });
+  });
+
+  // Proved able to fail with the arguments as given: one key in 64 was read as an unknown option.
+  it('review takes a generated key that opens with a dash, and still refuses a flag', async () => {
+    const root = makeProject({
+      en: { '-Ab3dE9x': 'Hi', '--b3dE9x': 'Bye', other: 'Other' },
+      es: { '-Ab3dE9x': '', '--b3dE9x': '', other: '' },
+    });
+    withProvider(root);
+    await runCli(['translate', '--root', root]);
+    await runCli(['review', '-Ab3dE9x', '--root', root, '--approve']);
+    await runCli(['review', '--root', root, '--approve', '--', '--b3dE9x']);
+    expect(readState(root).drafts).toEqual({ es: ['other'] });
+    for (const wrong of ['-approve', '--aprove', '-x']) {
+      await expect(runCli(['review', '--root', root, wrong])).rejects.toThrow(/Unknown option/);
+    }
+    expect(readState(root).drafts).toEqual({ es: ['other'] });
   });
 
   // Proved able to fail by adding the two lists: one translation was counted as two.

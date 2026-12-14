@@ -58,6 +58,33 @@ const panel = toPanel(raw());
 const items = itemsOf(panel, 'es');
 const kinds = () => Object.fromEntries(items.map((item) => [item.row.key, item.kind]));
 
+describe('a text an agent approved', () => {
+  const mine = toPanel(raw({ drafts: { es: ['nav.out'] }, approvedByAgent: { es: ['help.us'] } }));
+  const list = itemsOf(mine, 'es');
+
+  it('asks nothing of you, and is counted apart from what is ready', () => {
+    const { agent, ready, todo, total } = countsOf(list);
+    expect({ agent, ready, todo, total }).toEqual({ agent: 1, ready: 1, todo: 4, total: 6 });
+    expect(list.find((item) => item.row.key === 'help.us')!.kind).toBe('agent');
+    expect(readingOf(list, ASKS)).not.toContain('help.us');
+    expect(
+      sectionsOf(list)
+        .map((section) => section.kind)
+        .slice(-2),
+    ).toEqual(['agent', 'ready']);
+  });
+
+  it('asks again when the text you wrote changes, like any other', () => {
+    const old = toPanel(raw({ drafts: {}, approvedByAgent: { es: ['pay.old'] } }));
+    expect(itemsOf(old, 'es').find((item) => item.row.key === 'pay.old')!.kind).toBe('outdated');
+  });
+
+  it('is not news: nobody has to read it for the project to go on', () => {
+    const before = toPanel(raw({ catalogs: { en, es: { ...es, 'help.us': '' } }, drafts: {} }));
+    expect(arrived(before, mine).get('es')).toBeUndefined();
+  });
+});
+
 describe('what each text asks of you', () => {
   it('is one thing, worst first, so a language adds up to its texts', () => {
     expect(kinds()).toEqual({

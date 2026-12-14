@@ -13,6 +13,7 @@ const OPTIONS = {
   outdated: { type: 'boolean' },
   draft: { type: 'boolean' },
   approve: { type: 'boolean' },
+  agent: { type: 'boolean' },
   reporter: { type: 'string' },
   model: { type: 'string' },
   locale: { type: 'string' },
@@ -32,8 +33,18 @@ const OPTIONS = {
   help: { type: 'boolean', short: 'h' },
 } as const;
 
+// one generated key in 64 opens with a dash; --aprove, with two, is a flag written wrong
+const DASHED_KEY = /^-\w[\w-]{6}$/;
+
+// -approve has the shape of a key too, and it is a flag somebody wrote wrong
+function isKey(arg: string): boolean {
+  return DASHED_KEY.test(arg) && !Object.hasOwn(OPTIONS, arg.slice(1));
+}
+
 export function parseCli(args: string[]) {
-  return parseArgs({ args, allowPositionals: true, options: OPTIONS });
+  const keys = args[0] === 'review' && !args.includes('--') ? args.filter(isKey) : [];
+  const said = keys.length ? [...args.filter((arg) => !isKey(arg)), '--', ...keys] : args;
+  return parseArgs({ args: said, allowPositionals: true, options: OPTIONS });
 }
 
 export type CliValues = ReturnType<typeof parseCli>['values'];

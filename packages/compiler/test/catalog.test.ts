@@ -233,6 +233,7 @@ describe('status', () => {
       translated: 1,
       total: 2,
       drafts: 0,
+      approvedByAgent: 0,
       broken: 0,
       outdated: 0,
     });
@@ -241,6 +242,7 @@ describe('status', () => {
       translated: 2,
       total: 2,
       drafts: 0,
+      approvedByAgent: 0,
       broken: 0,
       outdated: 0,
     });

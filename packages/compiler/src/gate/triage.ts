@@ -1,4 +1,6 @@
-import type { Catalog } from '@verbaly/compiler';
+import { emptyCatalog, type Catalog, type Catalogs } from '../catalog/catalog';
+import type { Drafts } from '../catalog/lock';
+import { targetLocales, type ResolvedConfig } from '../config/config';
 
 export type TriageSignal = 'divergent' | 'collision' | 'echo' | 'digits' | 'code' | 'url';
 
@@ -72,6 +74,23 @@ function movedText(kind: string, from: string[], to: string[]): string {
   }
   if (gone.length) return `the source ${kind} ${quote(gone[0]!)} and this one does not`;
   return `this one ${kind} ${quote(added[0]!)} and the source does not`;
+}
+
+// one language of a project: `unread` is every draft no person has read, an agent's approval or not
+export function triageLocale(
+  cfg: ResolvedConfig,
+  catalogs: Catalogs,
+  locale: string,
+  unread: Drafts,
+): TriageResult {
+  return triage({
+    source: catalogs[cfg.sourceLocale] ?? emptyCatalog(),
+    target: catalogs[locale] ?? emptyCatalog(),
+    // a locale still carrying drafts has not been reviewed, so it cannot be the control
+    reviewed: targetLocales(cfg)
+      .filter((other) => other !== locale && !unread[other]?.length)
+      .map((other) => ({ locale: other, catalog: catalogs[other] ?? emptyCatalog() })),
+  });
 }
 
 export function triage({ source, target, reviewed }: TriageInput): TriageResult {

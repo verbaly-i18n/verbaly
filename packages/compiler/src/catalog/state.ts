@@ -11,6 +11,7 @@ import {
   sourceOf,
   stamp,
   translationOf,
+  type AgentApprovals,
   type Drafts,
   type Fingerprints,
   type State,
@@ -57,20 +58,33 @@ function keepTheirs(mine: State, base: State, theirs: State): State {
     );
     if (keys.length) drafts[locale] = keys;
   }
-  const fingerprints: Fingerprints = emptyCatalog();
-  const prints = [mine.fingerprints, base.fingerprints, theirs.fingerprints] as const;
-  for (const locale of localesOf(...prints)) {
-    const [m = {}, b = {}, t = {}] = prints.map((each) => own(each, locale));
-    const stamps: Record<string, string> = emptyCatalog();
-    for (const key of new Set([...Object.keys(m), ...Object.keys(b), ...Object.keys(t)])) {
-      // a stamp this run changed is its own; any other is whatever the disk holds now
-      const value = own(m, key) !== own(b, key) ? own(m, key) : own(t, key);
-      if (value !== undefined) stamps[key] = value;
-    }
-    if (Object.keys(stamps).length) fingerprints[locale] = stamps;
-  }
+  const [m, b, t] = [mine, base, theirs];
+  const fingerprints = mergedPrints(m.fingerprints, b.fingerprints, t.fingerprints);
+  const approved = mergedPrints(m.approvedByAgent, b.approvedByAgent, t.approvedByAgent);
   const migrated = merged(mine.migrated, base.migrated, theirs.migrated);
-  return migrated.length ? { drafts, fingerprints, migrated } : { drafts, fingerprints };
+  return {
+    drafts,
+    fingerprints,
+    ...(Object.keys(approved).length > 0 && { approvedByAgent: approved }),
+    ...(migrated.length > 0 && { migrated }),
+  };
+}
+
+type Prints = Record<string, Record<string, string>>;
+
+function mergedPrints(mine: Prints = {}, base: Prints = {}, theirs: Prints = {}): Prints {
+  const out: Prints = emptyCatalog();
+  for (const locale of localesOf(mine, base, theirs)) {
+    const [m = {}, b = {}, t = {}] = [mine, base, theirs].map((each) => own(each, locale));
+    const prints: Record<string, string> = emptyCatalog();
+    for (const key of new Set([...Object.keys(m), ...Object.keys(b), ...Object.keys(t)])) {
+      // a print this run changed is its own; any other is whatever the disk holds now
+      const value = own(m, key) !== own(b, key) ? own(m, key) : own(t, key);
+      if (value !== undefined) prints[key] = value;
+    }
+    if (Object.keys(prints).length) out[locale] = prints;
+  }
+  return out;
 }
 
 function localesOf(...maps: Readonly<Record<string, unknown>>[]): Set<string> {
@@ -113,7 +127,29 @@ function refreshState(cfg: ResolvedConfig, catalogs: Catalogs, previous: State):
     const stamps = refreshStamps(source, flat[locale]!, previous.fingerprints[locale] ?? {});
     if (Object.keys(stamps).length) fingerprints[locale] = stamps;
   }
-  return { drafts, fingerprints, migrated: previous.migrated };
+  const approved: AgentApprovals = emptyCatalog();
+  for (const [locale, prints] of Object.entries(previous.approvedByAgent ?? {})) {
+    if (!shown.has(locale)) approved[locale] = prints;
+    else {
+      // rewritten since the agent read it, so what it approved is gone and the text waits again
+      const still = Object.entries(prints).filter(([key, print]) =>
+        sameText(flat[locale]!, key, print),
+      );
+      if (still.length) approved[locale] = Object.assign(emptyCatalog(), Object.fromEntries(still));
+    }
+  }
+  return {
+    drafts,
+    fingerprints,
+    ...(Object.keys(approved).length > 0 && { approvedByAgent: approved }),
+    migrated: previous.migrated,
+  };
+}
+
+// whether the catalog still holds the translation a fingerprint was taken of
+function sameText(catalog: Catalog, key: string, print: string | undefined): boolean {
+  const translated = own(catalog, key);
+  return print !== undefined && !!translated && fingerprint(translated) === print;
 }
 
 // a stamp lives as long as its translation: kept while the translation is unchanged
@@ -159,6 +195,9 @@ export function recordTranslations(
     const keys = entries.map((entry) => entry.key);
     if (draft === true) markDrafts(state.drafts, locale, keys);
     else if (draft === false) clearDrafts(state.drafts, locale, keys);
+    // saved again is written again, the same words included: what an agent approved is gone
+    const approved = draft === undefined ? undefined : own(state.approvedByAgent ?? {}, locale);
+    if (approved) for (const key of keys) delete approved[key];
   }
   saveState(cfg, state);
   return state;
@@ -171,6 +210,34 @@ export function effectiveDrafts(drafts: Drafts, catalogs: Catalogs): Drafts {
     const catalog = catalogs[locale] ?? {};
     const live = keys.filter((key) => own(catalog, key));
     if (live.length) out[locale] = live;
+  }
+  return out;
+}
+
+// the machine text no person has read, apart where the project lets an agent approve it
+export interface UnreadDrafts {
+  // what still waits for a person
+  waiting: Drafts;
+  // an agent read it again and approved it, and no person has
+  byAgent: Drafts;
+}
+
+export function unreadDrafts(
+  cfg: ResolvedConfig,
+  catalogs: Catalogs,
+  state: Pick<State, 'drafts' | 'approvedByAgent'>,
+): UnreadDrafts {
+  const live = effectiveDrafts(state.drafts, catalogs);
+  // without review: 'agent' an approval counts for nothing, so taking the line out asks again
+  if (cfg.review !== 'agent') return { waiting: live, byAgent: emptyCatalog() };
+  const out: UnreadDrafts = { waiting: emptyCatalog(), byAgent: emptyCatalog() };
+  for (const [locale, keys] of Object.entries(live)) {
+    const prints = own(state.approvedByAgent ?? {}, locale) ?? {};
+    const approved = keys.filter((key) => sameText(catalogs[locale]!, key, own(prints, key)));
+    const settled = new Set(approved);
+    const waiting = keys.filter((key) => !settled.has(key));
+    if (approved.length) out.byAgent[locale] = approved;
+    if (waiting.length) out.waiting[locale] = waiting;
   }
   return out;
 }

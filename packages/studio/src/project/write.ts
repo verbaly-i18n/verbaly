@@ -1,20 +1,18 @@
 import {
   clearDrafts,
   extractProject,
-  loadDrafts,
   loadState,
   markDrafts,
   outdatedTranslations,
   readCatalog,
   recordTranslations,
-  saveDrafts,
   saveState,
   shippedCatalogs,
   validateMessage,
   validatePair,
   writeCatalog,
 } from '@verbaly/compiler';
-import type { Catalog, ResolvedConfig } from '@verbaly/compiler';
+import type { AgentApprovals, Catalog, ResolvedConfig, State } from '@verbaly/compiler';
 import { badRequest, HttpError } from '../util/errors';
 import { own } from '../util/own';
 
@@ -33,6 +31,8 @@ export interface Before {
   text: string;
   draft: boolean;
   stamp?: string;
+  // the fingerprint of the words an agent approved, when one did
+  approved?: string;
 }
 
 function held(cfg: ResolvedConfig, catalog: Catalog, locale: string, key: string): Before {
@@ -41,7 +41,25 @@ function held(cfg: ResolvedConfig, catalog: Catalog, locale: string, key: string
     text: own(catalog, key) ?? '',
     draft: (state.drafts[locale] ?? []).includes(key),
     stamp: own(state.fingerprints[locale], key),
+    approved: own(state.approvedByAgent?.[locale], key),
   };
+}
+
+// what an agent approved goes back with its mark: without it, undo would ask you to read it again
+function putApprovals(state: State, locale: string, prints: Record<string, string>): void {
+  if (!Object.keys(prints).length) return;
+  const all = (state.approvedByAgent ??= Object.create(null) as AgentApprovals);
+  const into = (all[locale] ??= Object.create(null) as Record<string, string>);
+  for (const [key, print] of Object.entries(prints)) into[key] = print;
+}
+
+function approvalsOf(state: State, locale: string, keys: string[]): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
+  for (const key of keys) {
+    const print = own(state.approvedByAgent?.[locale], key);
+    if (print) out[key] = print;
+  }
+  return out;
 }
 
 // The other writer is an agent: a text it saved after you read yours is asked about, never lost.
@@ -119,6 +137,8 @@ export function putBack(
   const stamps = (state.fingerprints[locale] ??= Object.create(null) as Record<string, string>);
   if (before.stamp) stamps[key] = before.stamp;
   else delete stamps[key];
+  delete state.approvedByAgent?.[locale]?.[key];
+  if (before.draft && before.approved) putApprovals(state, locale, { [key]: before.approved });
   saveState(cfg, state);
   return { locale, key, text: before.text, draft: before.draft, undo };
 }
@@ -139,6 +159,7 @@ function stillRead(
 export interface KeptBefore {
   stamps: Record<string, string>;
   drafts: string[];
+  approved: Record<string, string>;
 }
 
 export interface KeepResult {
@@ -179,9 +200,10 @@ export async function keepOutdated(
   const stamps: Record<string, string> = Object.create(null);
   for (const key of kept) stamps[key] = state.fingerprints[locale]![key]!;
   const drafts = (state.drafts[locale] ?? []).filter((key) => Object.hasOwn(stamps, key));
+  const approved = approvalsOf(state, locale, drafts);
   const entries = kept.map((key) => ({ key, text: shipped[locale]![key]! }));
   recordTranslations(cfg, shipped[cfg.sourceLocale]!, [{ locale, entries, draft: false }]);
-  return { locale, keys: kept, undo: { stamps, drafts } };
+  return { locale, keys: kept, undo: { stamps, drafts, approved } };
 }
 
 export function unkeep(cfg: ResolvedConfig, locale: string, before: KeptBefore): KeepResult {
@@ -191,6 +213,7 @@ export function unkeep(cfg: ResolvedConfig, locale: string, before: KeptBefore):
   const keys = Object.keys(before.stamps);
   for (const key of keys) stamps[key] = before.stamps[key]!;
   markDrafts(state.drafts, locale, before.drafts);
+  putApprovals(state, locale, before.approved);
   saveState(cfg, state);
   return { locale, keys, undo: before };
 }
@@ -199,9 +222,11 @@ export interface ApproveResult {
   locale: string;
   approved: number;
   keys: string[];
+  // the ones an agent had approved, with the words it approved: undo hands them back
+  byAgent: Record<string, string>;
 }
 
-// The lock is re-read here: saveDrafts writes every locale, so a stale copy drops another's.
+// The lock is read here and saved whole: a stale copy would drop another language's drafts.
 export function approve(
   cfg: ResolvedConfig,
   locale: string,
@@ -211,23 +236,30 @@ export function approve(
   if (!cfg.locales.includes(locale)) {
     throw badRequest(`${locale} is not one of this project's locales`);
   }
-  const drafts = loadDrafts(cfg);
-  const had = drafts[locale] ?? [];
+  const state = loadState(cfg);
+  const had = state.drafts[locale] ?? [];
   // the keys it really cleared, because undo has to put back exactly those and nothing else
   const asked = keys ? had.filter((key) => keys.includes(key)) : [...had];
   const cleared = stillRead(cfg, locale, asked, texts);
-  clearDrafts(drafts, locale, cleared);
-  saveDrafts(cfg, drafts);
-  return { locale, approved: cleared.length, keys: cleared };
+  const byAgent = approvalsOf(state, locale, cleared);
+  clearDrafts(state.drafts, locale, cleared);
+  saveState(cfg, state);
+  return { locale, approved: cleared.length, keys: cleared, byAgent };
 }
 
 // Undo is not a nicety here: the flag records who wrote the text, so restoring it restores a fact.
-export function unapprove(cfg: ResolvedConfig, locale: string, keys: string[]): ApproveResult {
+export function unapprove(
+  cfg: ResolvedConfig,
+  locale: string,
+  keys: string[],
+  byAgent: Record<string, string> = {},
+): ApproveResult {
   if (!cfg.locales.includes(locale)) {
     throw badRequest(`${locale} is not one of this project's locales`);
   }
-  const drafts = loadDrafts(cfg);
-  markDrafts(drafts, locale, keys);
-  saveDrafts(cfg, drafts);
-  return { locale, approved: keys.length, keys };
+  const state = loadState(cfg);
+  markDrafts(state.drafts, locale, keys);
+  putApprovals(state, locale, byAgent);
+  saveState(cfg, state);
+  return { locale, approved: keys.length, keys, byAgent };
 }

@@ -6,7 +6,7 @@ import { toPanel } from '../../src/ui/logic/model';
 import { choose, otherTheme, readChoice, saveChoice, themeOf } from '../../src/ui/browser/theme';
 import { itemsOf } from '../../src/ui/logic/work';
 
-const panel = toPanel({
+const RAW = {
   root: '/app',
   dir: '/app/src/locales',
   sourceLocale: 'en',
@@ -20,7 +20,8 @@ const panel = toPanel({
     broken: [{ locale: 'es', key: 'hi', severity: 'error', issue: 'the translation lost {name}' }],
   },
   problems: [],
-});
+};
+const panel = toPanel(RAW);
 const items = itemsOf(panel, 'es');
 
 describe('the request an agent gets', () => {
@@ -35,7 +36,22 @@ describe('the request an agent gets', () => {
     expect(text).toContain('edit src/locales/es.json');
   });
 
-  // the promise of the whole product: a person approves, and a request never says otherwise
+  // Proved able to fail by writing the line always: a text with nothing wrong said "Problem: ".
+  it('names no problem for a text that has none', () => {
+    const fine = itemsOf(toPanel({ ...RAW, check: { broken: [] } }), 'es')[0]!;
+    expect(handTexts(panel, [fine]).text).not.toContain('Problem:');
+  });
+
+  it('asks the agent to read again and approve only where the project says it may', () => {
+    const mine = { ...panel, review: 'agent' as const };
+    for (const request of [handTexts(mine, items).text, handLanguage(mine, 'es').text]) {
+      expect(request).toContain('read each one again and approve what holds');
+      expect(request).toContain('`npx verbaly review <keys> --locale es --approve --agent`');
+      expect(request).not.toContain('do not approve');
+    }
+  });
+
+  // a person approves unless the config says an agent does, and a request never says otherwise
   it('never asks the agent to approve what it writes', () => {
     const all = [text, handKeys(panel, [{ key: 'x', files: ['a.ts'] }]).text];
     all.push(handLanguage(panel, 'it').text);
@@ -46,12 +62,14 @@ describe('the request an agent gets', () => {
   it('names a tool and commands that exist', () => {
     const tools = join(import.meta.dirname, '../../../mcp/src/tools');
     const named = readdirSync(tools).map((file) => readFileSync(join(tools, file), 'utf8'));
-    expect(named.some((source) => source.includes("'verbaly_write_drafts'"))).toBe(true);
+    for (const tool of ["'verbaly_write_drafts'", "'verbaly_approve'"]) {
+      expect(named.some((source) => source.includes(tool))).toBe(true);
+    }
     const args = readFileSync(
       join(import.meta.dirname, '../../../compiler/src/cli/run.ts'),
       'utf8',
     );
-    for (const command of ['check', 'extract']) expect(args).toContain(command);
+    for (const command of ['check', 'extract', '--agent']) expect(args).toContain(command);
   });
 
   it('says how to start a language, with the number of texts it takes', () => {

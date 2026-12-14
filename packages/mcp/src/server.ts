@@ -8,6 +8,7 @@ import {
   type ResolvedConfig,
 } from '@verbaly/compiler';
 import { createRequire } from 'node:module';
+import { registerApprove } from './tools/approve';
 import { registerDoctor } from './tools/doctor';
 import { registerDrafts } from './tools/drafts';
 import { registerExtract } from './tools/extract';
@@ -52,7 +53,7 @@ export function createVerbalyMcp(options: VerbalyMcpOptions = {}): McpServer {
     {
       title: 'Project shape',
       description:
-        'The resolved Verbaly config: source locale, every locale, the catalog directory and where the language lives in the url. Read this before reasoning about anything else in the project.',
+        'The resolved Verbaly config: source locale, every locale, the catalog directory, where the language lives in the url and who approves a translation (review). Read this before reasoning about anything else in the project.',
       mimeType: 'application/json',
     },
     async (uri) => {
@@ -65,6 +66,7 @@ export function createVerbalyMcp(options: VerbalyMcpOptions = {}): McpServer {
         dir: cfg.dir,
         routing: cfg.routing,
         include: cfg.include,
+        review: cfg.review,
       };
       return {
         contents: [
@@ -125,6 +127,7 @@ export function createVerbalyMcp(options: VerbalyMcpOptions = {}): McpServer {
     registerTranslate,
     registerWriteDrafts,
     registerDrafts,
+    registerApprove,
   ]) {
     register(server, ctx);
   }

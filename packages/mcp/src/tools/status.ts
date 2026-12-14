@@ -15,7 +15,7 @@ export function registerStatus(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Translation coverage',
       description:
-        'Translation coverage of the Verbaly project as numbers per locale: total messages, translated, machine translations awaiting review (drafts), broken, and translations written for an older source text (outdated). It scans the source like verbaly_extract but writes nothing. Read-only. For the entries behind the numbers, use verbaly_missing (what is missing or broken) or verbaly_drafts (each draft with its source text).',
+        'Translation coverage of the Verbaly project as numbers per locale: total messages, translated, machine translations awaiting review (drafts), the ones an agent approved (approvedByAgent), broken, and translations written for an older source text (outdated). It scans the source like verbaly_extract but writes nothing. Read-only. For the entries behind the numbers, use verbaly_missing (what is missing or broken) or verbaly_drafts (each draft with its source text).',
       inputSchema: { root: rootInput },
       outputSchema: {
         messages: z.number().describe('Messages the project has, source catalog plus code'),
@@ -25,7 +25,12 @@ export function registerStatus(server: McpServer, ctx: ToolContext): void {
             locale: z.string(),
             translated: z.number(),
             total: z.number(),
-            drafts: z.number().describe('Machine translations awaiting human review'),
+            drafts: z.number().describe('Machine translations awaiting review'),
+            approvedByAgent: z
+              .number()
+              .describe(
+                "Approved by an agent and read by no person: 0 unless the config says review: 'agent'",
+              ),
             broken: z.number().describe('Present but not rendering what the source renders'),
             outdated: z
               .number()
@@ -44,7 +49,15 @@ export function registerStatus(server: McpServer, ctx: ToolContext): void {
       const registry = await extractProject(cfg);
       // the state only feeds two counts: a broken one is said, never a failed call
       const { state, problem } = readState(cfg);
-      const result = status(cfg, loadCatalogs(cfg), registry, state.drafts, state.fingerprints);
+      const { drafts, fingerprints, approvedByAgent } = state;
+      const result = status(
+        cfg,
+        loadCatalogs(cfg),
+        registry,
+        drafts,
+        fingerprints,
+        approvedByAgent,
+      );
       const body = formatStatusResult(result);
       return reply(problem ? `${body}\n${problem}, so drafts and outdated are not counted` : body, {
         ...result,

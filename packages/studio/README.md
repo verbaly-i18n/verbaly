@@ -101,23 +101,23 @@ accepts the name alone, because that is what a browser sends.
 Every route calls the same compiler function the CLI calls, so there is no second implementation to
 keep in step. Every answer is JSON, including the errors, which are `{ "error": "[verbaly] …" }`.
 
-| Method and route                | What it does                                                                                                           |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, triage and problems, with the mark it was read at |
-| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does              |
-| `GET /api/health`               | what `verbaly doctor` reports                                                                                          |
-| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add                        |
-| `GET /api/history`              | the last commits that touched your catalogs                                                                            |
-| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                        |
-| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw     |
-| `POST /api/restore`             | put a text back: as the last commit had it, or as a write answered in `undo`                                           |
-| `POST /api/approve`             | approve drafts; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                  |
-| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back       |
-| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free            |
-| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                   |
-| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                         |
-| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                            |
-| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                    |
+| Method and route                | What it does                                                                                                                                   |
+| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, what an agent approved, triage and problems, with the mark it was read at |
+| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does                                      |
+| `GET /api/health`               | what `verbaly doctor` reports                                                                                                                  |
+| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add                                                |
+| `GET /api/history`              | the last commits that touched your catalogs                                                                                                    |
+| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                                                |
+| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw                             |
+| `POST /api/restore`             | put a text back: as the last commit had it, or as a write answered in `undo`                                                                   |
+| `POST /api/approve`             | mark drafts as read by a person; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                         |
+| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back                               |
+| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free                                    |
+| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                                           |
+| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                                                 |
+| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                                                    |
+| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                                            |
 
 `GET /api/state` is unpaginated on purpose: the biggest catalog we know is more than 1600 messages, and over
 localhost that is instant. Its `problems` array is why nothing Studio reads can take the server
@@ -142,11 +142,12 @@ would keep failing on your own text.
 show what the old one said. Home counts them, the list has a part for them, and there are two ways
 out: write it again, or say it is still right.
 
-**Studio can approve and `@verbaly/mcp` deliberately cannot, and that is not a contradiction.** The
-MCP server is the agent's hands, and an agent approving its own translation is the safeguard
-approving itself. Studio is the human's: it exists to put the source text and the translation in
-front of a person. The token is what keeps that true, so treat it as the thing that says a person is
-here, and do not paste it into an agent's prompt.
+**What you approve here is recorded as read by a person, and what an agent approves is not.** Studio
+exists to put the source text and the translation in front of somebody. In a project whose config
+says `review: 'agent'`, an agent can approve its own work through `@verbaly/mcp`: those texts stop
+waiting for you, Studio lists them apart as approved by an agent, and reading one here makes it
+yours. The token is what keeps that true, so treat it as the thing that says a person is here, and
+do not paste it into an agent's prompt.
 
 **Translating is the one thing here that spends money, so the panel shows the bill first.** The
 plan is its own route, which is why looking at the cost cannot start the spending: it says how

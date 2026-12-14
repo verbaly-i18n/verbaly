@@ -24,9 +24,14 @@ export type Drafts = Record<string, string[]>;
 // locale -> key -> "<source>.<translation>" fingerprints from when that translation was written
 export type Fingerprints = Record<string, Record<string, string>>;
 
+// locale -> key -> fingerprint of the translation an agent approved: another text is not approved
+export type AgentApprovals = Record<string, Record<string, string>>;
+
 export interface State {
   drafts: Drafts;
   fingerprints: Fingerprints;
+  // still drafts, as no person read them: a version that does not know the field drops only this
+  approvedByAgent?: AgentApprovals;
   // locales migrate already rewrote from i18next: a later run must not read their escapes as params
   migrated?: string[];
 }
@@ -78,6 +83,12 @@ export function loadState(cfg: ResolvedConfig): State {
         else if (index < lock.length && held !== stamped && kept?.(locale, key, stamped)) {
           into[key] = stamped;
         }
+      }
+    }
+    for (const [locale, approved] of Object.entries(readApprovals(source.approvedByAgent))) {
+      const into = ((state.approvedByAgent ??= emptyCatalog())[locale] ??= emptyCatalog());
+      for (const [key, print] of Object.entries(approved)) {
+        if (own(into, key) === undefined || kept?.(locale, key, print)) into[key] = print;
       }
     }
     const migrated = readMigrated(source.migrated);
@@ -170,9 +181,11 @@ export function parseState(text: string): State {
   const side = parseObject(STATE_FILE, stripBom(text), false);
   checkVersion(STATE_FILE, side.version);
   const migrated = readMigrated(side.migrated);
+  const approvedByAgent = readApprovals(side.approvedByAgent);
   return {
     drafts: readDrafts(side.drafts),
     fingerprints: readFingerprints(side.fingerprints),
+    ...(Object.keys(approvedByAgent).length > 0 && { approvedByAgent }),
     ...(migrated && { migrated }),
   };
 }
@@ -224,13 +237,9 @@ function serializeState(state: State): string | undefined {
     const keys = [...new Set(state.drafts[locale])].sort();
     if (keys.length) drafts[locale] = keys;
   }
-  const fingerprints: Fingerprints = emptyCatalog();
-  for (const locale of Object.keys(state.fingerprints).sort()) {
-    const entries = state.fingerprints[locale] ?? {};
-    const keys = Object.keys(entries).sort();
-    if (!keys.length) continue;
-    fingerprints[locale] = Object.fromEntries(keys.map((key) => [key, entries[key]!]));
-  }
+  // an approval lives as long as its draft: once a person reads the text there is nothing to say
+  const approved = sortedPrints(state.approvedByAgent ?? {}, (locale) => new Set(drafts[locale]));
+  const fingerprints = sortedPrints(state.fingerprints);
   const migrated = [...new Set(state.migrated ?? [])].sort();
   if (!Object.keys(drafts).length && !Object.keys(fingerprints).length && !migrated.length) {
     return undefined;
@@ -238,9 +247,25 @@ function serializeState(state: State): string | undefined {
   // what anyone who opens the file reads first, then the version an older reader checks
   const out: Record<string, unknown> = { _readme: README, version: LOCK_VERSION };
   if (Object.keys(drafts).length) out.drafts = drafts;
+  if (Object.keys(approved).length) out.approvedByAgent = approved;
   if (Object.keys(fingerprints).length) out.fingerprints = fingerprints;
   if (migrated.length) out.migrated = migrated;
   return JSON.stringify(out, null, 2) + '\n';
+}
+
+function sortedPrints(
+  prints: Record<string, Record<string, string>>,
+  only?: (locale: string) => Set<string>,
+): Record<string, Record<string, string>> {
+  const out = emptyCatalog<Record<string, string>>();
+  for (const locale of Object.keys(prints).sort()) {
+    const entries = prints[locale] ?? {};
+    const wanted = only?.(locale);
+    const keys = Object.keys(entries).sort();
+    const kept = wanted ? keys.filter((key) => wanted.has(key)) : keys;
+    if (kept.length) out[locale] = Object.fromEntries(kept.map((key) => [key, entries[key]!]));
+  }
+  return out;
 }
 
 // a corrupt state file throws: read as empty, the next save would erase every draft it held
@@ -319,13 +344,24 @@ function readMigrated(value: unknown): string[] | undefined {
 }
 
 function readFingerprints(value: unknown): Fingerprints {
-  const out: Fingerprints = emptyCatalog();
+  return readPrints(value, (stamped) => stamped.includes('.'));
+}
+
+function readApprovals(value: unknown): AgentApprovals {
+  return readPrints(value, (print) => print !== '');
+}
+
+function readPrints(
+  value: unknown,
+  valid: (print: string) => boolean,
+): Record<string, Record<string, string>> {
+  const out = emptyCatalog<Record<string, string>>();
   if (!isRecord(value)) return out;
   for (const [locale, entries] of Object.entries(value)) {
     if (!isRecord(entries)) continue;
     const kept: Record<string, string> = emptyCatalog();
     for (const [key, stamped] of Object.entries(entries)) {
-      if (typeof stamped === 'string' && stamped.includes('.')) kept[key] = stamped;
+      if (typeof stamped === 'string' && valid(stamped)) kept[key] = stamped;
     }
     out[locale] = kept;
   }

@@ -70,11 +70,15 @@ describe('what a line says', () => {
   });
 
   it('names what is left in a language worst first, and only what there is', () => {
-    const none = { broken: 0, missing: 0, outdated: 0, look: 0, unread: 0, ready: 5 };
+    const none = { broken: 0, missing: 0, outdated: 0, look: 0, unread: 0, agent: 0, ready: 5 };
     const some = { ...none, broken: 1, unread: 2, ready: 2, todo: 3, total: 5 };
     expect(partsOf(some).map((part) => part.text)).toEqual(['1 breaks your site', '2 unread']);
     expect(partsOf({ ...none, todo: 0, total: 5 })).toEqual([
       { kind: 'ready', text: 'Ready to ship' },
+    ]);
+    // nothing waits, and the line still says whose word that is
+    expect(partsOf({ ...none, agent: 3, ready: 2, todo: 0, total: 5 })).toEqual([
+      { kind: 'agent', text: '3 approved by an agent' },
     ]);
   });
 

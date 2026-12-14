@@ -65,7 +65,8 @@
 }
 
 [data-kind='look'],
-[data-kind='unread'] {
+[data-kind='unread'],
+[data-kind='agent'] {
   --kind: var(--machine);
   --kind-tint: var(--machine-tint);
 }

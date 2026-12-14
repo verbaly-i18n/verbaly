@@ -94,7 +94,7 @@
         <article class="line">
           <button class="lang" onclick={() => studio.open(locale)}>
             <b>{nameOf(locale)}</b>
-            <span>{HOME.share(counts.ready, counts.total)}</span>
+            <span>{HOME.share(counts.total - counts.todo, counts.total)}</span>
           </button>
           <div class="mid">
             <Strip {items} areas={studio.areas} onPick={(key) => studio.open(locale, key)} />

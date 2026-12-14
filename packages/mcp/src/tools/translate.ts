@@ -2,6 +2,7 @@ import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import { formatTranslateFailures, translateProject } from '@verbaly/compiler';
 import { z } from 'zod';
 import {
+  afterSaving,
   byLocale,
   lockData,
   lockLine,
@@ -20,7 +21,7 @@ export function registerTranslate(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Machine-translate missing entries',
       description:
-        'Fill missing translations with the configured provider (what `verbaly translate` does). The default provider is Claude, which needs @anthropic-ai/sdk and ANTHROPIC_API_KEY. Every new translation is saved as a draft awaiting human review (`verbaly review`), which no tool here can approve. Each language is saved as soon as its last batch lands, so a run that is cut keeps the languages it finished. A batch the provider never answers, or a language whose file cannot be saved, is reported in failed and everything else stays written, so a retry only asks for what is left. dryRun lists what would be translated without calling the provider. A locale the project does not have is an error that lists the ones it has, never an empty result. To see what is missing first, use verbaly_missing; to save translations you wrote yourself, verbaly_write_drafts.',
+        'Fill missing translations with the configured provider (what `verbaly translate` does). The default provider is Claude, which needs @anthropic-ai/sdk and ANTHROPIC_API_KEY. Every new translation is saved as a draft awaiting review (verbaly_drafts lists them), never as an approved one. Each language is saved as soon as its last batch lands, so a run that is cut keeps the languages it finished. A batch the provider never answers, or a language whose file cannot be saved, is reported in failed and everything else stays written, so a retry only asks for what is left. dryRun lists what would be translated without calling the provider. A locale the project does not have is an error that lists the ones it has, never an empty result. To see what is missing first, use verbaly_missing; to save translations you wrote yourself, verbaly_write_drafts.',
       inputSchema: {
         root: rootInput,
         locales: z.array(z.string()).optional().describe('Target locales (default: all)'),
@@ -31,7 +32,7 @@ export function registerTranslate(server: McpServer, ctx: ToolContext): void {
       },
       outputSchema: {
         dryRun: z.boolean(),
-        translated: perLocale.describe('Saved as drafts, a human still has to approve them'),
+        translated: perLocale.describe('Saved as drafts, still to be reviewed'),
         kept: perLocale.describe(
           'Written on disk by someone else while the provider worked, so left as they were',
         ),
@@ -85,7 +86,11 @@ export function registerTranslate(server: McpServer, ctx: ToolContext): void {
       if (lines.length === 0) return reply('nothing to translate', data);
       lines.push(...lockLine(result.lock, cfg.root));
       if (data.translated.length > 0) {
-        lines.push('drafts await human review: verbaly review (--approve accepts them)');
+        lines.push(
+          cfg.review === 'agent'
+            ? `drafts: ${afterSaving(cfg)}`
+            : 'drafts await human review: verbaly review (--approve accepts them)',
+        );
       }
       return reply(lines.join('\n'), data);
     }),

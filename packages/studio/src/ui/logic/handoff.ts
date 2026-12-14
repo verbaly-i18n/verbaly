@@ -18,7 +18,11 @@ export function englishName(locale: string): string {
   }
 }
 
-const READ_IN_STUDIO = 'I read them in Studio, so do not approve anything.';
+// what happens once they are saved: you read them, or the project lets the agent approve them
+function afterSaving(panel: Panel, locale: string): string {
+  if (panel.review !== 'agent') return 'I read them in Studio, so do not approve anything.';
+  return `This project lets you approve: read each one again and approve what holds with the verbaly_approve tool, or with \`npx verbaly review <keys> --locale ${locale} --approve --agent\`. I read what you leave.`;
+}
 
 export function handTexts(panel: Panel, items: readonly Item[]): Handoff {
   const locale = items[0]!.cell.locale;
@@ -30,7 +34,9 @@ export function handTexts(panel: Panel, items: readonly Item[]): Handoff {
       `${at + 1}. ${row.key}${row.origins[0] ? ` (used in ${row.origins.slice(0, 3).join(', ')})` : ''}`,
       `   ${source}: ${row.source}`,
       ...(cell.text ? [`   ${name} now: ${cell.text}`] : []),
-      `   Problem: ${kind === 'missing' ? 'it has no translation' : why}`,
+      ...(kind === 'missing' || why
+        ? [`   Problem: ${kind === 'missing' ? 'it has no translation' : why}`]
+        : []),
     ].join('\n'),
   );
   return {
@@ -40,7 +46,7 @@ export function handTexts(panel: Panel, items: readonly Item[]): Handoff {
       ...list,
       `Keep every {param} and every tag of the ${source} text.`,
       `Save ${one ? 'it' : 'them'} with the verbaly_write_drafts tool: locale "${locale}", overwrite true. Without that tool, edit ${panel.dir}/${locale}.json and tell me which keys you wrote.`,
-      `Finish with \`npx verbaly check\`. ${READ_IN_STUDIO}`,
+      `Finish with \`npx verbaly check\`. ${afterSaving(panel, locale)}`,
     ].join('\n\n'),
   };
 }
@@ -71,7 +77,7 @@ export function handLanguage(panel: Panel, locale: string): Handoff {
         `3. Write the ${n} translation${n === 1 ? '' : 's'} with the verbaly_write_drafts tool. Keep every {param} and every tag.`,
         '4. Run `npx verbaly check`.',
       ].join('\n'),
-      READ_IN_STUDIO,
+      afterSaving(panel, locale),
     ].join('\n\n'),
   };
 }

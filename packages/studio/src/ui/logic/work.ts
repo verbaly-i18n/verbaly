@@ -1,9 +1,12 @@
 import { isOutdated, type Cell, type Panel, type Row } from './model';
 import { whyOf } from './words';
 
-// What a text asks of you, worst first. Four states and two reasons to look: the order is the plan.
-export type Kind = 'broken' | 'missing' | 'outdated' | 'look' | 'unread' | 'ready';
-export const ORDER: Kind[] = ['broken', 'missing', 'outdated', 'look', 'unread', 'ready'];
+// What a text asks of you, worst first: the order is the plan, and the last two ask nothing.
+export type Kind = 'broken' | 'missing' | 'outdated' | 'look' | 'unread' | 'agent' | 'ready';
+export const ORDER: Kind[] = ['broken', 'missing', 'outdated', 'look', 'unread', 'agent', 'ready'];
+
+// an agent's approval settles a text where the project says so, and it keeps a name of its own
+export const settled = (kind: Kind): boolean => kind === 'agent' || kind === 'ready';
 
 const rank = (kind: Kind) => ORDER.indexOf(kind);
 
@@ -20,6 +23,7 @@ export function kindOf(cell: Cell): Kind {
   if (cell.state === 'missing') return 'missing';
   if (isOutdated(cell)) return 'outdated';
   if (cell.state === 'draft') return cell.reasons.length ? 'look' : 'unread';
+  if (cell.state === 'agent') return 'agent';
   return 'ready';
 }
 
@@ -45,12 +49,13 @@ export function countsOf(items: readonly Item[]): Counts {
     outdated: 0,
     look: 0,
     unread: 0,
+    agent: 0,
     ready: 0,
     todo: 0,
     total: items.length,
   };
   for (const { kind } of items) out[kind]++;
-  out.todo = out.total - out.ready;
+  out.todo = out.total - out.ready - out.agent;
   return out;
 }
 
@@ -87,7 +92,9 @@ export function sectionsOf(items: readonly Item[], area = '', held?: Held | null
     if (!area || item.row.area === area) groups.get(here)!.push(item);
   }
   // what a signal says about a text somebody read is worth a second look, so those open the list
-  groups.get('ready')!.sort((a, b) => Number(!!b.why) - Number(!!a.why));
+  for (const kind of ORDER.filter(settled)) {
+    groups.get(kind)!.sort((a, b) => Number(!!b.why) - Number(!!a.why));
+  }
   return ORDER.map((kind) => ({ kind, items: groups.get(kind)! })).filter((s) => s.items.length);
 }
 
@@ -99,7 +106,7 @@ export function readingOf(items: readonly Item[], kinds: readonly Kind[]): strin
     .map((item) => item.row.key);
 }
 
-export const ASKS: readonly Kind[] = ORDER.filter((kind) => kind !== 'ready');
+export const ASKS: readonly Kind[] = ORDER.filter((kind) => !settled(kind));
 export const UNREAD: readonly Kind[] = ['look', 'unread'];
 
 // what a machine wrote between two reads: a text that is new or different, and that nobody read

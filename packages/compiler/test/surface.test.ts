@@ -12,22 +12,22 @@ const VALUES = [
   'RESOLVED_VIRTUAL_ID',
   'SOURCE_FILE_RE',
   'STATE_FILE',
+  'approveAsAgent',
   'check',
   'clearDrafts',
-  'clientCatalogs',
   'clientModules',
   'collectOrigins',
-  'collisionEntries',
   'counted',
   'createDevReporter',
   'createSourceFilter',
   'doctor',
+  'draftDoubts',
   'effectiveDrafts',
   'extractProject',
+  'formatAgentApproval',
   'formatCheckResult',
   'formatCheckWarnings',
   'formatCliError',
-  'formatCollision',
   'formatDoctorEntry',
   'formatDoctorHealth',
   'formatFinding',
@@ -36,8 +36,6 @@ const VALUES = [
   'formatTranslateFailures',
   'formatWrapResult',
   'generateDts',
-  'generateLocaleModule',
-  'generateRuntimeModule',
   'init',
   'isTransformTarget',
   'loadCatalogs',
@@ -46,13 +44,9 @@ const VALUES = [
   'loadState',
   'loadVirtualModule',
   'markDrafts',
-  'mergeTranslations',
-  'needsIcu',
-  'needsRelative',
   'outdatedTranslations',
   'parseCatalog',
   'parseState',
-  'pruneCatalogs',
   'readCatalog',
   'readState',
   'recordTranslations',
@@ -73,8 +67,9 @@ const VALUES = [
   'targetLocales',
   'transformCode',
   'transformSource',
-  'translateCatalogs',
   'translateProject',
+  'triageLocale',
+  'unreadDrafts',
   'updateState',
   'validateMessage',
   'validatePair',
@@ -87,6 +82,9 @@ const VALUES = [
 ];
 
 const TYPES = [
+  'AgentApproval',
+  'AgentApprovals',
+  'AgentRead',
   'BrokenEntry',
   'BundleConfig',
   'Catalog',
@@ -105,6 +103,7 @@ const TYPES = [
   'Finding',
   'Fingerprints',
   'GlossaryEntry',
+  'HeldDraft',
   'Host',
   'InitOptions',
   'InitResult',
@@ -118,7 +117,7 @@ const TYPES = [
   'RenderSiteOptions',
   'RenderSiteResult',
   'ResolvedConfig',
-  'RuntimeModuleOptions',
+  'ReviewMode',
   'SourceSite',
   'State',
   'StatusResult',
@@ -128,16 +127,18 @@ const TYPES = [
   'TransformResult',
   'TranslateConfig',
   'TranslateFailure',
-  'TranslateOptions',
   'TranslateProgress',
   'TranslateProjectOptions',
   'TranslateProjectResult',
   'TranslateProvider',
   'TranslateRequest',
-  'TranslateResult',
   'TranslationWrite',
   'TreeOptions',
+  'TriageReason',
+  'TriageResult',
+  'TriageSignal',
   'UnknownEntry',
+  'UnreadDrafts',
   'VerbalyConfig',
   'WrapBlocked',
   'WrapEntry',
@@ -175,6 +176,13 @@ describe('public surface', () => {
 
   it('keeps the declared values and the delivered values in agreement', () => {
     expect(declared().values).toEqual(Object.keys(compiler).sort());
+  });
+
+  // the README says nothing else is public, so an export it leaves out is one it denies
+  it('names every one of them in the README', () => {
+    const readme = readFileSync(join(import.meta.dirname, '..', 'README.md'), 'utf8');
+    const listed = readme.split('The package exports two layers')[1]!;
+    expect([...VALUES, ...TYPES].filter((name) => !listed.includes(`\`${name}\``))).toEqual([]);
   });
 
   it('keeps the extraction internals out of the surface', () => {

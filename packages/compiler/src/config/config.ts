@@ -53,6 +53,9 @@ export interface RenderConfig {
   inlineCatalog?: boolean;
 }
 
+// who may call a machine translation good: a person, or the agent that works for them as well
+export type ReviewMode = 'person' | 'agent';
+
 export interface VerbalyConfig {
   root?: string;
   dir?: string;
@@ -65,6 +68,7 @@ export interface VerbalyConfig {
   exclude?: string[];
   dts?: string | false;
   translate?: TranslateConfig;
+  review?: ReviewMode;
   render?: RenderConfig;
   bundle?: BundleConfig;
   trailingSlash?: TrailingSlash;
@@ -84,6 +88,7 @@ export interface ResolvedConfig {
   exclude: string[];
   dts: string | false;
   translate: TranslateConfig;
+  review: ReviewMode;
   render: RenderConfig;
   bundle: BundleConfig;
   host: Host | undefined;
@@ -133,11 +138,23 @@ export function resolveConfig(config: VerbalyConfig = {}): ResolvedConfig {
           ? false
           : defaultTypesPath(root, host),
     translate: config.translate ?? {},
+    review: reviewMode(config.review),
     render: config.render ?? {},
     bundle: config.bundle ?? {},
     host,
     trailingSlash: config.trailingSlash,
   };
+}
+
+// a word it does not know never lets an agent approve, and it is said instead of ignored
+function reviewMode(written: unknown): ReviewMode {
+  if (written !== undefined && written !== 'person' && written !== 'agent') {
+    const said = JSON.stringify(written);
+    warnOnce(
+      `review is ${said} in your verbaly config, so a person approves: use 'agent' or 'person'`,
+    );
+  }
+  return written === 'agent' ? 'agent' : 'person';
 }
 
 const CONFIG_FILES = [
@@ -221,6 +238,17 @@ export function strangerLocales(
       `create ${unknown.map((locale) => `${dir}/${locale}.json`).join(', ')} holding {}`;
   const names = unknown.map((locale) => `"${locale}"`).join(', ');
   return `[verbaly] ${said} names ${names}, and this project has ${cfg.locales.join(', ')}\n    fix: check the spelling, or ${start} to start a new language`;
+}
+
+// the language a translation goes into: one of the project's, never the one it is written in
+export function oneTarget(cfg: ResolvedConfig, locale: string): void {
+  const typo = strangerLocales(cfg, 'locale', [locale]);
+  if (typo) throw new Error(typo);
+  if (locale === cfg.sourceLocale) {
+    throw new Error(
+      `[verbaly] "${locale}" is not a language this project translates into (${targetLocales(cfg).join(', ') || 'none yet'})`,
+    );
+  }
 }
 
 // non-source locales a command may write to; the ones a caller names have to be the project's

@@ -8,6 +8,8 @@ import {
   recordTranslations,
   resolveConfig,
   saveDrafts,
+  saveState,
+  stableKey,
 } from '@verbaly/compiler';
 import type { ResolvedConfig } from '@verbaly/compiler';
 import { buildState } from '../../src/project/state';
@@ -107,6 +109,22 @@ describe('keeping a translation of an older text', () => {
   });
 
   // the panel may be minutes old: a key that is not outdated any more is never stamped again
+  it('undoes to what an agent had approved, when the text it kept was one of those', async () => {
+    const cfg = { ...params(), review: 'agent' as const };
+    const entries = [{ key: 'greet', text: 'Hola {name}' }];
+    recordTranslations(cfg, { greet: 'Hey {name}' }, [{ locale: 'es', entries, draft: true }]);
+    const state = loadState(cfg);
+    const approvedByAgent = { es: { greet: stableKey('Hola {name}') } };
+    saveState(cfg, { ...state, approvedByAgent });
+    const before = loadState(cfg);
+
+    const { keys, undo } = await keepOutdated(cfg, 'es', ['greet']);
+    expect(keys).toEqual(['greet']);
+    expect(loadState(cfg).approvedByAgent).toBeUndefined();
+    unkeep(cfg, 'es', undo);
+    expect(loadState(cfg)).toEqual(before);
+  });
+
   it('keeps only what is outdated right now', async () => {
     const cfg = outdated();
     const before = loadState(cfg);
@@ -229,13 +247,23 @@ describe('writeMessage reads the text that ships (0.68.0)', () => {
 describe('approve', () => {
   it('approves one key', () => {
     const cfg = project({ es: ['hello', 'bye'] });
-    expect(approve(cfg, 'es', ['hello'])).toEqual({ locale: 'es', approved: 1, keys: ['hello'] });
+    expect(approve(cfg, 'es', ['hello'])).toEqual({
+      locale: 'es',
+      approved: 1,
+      keys: ['hello'],
+      byAgent: {},
+    });
     expect(loadDrafts(cfg)).toEqual({ es: ['bye'] });
   });
 
   it('approves the whole locale when no keys are given', () => {
     const cfg = project({ es: ['hello', 'bye'], de: ['hello'] });
-    expect(approve(cfg, 'es')).toEqual({ locale: 'es', approved: 2, keys: ['hello', 'bye'] });
+    expect(approve(cfg, 'es')).toEqual({
+      locale: 'es',
+      approved: 2,
+      keys: ['hello', 'bye'],
+      byAgent: {},
+    });
     expect(loadDrafts(cfg)).toEqual({ de: ['hello'] });
   });
 
@@ -296,6 +324,7 @@ describe('undo, because the flag records who wrote the text', () => {
       locale: 'es',
       approved: 1,
       keys: ['hello'],
+      byAgent: {},
     });
   });
 

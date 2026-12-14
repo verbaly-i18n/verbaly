@@ -41,7 +41,11 @@ export interface StudioApi {
   // back to what `undo` says, or to the last commit without it
   restore(locale: string, key: string, was: string, undo?: Before): Promise<Answer<PutResult>>;
   approve(locale: string, texts: Texts): Promise<Answer<ApproveResult>>;
-  unapprove(locale: string, keys: string[]): Promise<Answer<ApproveResult>>;
+  unapprove(
+    locale: string,
+    keys: string[],
+    byAgent: Record<string, string>,
+  ): Promise<Answer<ApproveResult>>;
   // a translation of an older text that still holds, and back with what keeping it answered
   keep(locale: string, texts: Texts): Promise<Answer<KeepResult>>;
   unkeep(locale: string, undo: KeptBefore): Promise<Answer<KeepResult>>;
@@ -70,7 +74,8 @@ export function serverApi(token: string): StudioApi {
       }),
     restore: (locale, key, was, undo) => post('/api/restore', { locale, key, was, undo }),
     approve: (locale, texts) => post('/api/approve', { locale, keys: Object.keys(texts), texts }),
-    unapprove: (locale, keys) => post('/api/approve', { locale, keys, undo: true }),
+    unapprove: (locale, keys, byAgent) =>
+      post('/api/approve', { locale, keys, byAgent, undo: true }),
     keep: (locale, texts) => post('/api/keep', { locale, keys: Object.keys(texts), texts }),
     unkeep: (locale, undo) => post('/api/keep', { locale, undo }),
     extract: () => ask(token, '/api/extract', { method: 'POST' }),

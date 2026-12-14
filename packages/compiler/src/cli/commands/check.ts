@@ -1,5 +1,5 @@
 import { loadCatalogs } from '../../catalog/catalog';
-import { effectiveDrafts } from '../../catalog/state';
+import { unreadDrafts } from '../../catalog/state';
 import { loadState, readState, type State } from '../../catalog/lock';
 import type { ResolvedConfig } from '../../config/config';
 import { check } from '../../gate/check';
@@ -26,7 +26,7 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
   const state = checkState(cfg, values.drafts === true || values.outdated === true);
   const result = check(cfg, catalogs, registry, state.fingerprints);
   // opt-in: unreviewed machine translations and outdated ones block the merge too
-  const unreviewed = values.drafts ? effectiveDrafts(state.drafts, catalogs) : {};
+  const unreviewed = values.drafts ? unreadDrafts(cfg, catalogs, state).waiting : {};
   const outdated = values.outdated ? result.outdated : [];
   const gated = { outdatedFails: values.outdated === true };
   // the annotations carry both severities, so they print whether the gate passes or not

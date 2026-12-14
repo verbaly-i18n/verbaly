@@ -1,7 +1,6 @@
 import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
 import {
   check,
-  effectiveDrafts,
   extractProject,
   formatCheckResult,
   formatCheckWarnings,
@@ -9,6 +8,7 @@ import {
   loadState,
   readState,
   relativeCheck,
+  unreadDrafts,
 } from '@verbaly/compiler';
 import { z } from 'zod';
 import {
@@ -31,10 +31,7 @@ export function registerMissing(server: McpServer, ctx: ToolContext): void {
         'The gate `verbaly check` runs in CI, as lists: missing translations, unknown keys, keys written with two texts (collisions: every place shows the first text) and translations that cannot render what the source renders. A dropped {param}, a lost rich tag or a flattened plural block is that last kind. Warnings never fail the gate and are listed too: an incomplete plural set for the locale, keys only a translation has (extra), texts the code and the source catalog disagree on (divergent: the text in the code ships) and translations written for an older source text (outdated). With drafts set, it also lists the machine translations awaiting review. Read-only. For counts use verbaly_status, to review drafts with their source text verbaly_drafts, and for setup problems verbaly_doctor.',
       inputSchema: {
         root: rootInput,
-        drafts: z
-          .boolean()
-          .optional()
-          .describe('Also list machine translations awaiting human review'),
+        drafts: z.boolean().optional().describe('Also list machine translations awaiting review'),
       },
       outputSchema: {
         ok: z.boolean().describe('Whether `verbaly check` would pass (warnings never fail it)'),
@@ -85,7 +82,7 @@ export function registerMissing(server: McpServer, ctx: ToolContext): void {
         ? { state: loadState(cfg), problem: undefined }
         : readState(cfg);
       const result = check(cfg, catalogs, registry, state.fingerprints);
-      const unreviewed = drafts ? byLocale(effectiveDrafts(state.drafts, catalogs)) : [];
+      const unreviewed = drafts ? byLocale(unreadDrafts(cfg, catalogs, state).waiting) : [];
 
       const lines: string[] = [];
       if (!result.ok) lines.push(formatCheckResult(result, cfg.root));

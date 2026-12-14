@@ -82,6 +82,17 @@ function segment(raw: string | undefined, what: string): string {
 
 // two fingerprints with a dot between them: nothing else is ever a stamp in the lock
 const STAMP = /^[\w-]{8}[.][\w-]{8}$/;
+// and one alone is the text an agent approved
+const PRINT = /^[\w-]{8}$/;
+
+// the approvals of an agent an undo hands back: anything that is not one is left out
+function printsOf(value: unknown): Record<string, string> {
+  const out: Record<string, string> = Object.create(null);
+  for (const [key, print] of Object.entries(textsOf(value) ?? {})) {
+    if (PRINT.test(print)) out[key] = print;
+  }
+  return out;
+}
 
 function strings(value: unknown): string[] {
   return Array.isArray(value) ? value.filter((k): k is string => typeof k === 'string') : [];
@@ -89,12 +100,16 @@ function strings(value: unknown): string[] {
 
 // what a keep answered, handed back: anything else would write the lock by hand
 function keptBefore(value: unknown): KeptBefore {
-  const { stamps, drafts } = (value ?? {}) as { stamps?: unknown; drafts?: unknown };
+  const { stamps, drafts, approved } = (value ?? {}) as Partial<Record<keyof KeptBefore, unknown>>;
   const entries = typeof stamps === 'object' && stamps !== null ? Object.entries(stamps) : [];
   if (!entries.length || !entries.every(([, s]) => typeof s === 'string' && STAMP.test(s))) {
     throw badRequest('undoing needs the "undo" that keeping answered');
   }
-  return { stamps: stamps as Record<string, string>, drafts: strings(drafts) };
+  return {
+    stamps: stamps as Record<string, string>,
+    drafts: strings(drafts),
+    approved: printsOf(approved),
+  };
 }
 
 // the texts the panel showed, by key: anything that is not a text is a caller that sent none
@@ -107,12 +122,14 @@ function textsOf(value: unknown): Record<string, string> | undefined {
 
 // what a write answered in `undo`, handed back: a stamp that is not one never reaches the lock
 function beforeOf(value: unknown): Before {
-  const { text, draft, stamp } = (value ?? {}) as Partial<Record<keyof Before, unknown>>;
-  const fine = stamp === undefined || (typeof stamp === 'string' && STAMP.test(stamp));
-  if (typeof text !== 'string' || typeof draft !== 'boolean' || !fine) {
+  const { text, draft, stamp, approved } = (value ?? {}) as Partial<Record<keyof Before, unknown>>;
+  const fits = (print: unknown, shape: RegExp): print is string | undefined =>
+    print === undefined || (typeof print === 'string' && shape.test(print));
+  const fine = typeof text === 'string' && typeof draft === 'boolean';
+  if (!fine || !fits(stamp, STAMP) || !fits(approved, PRINT)) {
     throw badRequest('undoing needs the "undo" that the write answered');
   }
-  return { text, draft, stamp };
+  return { text, draft, stamp, approved };
 }
 
 // One page, JSON on every route: a framework would only add a dependency to a local tool.
@@ -224,7 +241,7 @@ export function createStudioApp(
           : undefined;
         if (body.undo === true) {
           if (!keys?.length) throw badRequest('undoing needs the "keys" it should put back');
-          send(res, 200, unapprove(cfg, body.locale, keys));
+          send(res, 200, unapprove(cfg, body.locale, keys, printsOf(body.byAgent)));
           return;
         }
         send(res, 200, approve(cfg, body.locale, keys, textsOf(body.texts)));

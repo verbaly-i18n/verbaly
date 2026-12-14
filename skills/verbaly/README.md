@@ -1,6 +1,6 @@
 # Verbaly for coding agents
 
-This folder is the Verbaly Agent Skill, and also the Verbaly plugin for Claude Code and for Cursor, with the same skill and the same server in both. It teaches an agent the i18n cycle of a project that uses [Verbaly](https://github.com/verbaly-i18n/verbaly): write the text in the code, extract it, check what is missing or broken, and translate. Machine translations are saved as drafts, and only a person can approve them.
+This folder is the Verbaly Agent Skill, and also the Verbaly plugin for Claude Code and for Cursor, with the same skill and the same server in both. It teaches an agent the i18n cycle of a project that uses [Verbaly](https://github.com/verbaly-i18n/verbaly): write the text in the code, extract it, check what is missing or broken, and translate. Machine translations are saved as drafts, and a person approves them. An agent approves its own work only where `verbaly.config` says `review: 'agent'`, and `verbaly.lock` records it as an agent's.
 
 ## What it runs
 

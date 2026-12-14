@@ -46,6 +46,7 @@ Options:
   --drafts           also fail on unreviewed machine translations (check)
   --outdated         also fail on translations written for an older source text (check)
   --approve          accept what review lists, drafts and outdated, or only the keys given (review)
+  --agent            with --approve and the keys, an agent approves them itself (needs review: 'agent')
   --reporter <name>  failure format: text (default) or github annotations (check)
   --model <id>       model override for the claude provider (translate)
   --dry-run          list what would happen, write nothing (translate, import, extract)
@@ -146,7 +147,7 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
   status: ['json'],
   check: ['reporter', 'drafts', 'outdated'],
   translate: ['model', 'dry-run'],
-  review: ['approve', 'locale'],
+  review: ['approve', 'agent', 'locale'],
   export: ['format', 'out', 'missing'],
   import: ['locale', 'overwrite', 'dry-run', 'draft'],
   pseudo: ['locale'],

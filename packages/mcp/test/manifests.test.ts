@@ -199,6 +199,12 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     }
   });
 
+  it('shows three things a person can ask, as the directory asks of every listing', () => {
+    const readme = readFileSync(join(repo, DIRECTORY, 'README.md'), 'utf8');
+    const asked = readme.split('## What you can ask')[1]?.split('\n## ')[0] ?? '';
+    expect(asked.match(/^- ".+"$/gm)?.length).toBeGreaterThanOrEqual(3);
+  });
+
   it('says what it runs, in a README the directory accepts', () => {
     expect(proseWords(DIRECTORY)).toBeGreaterThanOrEqual(40);
     const readme = readFileSync(join(repo, DIRECTORY, 'README.md'), 'utf8');
@@ -231,6 +237,18 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
       expect(skill).toContain(`\`verbaly ${line}\``);
       for (const [flag] of line.matchAll(/--[a-z]+/g)) expect(args).toContain(flag);
     }
+  });
+
+  it('lets an agent approve only where a person asked, with the command and the line that exist', () => {
+    const skill = readFileSync(join(repo, DIRECTORY, 'SKILL.md'), 'utf8');
+    const run = readFileSync(join(repo, 'packages/compiler/src/cli/run.ts'), 'utf8');
+    const config = readFileSync(join(repo, 'packages/compiler/src/config/config.ts'), 'utf8');
+    expect(skill).toContain('Add it only when the person asks you to approve for them');
+    expect(skill).toContain('Being asked to translate is not being asked to approve');
+    expect(skill).toContain("`review: 'agent'`");
+    expect(config).toContain("ReviewMode = 'person' | 'agent'");
+    expect(skill).toContain('`verbaly review <keys> --locale es --approve --agent`');
+    expect(run).toMatch(/review: \['approve', 'agent', 'locale'\]/);
   });
 
   it('names the icon its listing shows: a square PNG from 512 to 2048 px, under 2 MB', () => {
