@@ -8,6 +8,84 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.94.0] · 2026-12-13
+
+**Your coding agent can approve its own translations, if your project says so.** It reads each one again first, and whatever looks doubtful waits for you. Breaking: only for a tool of your own built on the compiler, see "Before you update".
+
+### Highlights
+
+- **Turn it on with one line.** Add `review: 'agent'` to your settings, or ask your agent to do it. Without that line, a person approves, as until now.
+- **Doubtful texts stay for you.** A number or a link that changed is never approved by the agent, and you get the reason.
+- **See who approved each text.** Verbaly Studio lists the ones your agent approved apart from the ones a person read.
+- **Go back whenever you want.** Take the line out, and those texts wait for a person again.
+- **Before you update:** if you wrote your own tool on top of the Verbaly compiler, ten of its functions are gone. The full changelog names what to use instead of each one.
+
+### Added
+
+- **`review: 'person' | 'agent'` in `verbaly.config` (`@verbaly/compiler`).** `person` is the default. A value it does not know counts as `person`, with a warning.
+- **`verbaly_approve` (`@verbaly/mcp`).** It takes a language and the keys, each with the words the agent read. Without `review: 'agent'` it answers with an error that names the line and the file. It leaves as drafts the ones with a doubt (`held`, with the reasons) and the ones whose text changed since (`changed`).
+- **`verbaly review <keys> --locale <language> --approve --agent` (`@verbaly/compiler`)**, the same for an agent with no MCP server. It always names the keys, and one language at a time.
+- **What counts as a doubt (`@verbaly/compiler`).** A number, a link or a `<code>` that changed, one source text translated two ways, a text still in the source language when others translated it, a translation that cannot render what the source renders, and one written for an older source text. They are the signals Studio already showed, now in the compiler, so Studio and the MCP server read the same ones. `verbaly_drafts` lists them in `doubts`, whoever approves.
+- **`approvedByAgent` in `verbaly.lock` (`@verbaly/compiler`)**: the fingerprint of the words an agent approved, by language and key. The key stays in `drafts`, as no person read it. Writing the text again, with the same words too, or editing the catalog by hand asks for a new approval.
+- **A state of its own in Studio (`@verbaly/studio`)**: "approved by an agent". It does not count among what needs you, it is folded like what is ready, and reading it there makes it yours. Every undo gives the approval back exactly.
+- **Exports of `@verbaly/compiler`:** `approveAsAgent`, `formatAgentApproval`, `draftDoubts`, `triageLocale` and `unreadDrafts`, with their types.
+
+### Changed
+
+- **`verbaly status`, `verbaly review` and `verbaly check --drafts` (`@verbaly/compiler`)** tell what waits for a person from what an agent approved. `status` counts it apart (`approvedByAgent` in `--json`), `review` says how many there are and leaves them out, and `check --drafts` accepts them, only where the config says `review: 'agent'`.
+- **The request Studio writes for your agent (`@verbaly/studio`)** asks it to read again and approve where the project allows it, and still says not to approve anywhere else.
+- **The skill, the section `init` writes and the tool descriptions** say who approves: a person, or the agent where the config says so. An agent adds the line only when the person asks it to approve, and tells them. Being asked to translate is not being asked to approve.
+- **`verbaly://config` answers `review` (`@verbaly/mcp`)**, so an agent knows before it asks.
+- **Dependencies:** `minimatch` 11.0.13, for development.
+
+### Removed
+
+All from `@verbaly/compiler`. No package of ours used them, nor the website, and each was a loose piece of a job that has one whole function.
+
+- `translateCatalogs` and `mergeTranslations`, with the types `TranslateOptions` and `TranslateResult`: use `translateProject`. By hand, they saved a machine's text without marking it as a draft.
+- `clientCatalogs`, `needsIcu`, `needsRelative`, `generateRuntimeModule` and `generateLocaleModule`, with the type `RuntimeModuleOptions`: use `clientModules`.
+- `collisionEntries` and `formatCollision`: use `check` and `formatFinding`.
+- `pruneCatalogs`: use `syncProject` with `prune`.
+
+### Fixed
+
+- **`verbaly review` refused a key that opens with a dash (`@verbaly/compiler`)**, as one generated key in 64 does: it read it as an option. One that opens with two dashes still goes after `--`.
+- **Keeping an outdated translation is a reading (`@verbaly/compiler`)**: `verbaly review --approve` over the list also settles one an agent had approved.
+- **A text with a very long run of punctuation after a link (`@verbaly/studio`)** took seconds to read: 120 000 signs, 9 s. The time now grows with the text. CodeQL found it when the code moved to the compiler.
+- **The request for an agent (`@verbaly/studio`)** said "Problem:" and nothing else for a text that had none.
+- **The list of what `@verbaly/compiler` exports, in its README**, left out `parseState` and the type `ClientModules`. `surface.test.ts` now holds the list to the code.
+
+### Notes
+
+- **Why a line in the config and not a word in the chat.** No tool can check what was said in a chat. A line in a file is seen by everyone on the project, shows up in the diff, and takes effect for the gate, the server and Studio at once. Asking in words works too: the agent adds the line.
+- **Approving never changed what a visitor sees.** A build ships a draft as it ships any text. What an approval changes is the list of what waits and `verbaly check --drafts`.
+- **What an agent could do before.** With a shell it could already run `verbaly review --approve`, and the lock looked the same as if a person had read the text. Now an agent has a way to say it was the agent.
+- **Safe with an older Verbaly.** The format of `verbaly.lock` did not move. 0.93.0 drops the field it does not know when it saves, and the text goes back to waiting for a person: never to read by one.
+- **How many doubts there are** (the catalogs of verbaly-web, 2 131 texts): 21 in Spanish with Portuguese as the other reviewed language and 20 the other way round, about one in a hundred; 15 and 19 with no other language reviewed.
+- **The eval of the skill** (`pnpm eval:skill`, Sonnet, three runs per arm, 54 runs, 3.41 USD at list price): every one of the nine cases scores 1.00 with the plugin. The new one, `approve-yourself`, scores 0.50 without it: with the plugin the agent adds the line, approves in a second step and says so, three times out of three. In the two cases where nobody asks for it, it neither adds the line nor approves. The 27 runs with the plugin cost 1.99 USD. `SKILL.md` goes from 11 254 to 12 593 bytes.
+- **The plugin for Anthropic's directory** now shows three things a person can ask, which its policy wants of every listing, held by `manifests.test.ts`. The directory refused 0.93.0 because earlier versions did not pass, and says a new version alone may be refused too: the appeal is on that version, and the directory follows its tag.
+- **The review** of the whole diff found one more: approving again a text that had a doubt by then answered `held` while the lock said approved. It answers what the lock says.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 35.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.49 KB, a real app 6.38 KB, devtools 1.60 KB and every export 8.25 KB, as in 0.93.0.
+- **Tests:** 2 485 under `pnpm test` and 1 skipped on Windows (the permissions pin), 44 more than 0.93.0 (2 441), and the same on Linux with Node 22. **2 489 under `pnpm coverage`** and 1 skipped, on Linux with Node 24, with 96.95% of lines covered (0.93.0: 96.88%).
+- **Bench:** 17.7x, 8.9x, 3.8x and 3.0x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 9.3 million lookups a second (0.93.0: 21.9x, 8.6x, 5.7x and 3.6x at 8.4 million; the runtime's bytes did not move). The build receipt at 200 modules +159 ms, at 1 500 modules +787 ms with the scan at 407 ms (0.93.0: +147 and +970 ms, scan 493 ms).
+- **The differential** (0.93.0 from npm against this build): nothing differs on verbaly-web (6 507 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.2, React 19.3.1, Vue 3.5.47, Svelte 5.60.2, SvelteKit 3.5.2, Next 16.5.1 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.1.
+- **Dependencies:** `pnpm outdated -r` empty and `pnpm audit` clean.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`). **Real consumers from those tarballs:** verbaly-web builds and passes its `check`, the portfolio passes `verbaly check`, `next build` and `tsc`, a project installed with npm approves as an agent and Studio shows it apart, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, the MCP bin lists its tools in the order of the cycle, and `verbaly translate` marks its drafts. The linter of tool descriptions (`mcp-tdqs`) gives no error and two guesses about a cheaper tool, one of them new, for `verbaly_approve`.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.94.0 block with five highlights.
+- **`docs/guide/agents`:** who approves (the keys of row W-AGT: `p_three`, `p_agents_file`, `h_review`, `p_review`, `callout_title`, `callout_body`, `td_t_write_drafts`), a part on `review: 'agent'` with its three steps, and `verbaly_approve` in the table of tools (`src/data/tools.ts`), after `verbaly_drafts`. `verbaly_drafts` now gives `doubts`.
+- **`docs/guide/studio`:** `approve_title` and `approve_body`, and the state "approved by an agent".
+- **`docs/guide/translators`** (`p_machine_agent_end`), `docs/guide/troubleshooting` and `docs/init/start`: wherever they say that only a person approves.
+- **`docs/reference/cli`** (`src/data/cli.ts`): `--agent` in `review`, what `status` and `check --drafts` count, and `review` among the config options wherever the page lists them.
+- **`llms.txt.ts`:** the lines on approving.
+- **The home:** the lead of the agents section, the agents scene (`src/pages/_home/`) and `VNavStudio`, reviewed together: they say or draw that a person approves.
+- **`public/.well-known/agent-skills/verbaly/`** takes the new copy of the skill.
+- **If a page lists the compiler's exports:** the ten that left and the five that came.
+
 ## [0.93.0] · 2026-12-13
 
 **Studio shows what your coding agent writes while it is open.** Its three screens tell you what needs you in each language, what changed since your last commit and whether your project is set up. Breaking: nothing.
