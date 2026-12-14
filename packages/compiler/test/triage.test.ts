@@ -129,6 +129,24 @@ describe('triage cannot be crashed or muted by its own data', () => {
   });
 });
 
+describe('the punctuation after a number or a url', () => {
+  it('is no part of it, whichever it is and however many there are', () => {
+    const source = { a: 'See https://verbaly.dev/docs', b: 'It takes 5' };
+    for (const end of ['.', ',', ';', ':', '!', '?', ')', ']', '?!).']) {
+      const target = { a: `Mira https://verbaly.dev/docs${end}`, b: `Tarda 5${end}` };
+      expect(triage({ source, target, reviewed: [] }), end).toEqual({});
+    }
+  });
+
+  // Proved able to fail with the regex it was: nine seconds for this one text.
+  it('is read once, however long the run of it is', () => {
+    const url = `https://verbaly.dev/${'!'.repeat(120_000)}x`;
+    const started = performance.now();
+    expect(triage({ source: { a: url }, target: { a: url }, reviewed: [] })).toEqual({});
+    expect(performance.now() - started).toBeLessThan(2_000);
+  });
+});
+
 describe('the two measured false positives, each pinned by the case that produced it', () => {
   // Every digits hit on this project's own site was one of these two, 10 of 10, all correct text.
   it('ignores the punctuation that follows a number', () => {

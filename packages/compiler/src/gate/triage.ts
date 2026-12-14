@@ -37,8 +37,13 @@ function same(a: string[], b: string[]): boolean {
   return a.length === b.length && a.every((v, i) => v === b[i]);
 }
 
-// A number or a url at the end of a clause takes the punctuation with it, and that is not a signal.
-const trimPunct = (v: string) => v.replace(/[.,;:!?)\]]+$/, '');
+// Read from the end: a regex tries every run of them again, and a catalog can hold any text.
+function trimPunct(v: string): string {
+  let end = v.length;
+  while (end > 0 && '.,;:!?)]'.includes(v[end - 1]!)) end -= 1;
+  return v.slice(0, end);
+}
+
 // A separator is idiomatic (3.09 is 3,09 in Spanish); canonizing keeps 1.5 apart from 15.
 const bareDigits = (v: string) => trimPunct(v).replaceAll(/[.,]/g, '.');
 
