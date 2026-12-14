@@ -112,7 +112,7 @@ Studio serves your project over localhost: what is missing, what is broken, what
 |                           | **Verbaly**                                  | i18next                                 | Lingui                              | Paraglide                          |
 | ------------------------- | -------------------------------------------- | --------------------------------------- | ----------------------------------- | ---------------------------------- |
 | Type-safe keys & params   | ✅ Inferred from your text                   | Built in, from a declaration file       | Text in code, no keys to mistype    | A typed function per message       |
-| Runtime size (gzip)       | ✅ 3.49 KB, zero deps (6.38 with DOM + urls) | 15.5 KB (22.1 with React)               | 2.3 KB (4.4 with React)             | compiled, no shared runtime        |
+| Runtime size (gzip)       | ✅ 3.49 KB, zero deps (6.38 with DOM + urls) | 16.3 KB (23.1 with React)               | 2.4 KB (4.4 with React)             | compiled, no shared runtime        |
 | Key maintenance           | ✅ None, auto-extracted                      | Written by hand, synced by its CLI      | Extract → compile step              | By hand                            |
 | Dynamic / CMS content     | ✅ Real runtime path                         | Yes                                     | Yes                                 | Best with keys known at build time |
 | Plain HTML (no framework) | ✅ DOM interpreter                           | With a jQuery plugin                    | ❌                                  | ❌                                 |
@@ -122,7 +122,7 @@ Studio serves your project over localhost: what is missing, what is broken, what
 | Coding agents             | ✅ MCP server + skill                        | Skill, hosted MCP (Locize)              | Skills + plugin                     | ❌                                 |
 | Maturity & ecosystem      | Pre-1.0: the API can still change            | Proven at scale, modules for everything | Stable, standard PO for translators | Stable, with the inlang tools      |
 
-Every cell about another tool is the best true thing its own documentation says, read on 2026-11-15 (i18next 27.1.2, Lingui 6.12.0, Paraglide 3.2.2). Sizes are min+gzip of what an app imports, with React external, measured the same day with the same method. The same table is on [verbaly.dev](https://verbaly.dev/#compare).
+Every cell about another tool is the best true thing its own documentation says, read on 2026-11-15 (i18next 27.1.2, Lingui 6.12.0, Paraglide 3.2.2). Sizes are min+gzip of what an app imports, with React external, measured on 2026-12-14 with the same method (i18next 27.2.12, Lingui 6.13.0). The same table is on [verbaly.dev](https://verbaly.dev/#compare).
 
 ## Coding agents
 

@@ -93,7 +93,7 @@ export function createVerbalyMcp(options: VerbalyMcpOptions = {}): McpServer {
     {
       title: 'Locale catalog',
       description:
-        'Every message of one locale, keyed the way the runtime sees them: a nested catalog arrives flattened, a text the code owns reads as the code has it, and an empty value means untranslated. This is the only way to read what a message actually says.',
+        'Every message of one locale, keyed the way the runtime sees them: a nested catalog arrives flattened, a text the code owns reads as the code has it, and an empty value means untranslated. The tools show only the texts that need work: read this to know what a screen says, or to find a message by its words.',
       mimeType: 'application/json',
     },
     async (uri, { locale }) => {
