@@ -109,7 +109,7 @@ Via the `verbaly` key in `nuxt.config` or inline module options (fully typed in 
 - The page of a language has a route name of its own: `about` is `/about`, and `about___es` is `/es/about`. An app that already has its own language folder (`pages/[[locale]]/`) keeps its routes as they are, and so does an address it already answers.
 - Your `routeRules` cover each language too: a rule on `/admin/**` also holds on `/es/admin/**`. A middleware of your own that compares `to.path` or `to.name` has to count the language: `stripLocalePath({ supported: locales, path: to.path })` from `verbaly` gives the address without it.
 - No dependency on `nuxt` or `@nuxt/kit`: the module is typed structurally; the only moving parts are core primitives (`resolveRequestLocale`) and the generated `createRequestInstance`.
-- For fully static sites (`nuxi generate`), consider [`verbaly render`](https://www.npmjs.com/package/@verbaly/compiler) for pre-translated output per locale.
+- `nuxi generate` writes every page in every language when your URLs carry it.
 
 ## 📚 Docs
 
