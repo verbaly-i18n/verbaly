@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
 import { createVerbaly } from '../src/instance';
 import { parse } from '../src/parse';
@@ -104,8 +104,8 @@ beforeAll(() => {
 afterAll(() => warn.mockRestore());
 
 describe('parser properties (never crash)', () => {
-  it('parse accepts any string and returns nodes', () => {
-    fc.assert(
+  it('parse accepts any string and returns nodes', async () => {
+    await fc.assert(
       fc.property(MESSAGE, (message) => {
         const nodes = parse(message);
         expect(Array.isArray(nodes)).toBe(true);
@@ -113,7 +113,7 @@ describe('parser properties (never crash)', () => {
     );
   });
 
-  it('parseTags accepts any string and returns a tag tree', () => {
+  it('parseTags accepts any string and returns a tag tree', async () => {
     const walk = (nodes: TagNode[]): void => {
       for (const node of nodes) {
         if (typeof node === 'string') continue;
@@ -121,15 +121,15 @@ describe('parser properties (never crash)', () => {
         walk(node.children);
       }
     };
-    fc.assert(
+    await fc.assert(
       fc.property(MESSAGE, (message) => {
         walk(parseTags(message));
       }),
     );
   });
 
-  it('t returns a string for any catalog message and any params', () => {
-    fc.assert(
+  it('t returns a string for any catalog message and any params', async () => {
+    await fc.assert(
       fc.property(MESSAGE, PARAMS, (message, params) => {
         const v = createVerbaly({ locale: 'en', messages: { en: { m: message } } });
         const out = v.t('m', params as never);
@@ -139,9 +139,9 @@ describe('parser properties (never crash)', () => {
   });
 
   // every run reaches Intl: a random message with a random param only rarely would
-  it('t returns a string in any locale, a tag Intl cannot read included', () => {
+  it('t returns a string in any locale, a tag Intl cannot read included', async () => {
     const message = '{n:number} {n | one: # a | other: # b} {d:date} {d:time} {l:list} {n}';
-    fc.assert(
+    await fc.assert(
       fc.property(LOCALE, fc.double(), (locale, n) => {
         const v = createVerbaly({ locale, messages: { [locale]: { m: message } } });
         const out = v.t('m', { n, d: new Date(0), l: ['a', 'b'] } as never);
@@ -150,17 +150,17 @@ describe('parser properties (never crash)', () => {
     );
   });
 
-  it('the tagged template returns a string for any value', () => {
+  it('the tagged template returns a string for any value', async () => {
     const v = createVerbaly({ locale: 'en' });
-    fc.assert(
+    await fc.assert(
       fc.property(TAGGED_VALUE, (value) => {
         expect(typeof v.t`a${value}b`).toBe('string');
       }),
     );
   });
 
-  it('t is deterministic: the same message and params format twice identically', () => {
-    fc.assert(
+  it('t is deterministic: the same message and params format twice identically', async () => {
+    await fc.assert(
       fc.property(MESSAGE, PARAMS, (message, params) => {
         const v = createVerbaly({ locale: 'en', messages: { en: { m: message } } });
         expect(v.t('m', params as never)).toBe(v.t('m', params as never));

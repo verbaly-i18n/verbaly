@@ -152,7 +152,6 @@ Inside a `'use cache'` function there, pass the language: `getT({ locale })`.
 
 ```tsx
 // app/[locale]/layout.tsx
-import { notFound } from 'next/navigation';
 import { setRequestLocale, getVerbalyProps, getAlternates } from '@verbaly/next/server';
 import { VerbalyProvider } from '@verbaly/next/client';
 import { localeDirection } from 'verbaly';
@@ -171,7 +170,6 @@ export async function generateMetadata({ params }: Props) {
 
 export default async function LocaleLayout({ children, params }: Props) {
   const { locale } = await params;
-  if (!locales.includes(locale)) notFound(); // /foo is not a language
   setRequestLocale(locale); // Next 15 to 16.2: in every layout and page of the tree
   return (
     <html lang={locale} dir={localeDirection(locale)}>
@@ -183,9 +181,9 @@ export default async function LocaleLayout({ children, params }: Props) {
 }
 ```
 
-An address that does not start with one of your languages has to be a 404. With `cacheComponents`, the `notFound()` line does it. Without it, leave that line out and export `dynamicParams = false` instead: Next builds only your languages and answers 404 to the rest.
+An address that does not start with one of your languages, such as `/foo` or `/favicon.ico`, answers 404 under `prefix-all` with no code of yours: `getVerbalyProps()` in the layout above calls `notFound()` for it, and so does any `getT()`.
 
-With `prefix-all` no page lives at `/`, so the front door of your site would be a 404. This file sends each visitor to their language, the one they chose before or else the one their browser asks for (on Next 15 up to 16.2 the terminal says once that it read the cookie, which is what you want here):
+With `prefix-all` no page lives at `/`, so the front door of your site would be a 404. This file sends each visitor to their language, the one they chose before or else the one their browser asks for:
 
 ```ts
 // app/route.ts

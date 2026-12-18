@@ -1,3 +1,4 @@
+import { realpathSync } from 'node:fs';
 import picomatch from 'picomatch';
 import { auditBundle, clientCatalogs, formatBundleIssue } from './bundle';
 import {
@@ -97,13 +98,25 @@ export function isTransformTarget(id: string): boolean {
   return SOURCE_FILE_RE.test(id) && !id.includes('node_modules') && !id.startsWith('\0');
 }
 
+// a root that does not exist yet is its own real path
+function realRoot(root: string): string {
+  try {
+    return realpathSync(root);
+  } catch {
+    return root;
+  }
+}
+
 export function createSourceFilter(cfg: ResolvedConfig): (id: string) => boolean {
   if (cfg.include.length === 0) return () => false;
   const matches = picomatch(cfg.include, { ignore: cfg.exclude });
-  return (id) => {
-    const rel = relativePath(cfg.root, id);
-    return !rel.startsWith('..') && matches(rel);
-  };
+  // a bundler names a module by its real path, and the root may be reached through a link
+  const roots = [...new Set([cfg.root, realRoot(cfg.root)])];
+  return (id) =>
+    roots.some((root) => {
+      const rel = relativePath(root, id);
+      return !rel.startsWith('..') && matches(rel);
+    });
 }
 
 // analyze, register, rewrite and load verbaly/app for adapters; a build's scan skips a reparse

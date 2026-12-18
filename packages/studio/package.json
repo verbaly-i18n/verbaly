@@ -16,7 +16,7 @@
     "url": "git+https://github.com/verbaly-i18n/verbaly.git",
     "directory": "packages/studio"
   },
-  "homepage": "https://verbaly.dev/docs/guide/studio",
+  "homepage": "https://verbaly.dev/studio",
   "bugs": {
     "url": "https://github.com/verbaly-i18n/verbaly/issues"
   },
@@ -55,11 +55,11 @@
     "@fontsource-variable/outfit": "^5.3.1",
     "@sveltejs/vite-plugin-svelte": "^7.3.3",
     "@types/node": "^26.6.12",
-    "svelte": "^5.60.2",
-    "svelte-check": "^4.8.0",
+    "svelte": "^5.61.1",
+    "svelte-check": "^4.8.1",
     "typescript": "npm:@typescript/typescript6@^6.0.2",
     "verbaly": "workspace:^",
-    "vite": "^8.4.2"
+    "vite": "^8.4.4"
   },
   "scripts": {
     "build": "tsdown && vite build",

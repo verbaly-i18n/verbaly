@@ -72,9 +72,9 @@
   },
   "devDependencies": {
     "esbuild": "^0.28.2",
-    "fast-check": "^4.11.0",
+    "fast-check": "^5.0.0",
     "happy-dom": "^21.0.4",
-    "i18next": "^27.2.12",
+    "i18next": "^27.2.13",
     "tinybench": "^6.2.5"
   },
   "scripts": {

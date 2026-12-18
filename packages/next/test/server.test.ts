@@ -24,6 +24,16 @@ vi.mock('next/headers', () => ({
   },
 }));
 
+// what next/navigation's notFound() throws, and Next answers with a 404
+const NOT_FOUND = 'NEXT_HTTP_ERROR_FALLBACK;404';
+
+// what Next 15 and later put in this store while a route handler runs
+const route = { store: undefined as { isAppRoute?: boolean } | undefined };
+
+vi.mock('next/dist/server/app-render/action-async-storage.external', () => ({
+  actionAsyncStorage: { getStore: () => route.store },
+}));
+
 // the mock by its own path, not through the alias: same module instance, and its real types
 async function load(
   options: {
@@ -49,6 +59,7 @@ beforeEach(() => {
   jar.cookie = undefined;
   jar.header = undefined;
   jar.reads = 0;
+  route.store = undefined;
 });
 
 describe('getT with a locale, for an OG image, a sitemap or an email', () => {
@@ -183,15 +194,37 @@ describe('setRequestLocale', () => {
     expect(await server.getRequestLocale()).toBe('es');
   });
 
-  it('warns and negotiates when the segment is not one of the locales', async () => {
+  it('answers 404 under prefix-all when the segment is not one of the locales', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    jar.header = 'es';
+    const server = await load({ routing: 'prefix-all' });
+    server.setRequestLocale('fr');
+    await expect(server.getRequestLocale()).rejects.toMatchObject({ digest: NOT_FOUND });
+    // a header read in a prerendered page is a 500, which is what this used to answer
+    expect(jar.reads).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('answers in the source under prefix-except-source, where no prefix means the source', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    jar.header = 'es';
+    const server = await load({ routing: 'prefix-except-source' });
+    server.setRequestLocale('about');
+    expect(await server.getRequestLocale()).toBe('en');
+    expect(jar.reads).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
+    warn.mockRestore();
+  });
+
+  it('warns and answers in the source under no-prefix when the segment is no locale', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     jar.header = 'es';
     const server = await load();
     server.setRequestLocale('fr');
-    expect(await server.getRequestLocale()).toBe('es');
-    // its own words: the no-prefix warn also names setRequestLocale and must not stand in for it
+    expect(await server.getRequestLocale()).toBe('en');
     expect(warn).toHaveBeenCalledWith(
-      expect.stringContaining('a locale the project does not have, so it was ignored'),
+      expect.stringContaining('setRequestLocale was given a locale the project does not have'),
     );
     warn.mockRestore();
   });
@@ -241,13 +274,25 @@ describe('the root segment, through next/root-params', () => {
     expect(await server.getRequestLocale()).toBe('es');
   });
 
-  it('ignores a segment that is not one of the locales, and says so', async () => {
+  it('answers 404 for a segment that is not one of the locales, reading no header', async () => {
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    jar.cookie = 'es';
     jar.header = 'es';
     const server = await load({ routing: 'prefix-all', rootLocale: async () => 'favicon.ico' });
-    expect(await server.getRequestLocale()).toBe('es');
-    expect(warn).toHaveBeenCalledWith(expect.stringContaining('the locale segment of the url'));
+    await expect(server.getT()).rejects.toMatchObject({ digest: NOT_FOUND });
+    expect(jar.reads).toBe(0);
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
+  });
+
+  it('reads a segment that is no locale as the source under prefix-except-source', async () => {
+    jar.cookie = 'es';
+    const server = await load({
+      routing: 'prefix-except-source',
+      rootLocale: async () => 'pricing',
+    });
+    expect((await server.getT())('greeting')).toBe('Hello');
+    expect(jar.reads).toBe(0);
   });
 
   it('warns when the url carries the locale and nothing in this segment can read it', async () => {
@@ -258,6 +303,17 @@ describe('the root segment, through next/root-params', () => {
     expect(warn).toHaveBeenCalledWith(
       expect.stringContaining('found no locale for this segment, so it read the cookie'),
     );
+    warn.mockRestore();
+  });
+
+  // Next 15 to 16.2 have no root params, so the front door of a prefix-all site warned here
+  it('stays quiet in a route handler, where reading the cookie is the point', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    jar.cookie = 'es';
+    route.store = { isAppRoute: true };
+    const server = await load({ routing: 'prefix-all' });
+    expect(await server.getRequestLocale()).toBe('es');
+    expect(warn).not.toHaveBeenCalled();
     warn.mockRestore();
   });
 });

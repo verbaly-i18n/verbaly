@@ -1,5 +1,6 @@
 import { renderTrans, type TransProps } from '@verbaly/react/server';
 import { cookies, headers } from 'next/headers';
+import { notFound } from 'next/navigation';
 import * as React from 'react';
 import {
   alternateLinks,
@@ -62,23 +63,24 @@ function projectLocale(name: string): string | undefined {
   return localeFromPath({ supported: locales, path: `/${name}` });
 }
 
-// a route segment is a url segment, so it narrows like one: a slug must never become a locale
+// prefix-all has no page for a stranger, prefix-except-source reads it as the source: no headers()
+function strangerLocale(): string {
+  if (routing === 'prefix-all') notFound();
+  // no-prefix reads no root segment, so only setRequestLocale gets here, and it already warned
+  if (routing === 'no-prefix') {
+    warnOnce(
+      `setRequestLocale was given a locale the project does not have, so it answers in the source`,
+    );
+  }
+  return sourceLocale;
+}
+
 async function declaredLocale(): Promise<string | undefined> {
   const raw = holder().locale;
-  if (raw !== undefined) {
-    const match = projectLocale(raw);
-    if (match) return match;
-    warnOnce(`setRequestLocale was given a locale the project does not have, so it was ignored`);
-    return undefined;
-  }
+  if (raw !== undefined) return projectLocale(raw) ?? strangerLocale();
   const segment = await rootSegment();
   if (segment === undefined) return undefined;
-  const match = projectLocale(segment);
-  if (match) return match;
-  warnOnce(
-    `the locale segment of the url holds a locale the project does not have, so it was ignored`,
-  );
-  return undefined;
+  return projectLocale(segment) ?? strangerLocale();
 }
 
 // next/root-params answers in every segment and inside 'use cache', and throws in a route handler
@@ -87,6 +89,17 @@ async function rootSegment(): Promise<string | undefined> {
     return await rootLocale?.();
   } catch {
     return undefined;
+  }
+}
+
+// Next 15 to 16.2 have no root params, and a route handler is where reading the cookie is meant
+async function inRouteHandler(): Promise<boolean> {
+  try {
+    const { actionAsyncStorage } =
+      await import('next/dist/server/app-render/action-async-storage.external');
+    return actionAsyncStorage.getStore()?.isAppRoute === true;
+  } catch {
+    return false;
   }
 }
 
@@ -104,7 +117,7 @@ const instanceFor = perRequest((locale: string) => createRequestInstance(locale)
 // only reached when no segment declared it: this read is what opts a route out of static
 async function negotiate(): Promise<string> {
   // the url carries the locale and nothing here can read it: the cookie would beat the url
-  if (routing !== 'no-prefix' && !rootLocale) {
+  if (routing !== 'no-prefix' && !rootLocale && !(await inRouteHandler())) {
     warnOnce(
       `getT() found no locale for this segment, so it read the cookie: under your locale ` +
         `segment, call setRequestLocale in this page or layout too, or pass getT({ locale }) ` +

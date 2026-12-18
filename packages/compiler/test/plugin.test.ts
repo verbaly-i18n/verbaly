@@ -1,4 +1,11 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import {
+  mkdirSync,
+  mkdtempSync,
+  readFileSync,
+  realpathSync,
+  symlinkSync,
+  writeFileSync,
+} from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it, vi } from 'vitest';
@@ -37,6 +44,18 @@ describe('transformSource', () => {
       const { result } = transformSource('const s = t`Hola ${name}`;', id, new MessageRegistry());
       expect(result?.code, extension).toContain(`t(${JSON.stringify(KEY)}`);
     }
+  });
+
+  // a bundler names a module by its real path: under a linked root nothing was rewritten
+  it('takes a file by its real path when the root is reached through a link', () => {
+    const real = mkdtempSync(join(tmpdir(), 'verbaly-real-'));
+    const root = join(mkdtempSync(join(tmpdir(), 'verbaly-link-')), 'project');
+    // a junction on Windows, which needs no privilege; other platforms ignore the type
+    symlinkSync(real, root, 'junction');
+    const inScope = createSourceFilter(resolveConfig({ root }));
+    expect(inScope(join(realpathSync(real), 'src', 'app.ts'))).toBe(true);
+    expect(inScope(join(root, 'src', 'app.ts'))).toBe(true);
+    expect(inScope(join(realpathSync(real), 'scripts', 'app.ts'))).toBe(false);
   });
 
   it('registers the file so the gate sees it', () => {

@@ -1,4 +1,4 @@
-import fc from 'fast-check';
+import * as fc from 'fast-check';
 import { createVerbaly, parseIcu } from 'verbaly';
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/scan/analyze';
@@ -85,8 +85,8 @@ function render(piece: Piece, count: number) {
 const content = (s: string) => s.replace(/\s+/g, '');
 
 describe('a tagged template, extracted and rendered', () => {
-  it('shows exactly what it says, or names why it cannot', () => {
-    fc.assert(
+  it('shows exactly what it says, or names why it cannot', async () => {
+    await fc.assert(
       fc.property(top, (piece) => {
         // only the generator's own blocks open one, and an empty message reads as untranslated
         fc.pre(piece.src.split('{${').length - 1 === piece.blocks && piece.src.trim() !== '');
