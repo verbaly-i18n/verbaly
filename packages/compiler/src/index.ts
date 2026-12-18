@@ -43,6 +43,7 @@ export { generateDts, writeDts } from './emit/codegen';
 // the import the docs teach for the project's module; bundler hosts match it before resolving
 export { APP_ID, LOCALE_IMPORT } from './util/ids';
 export type { DtsOptions } from './emit/codegen';
+export { HOT_MESSAGES } from './emit/codegen';
 
 // clientModules is the one way to what the browser gets, with a bundler or without one (Turbopack)
 export {

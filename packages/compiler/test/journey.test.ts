@@ -7,7 +7,7 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { bindDom, createVerbaly, localePath, resolveLocale, type Verbaly } from 'verbaly';
 import { clientCatalogs } from '../src/emit/bundle';
 import { loadCatalogs } from '../src/catalog/catalog';
-import { generateLocaleModule, generateRuntimeModule } from '../src/emit/codegen';
+import { generateLocaleModule, generateRuntimeModule, HOT_MESSAGES } from '../src/emit/codegen';
 import { resolveConfig, type ResolvedConfig, type VerbalyConfig } from '../src/config/config';
 import { renderSite } from '../src/emit/site';
 
@@ -216,7 +216,7 @@ async function astroSite(
 }
 
 // what the vite plugin serves as verbaly/app, its locale modules as files, run in this document
-async function runModule<M>(cfg: ResolvedConfig, lazySource = false): Promise<M> {
+async function runModule<M>(cfg: ResolvedConfig, lazySource = false, hot = false): Promise<M> {
   const client = clientCatalogs(cfg, loadCatalogs(cfg));
   const out = join(cfg.root, 'module');
   mkdirSync(out);
@@ -229,6 +229,7 @@ async function runModule<M>(cfg: ResolvedConfig, lazySource = false): Promise<M>
     localeImport: (locale) => `./${locale}.js`,
     inlineCatalog: cfg.render.inlineCatalog === true,
     lazySource,
+    hot,
   });
   writeFileSync(join(out, 'index.js'), code);
   // bundled as a browser gets it, lazy locales included
@@ -240,6 +241,7 @@ async function runModule<M>(cfg: ResolvedConfig, lazySource = false): Promise<M>
     platform: 'browser',
     write: false,
     alias: { verbaly: CORE_SRC },
+    define: { 'import.meta.hot': hot ? 'globalThis.verbalyHot' : 'undefined' },
   });
   return new Function(`${bundle.outputFiles[0]!.text}\nreturn virtualVerbaly;`)() as M;
 }
@@ -334,6 +336,39 @@ describe('a visitor whose client router swaps the page under a live binding', ()
   });
 });
 
+// the first page is read as every page the router swaps in: in the language of its address
+describe('a visitor who opens a page of the mirror that carries no slice', () => {
+  it('keeps it in its language with bindDom alone, before and after its catalog lands', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { mod } = await astroSite({}, { file: ['es', 'index.html'], path: '/es/' });
+    const unbind = bindDom(mod.verbaly, { root: document });
+    expect(shown('h1')).toBe('Documentación');
+    await settle();
+    await settle();
+    expect(mod.verbaly.locale).toBe('es');
+    expect(shown('h1')).toBe('Documentación');
+    expect(mod.verbaly.t('nav.more')).toBe('Más');
+    expect(warn).not.toHaveBeenCalled();
+    unbind();
+    warn.mockRestore();
+  });
+
+  it('reads the source page in the source language, and fetches no other catalog', async () => {
+    const { mod } = await astroSite({}, { file: ['index.html'], path: '/' });
+    const unbind = bindDom(mod.verbaly, { root: document });
+    await settle();
+    expect(shown('h1')).toBe('Documentation');
+    expect(evaluated()).toEqual(['en']);
+    unbind();
+  });
+
+  it('reads it under the base the site is served from', async () => {
+    const page = { file: ['es', 'index.html'], path: '/docs/es/' };
+    const { mod } = await astroSite({ render: { base: '/docs' } }, page);
+    expect(mod.verbaly.locale).toBe('es');
+  });
+});
+
 // a client build whose pages carry their slices: the source catalog is a loader like the rest
 describe('a site whose every page carries what it shows', () => {
   const lazy = (file: string[], path: string) =>
@@ -390,6 +425,7 @@ interface ProjectModule extends VirtualModule {
 
 async function projectModule(
   routing: 'no-prefix' | 'prefix-except-source',
+  hot = false,
 ): Promise<ProjectModule> {
   const site = mkdtempSync(join(tmpdir(), 'verbaly-switch-'));
   sites.push(site);
@@ -397,7 +433,8 @@ async function projectModule(
   for (const [locale, catalog] of Object.entries(CHANGELOG)) {
     writeFileSync(join(site, 'locales', `${locale}.json`), JSON.stringify(catalog));
   }
-  return runModule<ProjectModule>(resolveConfig({ root: site, sourceLocale: 'en', routing }));
+  const cfg = resolveConfig({ root: site, sourceLocale: 'en', routing });
+  return runModule<ProjectModule>(cfg, false, hot);
 }
 
 describe('a language control in a framework that builds the page instance itself', () => {
@@ -427,5 +464,59 @@ describe('a language control in a framework that builds the page instance itself
     const mod = await projectModule('no-prefix');
     await mod.switchLocale('es', { instance: null });
     expect(mod.verbaly.locale).toBe('es');
+  });
+});
+
+// the dev server's page: its module takes over the socket what a save or a translator changed
+describe('a page open while its texts change', () => {
+  type Message = { messages: Record<string, Record<string, string>>; repaint: boolean };
+  let hand: (message: Message) => void;
+
+  beforeEach(() => {
+    const on = (event: string, listener: typeof hand): void => {
+      expect(event).toBe(HOT_MESSAGES);
+      hand = listener;
+    };
+    (globalThis as { verbalyHot?: object }).verbalyHot = { on };
+  });
+  afterEach(() => {
+    vi.restoreAllMocks();
+    delete (globalThis as { verbalyHot?: object }).verbalyHot;
+  });
+
+  it('repaints every instance in place, and the ones it builds later start with it', async () => {
+    const mod = await projectModule('no-prefix', true);
+    const reload = vi.spyOn(location, 'reload').mockImplementation(() => {});
+    const early = mod.createInstance();
+    const painted: string[] = [];
+    early.subscribe(() => painted.push(early.t('title')));
+    hand({ messages: { en: { title: 'Docs', news: 'News' } }, repaint: true });
+    expect(painted).toEqual(['Docs']);
+    expect(mod.verbaly.t('news')).toBe('News');
+    expect(mod.createInstance().t('news')).toBe('News');
+    expect(reload).not.toHaveBeenCalled();
+  });
+
+  it('wins over the catalog the browser fetched before the change', async () => {
+    const mod = await projectModule('no-prefix', true);
+    hand({ messages: { es: { title: 'Guía' } }, repaint: true });
+    const page = mod.createInstance();
+    await page.loadLocale('es');
+    page.setLocale('es');
+    expect(page.t('title')).toBe('Guía');
+    expect(page.t('rel.v1')).toBe('Primera versión');
+  });
+
+  it('starts again only where nobody repaints, and never for a text the code is bringing', async () => {
+    const mod = await projectModule('no-prefix', true);
+    const reload = vi.spyOn(location, 'reload').mockImplementation(() => {});
+    hand({ messages: { en: { news: 'News' } }, repaint: false });
+    expect(reload).not.toHaveBeenCalled();
+    const stop = mod.verbaly.subscribe(() => {});
+    hand({ messages: { en: { title: 'Docs' } }, repaint: true });
+    expect(reload).not.toHaveBeenCalled();
+    stop();
+    hand({ messages: { en: { title: 'Guide' } }, repaint: true });
+    expect(reload).toHaveBeenCalledTimes(1);
   });
 });

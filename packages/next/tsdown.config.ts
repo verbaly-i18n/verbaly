@@ -10,12 +10,13 @@ export default defineConfig([
     clean: true,
   },
   {
-    // server/client import 'virtual:verbaly': a consumer-resolved bundler alias, never bundled
-    entry: { server: 'src/server.ts', client: 'src/client.ts' },
+    // not `client`: Next 15.0 takes next/dist/client in a path for a file of its own
+    entry: { server: 'src/server.ts', 'use-client': 'src/client.ts' },
     format: ['esm'],
     dts: true,
     fixedExtension: false,
     clean: false,
+    // a consumer-resolved bundler alias
     deps: { neverBundle: ['virtual:verbaly', 'virtual:verbaly/server'] },
   },
   {

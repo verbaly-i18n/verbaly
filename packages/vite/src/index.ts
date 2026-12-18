@@ -1,5 +1,6 @@
 import {
   APP_ID,
+  HOT_MESSAGES,
   LOCALE_IMPORT,
   LOCALE_MODULE_PREFIX,
   MessageRegistry,
@@ -9,6 +10,7 @@ import {
   extractProject,
   formatCliError,
   reportOutsideInclude,
+  clientModules,
   isTransformTarget,
   loadCatalogs,
   loadConfig,
@@ -40,6 +42,11 @@ function safeRead(file: string): string | undefined {
   }
 }
 
+type Catalog = Catalogs[string];
+// no prototype: a key named constructor is a message, and a missing one is undefined
+const table = <T>(from?: Record<string, T>): Record<string, T> =>
+  Object.assign(Object.create(null) as Record<string, T>, from);
+
 export type { VerbalyConfig } from '@verbaly/compiler';
 export type ViteVerbalyOptions = PluginOptions;
 
@@ -53,6 +60,10 @@ const ANY_RESOLVED_ID = new RegExp(`^${RESOLVED_VIRTUAL_ID.charAt(0)}`);
 export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
   let cfg: ResolvedConfig;
   let catalogs: Catalogs;
+  // the source catalog as the disk has it: what the code adds to it is still to be written
+  let saved: Catalog = table();
+  // what the open pages hold, so a change sends them the difference
+  let shown: { runtime: string; messages: Catalogs };
   let isBuild = false;
   let server: ViteDevServer | undefined;
   let writeTimer: ReturnType<typeof setTimeout> | undefined;
@@ -75,7 +86,54 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
       const mod = server.moduleGraph.getModuleById(id);
       if (mod) server.moduleGraph.invalidateModule(mod);
     }
-    server.ws.send({ type: 'full-reload' });
+  }
+
+  // the code's texts, in the catalogs the server answers with: true when one is news to them
+  function take(messages: Catalog): boolean {
+    const source = (catalogs[cfg.sourceLocale] ??= table());
+    let unsaved = false;
+    let added = false;
+    for (const [key, message] of Object.entries(messages)) {
+      if (saved[key] !== message) unsaved = true;
+      if (source[key] === message) continue;
+      source[key] = message;
+      added = true;
+    }
+    if (added) invalidateVirtual();
+    if (unsaved) scheduleFlush();
+    return added;
+  }
+
+  function snapshot(): typeof shown {
+    const modules = clientModules(cfg, catalogs, { hot: true });
+    const messages: Catalogs = table();
+    for (const locale of cfg.locales) messages[locale] = table(modules.messages[locale]);
+    return { runtime: modules.runtime(), messages };
+  }
+
+  // the open pages take what changed and repaint; repaint says no update of theirs comes behind it
+  function push(repaint: boolean): void {
+    const before = shown;
+    shown = snapshot();
+    // a new language or the first ICU message changes the module, and Astro's text is in its html
+    if (shown.runtime !== before.runtime) return reload();
+    const changed: Catalogs = table();
+    for (const locale of cfg.locales) {
+      const [was, now] = [before.messages[locale] ?? table(), shown.messages[locale]!];
+      for (const key of new Set([...Object.keys(was), ...Object.keys(now)])) {
+        // a text the code dropped hurts no page, and a translation that goes leaves the fallback
+        if (now[key] === undefined && locale === cfg.sourceLocale) continue;
+        const text = now[key] ?? '';
+        if (text !== (was[key] ?? '')) (changed[locale] ??= table())[key] = text;
+      }
+    }
+    if (Object.keys(changed).length === 0) return;
+    if (repaint && cfg.host === 'astro') return reload();
+    server?.ws.send(HOT_MESSAGES, { messages: changed, repaint });
+  }
+
+  function reload(): void {
+    server?.ws.send({ type: 'full-reload' });
   }
 
   // cfg.dts is the merged option: @verbaly/astro fills its override before Vite resolves config
@@ -101,6 +159,7 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
       dryRun: options.liveExtraction === false,
     });
     catalogs = result.catalogs;
+    saved = table(catalogs[cfg.sourceLocale]);
     // a dry run writes no types, and a key a catalog edit added still has to type-check
     if (options.liveExtraction === false) flushDts();
     for (const [locale, serialized] of Object.entries(result.written)) {
@@ -108,6 +167,7 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
     }
     report(result, catalogEdit);
     invalidateVirtual();
+    push(true);
   }
 
   function queueWriteBack(catalogEdit: boolean): void {
@@ -134,7 +194,10 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
       // svelte-check and Vitest stop here, and a write-back needs the files nobody has opened
       if (!isBuild) {
         registry = await extractProject(cfg);
-        writeBuildTypes(cfg, shippedCatalogs(cfg, catalogs, registry));
+        saved = table(catalogs[cfg.sourceLocale]);
+        catalogs = shippedCatalogs(cfg, catalogs, registry);
+        shown = snapshot();
+        writeBuildTypes(cfg, catalogs);
       }
     },
 
@@ -187,34 +250,29 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
       filter: { id: RESOLVED_ID_FILTER },
       handler(id, options) {
         // a client build's pages carry their slices; dev and the server render have none to read
-        return loadVirtualModule(id, cfg, catalogs, { lazySource: isBuild && !options?.ssr });
+        const lazySource = isBuild && !options?.ssr;
+        return loadVirtualModule(id, cfg, catalogs, { lazySource, hot: !isBuild && !options?.ssr });
       },
     },
 
     transform: {
-      filter: { id: { include: SOURCE_FILE_RE, exclude: [/node_modules/, ANY_RESOLVED_ID] } },
+      filter: {
+        id: { include: [SOURCE_FILE_RE, /\.vue\?/], exclude: [/node_modules/, ANY_RESOLVED_ID] },
+      },
       handler(code, id) {
         if (!isTransformTarget(id) || !included(id)) return undefined;
         const { messages, result } = transformSource(code, id, registry, scan);
 
-        const found = Object.entries(messages);
-        if (!isBuild && found.length > 0) {
-          const source = (catalogs[cfg.sourceLocale] ??= Object.create(null) as Record<
-            string,
-            string
-          >);
-          let changed = false;
-          for (const [key, message] of found) {
-            if (source[key] !== message) {
-              source[key] = message;
-              changed = true;
-            }
-          }
-          if (changed) scheduleFlush();
-        }
-
+        if (!isBuild) take(messages);
         return result ?? undefined;
       },
+    },
+
+    // before Vite tells the page to update: its messages are read in order, so the text goes first
+    async hotUpdate({ type, file, read }) {
+      if (type === 'delete' || this.environment.name !== 'client') return;
+      if (!isTransformTarget(file) || !included(file)) return;
+      if (take(transformSource(await read(), file, registry).messages)) push(false);
     },
 
     buildEnd() {

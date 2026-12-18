@@ -21,7 +21,47 @@ export interface RuntimeModuleOptions {
   inlineCatalog?: boolean;
   // the source catalog loads like any other: only a client build whose pages carry their slices
   lazySource?: boolean;
+  // a dev server's page: what changes arrives over its socket and repaints in place
+  hot?: boolean;
 }
+
+export const HOT_MESSAGES = 'verbaly:messages';
+
+// dev only: each text that changes reaches every instance on the page, and the ones it makes later
+const HOT_MODULE = `const live = new Set();
+const heard = new Set();
+const fresh = Object.create(null);
+function track(instance) {
+  const { subscribe } = instance;
+  instance.subscribe = (listener) => {
+    const stop = subscribe(listener);
+    const entry = {};
+    heard.add(entry);
+    return () => {
+      heard.delete(entry);
+      stop();
+    };
+  };
+  for (const locale in fresh) instance.addMessages(locale, fresh[locale]);
+  live.add(instance);
+  return instance;
+}
+// a catalog the browser keeps is the one it first asked for
+for (const [locale, load] of Object.entries(localeLoaders)) {
+  localeLoaders[locale] = async () => ({ default: { ...(await load()).default, ...fresh[locale] } });
+}
+if (import.meta.hot) {
+  import.meta.hot.on('${HOT_MESSAGES}', ({ messages, repaint }) => {
+    for (const [locale, changed] of Object.entries(messages)) {
+      fresh[locale] = { ...fresh[locale], ...changed };
+      for (const instance of live) instance.addMessages(locale, changed);
+    }
+    // nobody on this page repaints a text it already read, so it starts again
+    if (repaint && heard.size === 0) location.reload();
+  });
+}
+
+`;
 
 // only under inlineCatalog: read the blocks `verbaly render` left, and take the next page's own
 function sliceHelpers(cfg: ResolvedConfig, lazy: boolean): string {
@@ -149,9 +189,9 @@ export async function loadMessages(locale) {${lazy ? '' : `\n  if (locale === ${
   return loader ? (await loader()).default : {};
 }
 
-${slices}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
+${slices}${options.hot ? HOT_MODULE : ''}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
 export function createInstance(options) {${inline ? '\n  const page = readSlice();' : ''}
-  return createVerbaly({
+  return ${options.hot ? 'track(' : ''}createVerbaly({
     locale: ${inline ? `page ? page.locale : ${src}` : src},
     fallback: ${src},
     messages: ${messages},
@@ -162,7 +202,7 @@ export function createInstance(options) {${inline ? '\n  const page = readSlice(
           '\n    formatters: { relative: relativeFormatter, ...options?.formatters },'
         : ''
     }
-  });
+  })${options.hot ? ')' : ''};
 }
 
 // the no-FOUC contract in one call: fresh instance + catalog awaited before render
@@ -172,7 +212,7 @@ export async function createRequestInstance(locale) {
   return instance;
 }
 
-const v = createInstance();
+const v = createInstance(${startLocale(cfg, inline)});
 
 // a hook with no provider above it (a test, a story) reads this one; a server never registers it
 if (typeof document !== 'undefined') globalThis[Symbol.for('verbaly.app')] = v;
@@ -197,13 +237,26 @@ export async function setLocale(locale) {
 ${options.extraExports ?? ''}`;
 }
 
+// the language of an address, under the base render writes, or /docs reads "docs" as its language
+function readAddress(cfg: ResolvedConfig, path = ''): string {
+  const base = cfg.render.base ? `, base: ${JSON.stringify(cfg.render.base)}` : '';
+  return `readPath({ supported: locales${path}${base} })`;
+}
+
+// a server that builds one instance per request: the module's own is a spare no page reads
+const PER_REQUEST = new Set<ResolvedConfig['host']>(['next', 'nuxt', 'sveltekit']);
+
+// a page render wrote in Spanish, bound by an instance in the source, would be painted back to it
+function startLocale(cfg: ResolvedConfig, inline: boolean): string {
+  if (inline || cfg.routing === 'no-prefix' || PER_REQUEST.has(cfg.host)) return '';
+  return `{ locale: ${readAddress(cfg)} ?? sourceLocale }`;
+}
+
 // a live binding would paint the page the ClientRouter swaps in with the language being left
 function followSwap(cfg: ResolvedConfig, inline: boolean): string {
   if (cfg.host !== 'astro' || cfg.routing === 'no-prefix') return '';
   const adopt = inline ? '\n    adoptPage({ root: event.newDocument, path });' : '';
-  // the base render writes under, or a site served from /docs reads "docs" as its language
-  const base = cfg.render.base ? `, base: ${JSON.stringify(cfg.render.base)}` : '';
-  const read = `readPath({ supported: locales, path${base} })`;
+  const read = readAddress(cfg, ', path');
   const follow =
     cfg.routing === 'prefix-all'
       ? `\n    const next = ${read};\n    if (next) v.setLocale(next);`

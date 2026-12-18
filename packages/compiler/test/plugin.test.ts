@@ -3,6 +3,7 @@ import {
   mkdtempSync,
   readFileSync,
   realpathSync,
+  rmSync,
   symlinkSync,
   writeFileSync,
 } from 'node:fs';
@@ -14,6 +15,7 @@ import { extractProject } from '../src/scan/extract';
 import { stableKey } from '../src/util/key';
 import {
   createSourceFilter,
+  isTransformTarget,
   runBuildGate,
   transformSource,
   writeBuildTypes,
@@ -56,6 +58,38 @@ describe('transformSource', () => {
     expect(inScope(join(realpathSync(real), 'src', 'app.ts'))).toBe(true);
     expect(inScope(join(root, 'src', 'app.ts'))).toBe(true);
     expect(inScope(join(realpathSync(real), 'scripts', 'app.ts'))).toBe(false);
+  });
+
+  // Nuxt asks for a page and a Lazy component twice, and the Vue plugin keeps one copy of the two
+  it.each(['macro=true', 'nuxt_component=async&nuxt_component_name=Card'])(
+    'rewrites a component asked for again as ?%s, and counts it once',
+    (query) => {
+      const root = mkdtempSync(join(tmpdir(), 'verbaly-query-'));
+      const file = join(root, 'app', 'Card.vue');
+      const code = '<template><p>{{ t`Hola ${name}` }}</p></template>';
+      const registry = new MessageRegistry();
+      const inScope = createSourceFilter(resolveConfig({ root, include: ['app/**'] }));
+      const ask = (id: string): string | undefined => {
+        expect(isTransformTarget(id) && inScope(id), id).toBe(true);
+        return transformSource(code, id, registry).result?.code;
+      };
+      const plain = ask(file);
+      expect(plain).toContain(KEY);
+      expect(ask(`${file}?${query}`)).toBe(plain);
+      expect([...registry.origins().values()].flat()).toHaveLength(1);
+      rmSync(root, { recursive: true, force: true });
+    },
+  );
+
+  it.each([
+    '/app/Card.vue?vue&type=style&index=0&lang.css',
+    '/app/Card.vue?macro=true&vue&type=template&lang.js&x',
+    '/app/Card.vue?raw',
+    '/app/Card.vue?url',
+    '/app/data.ts?worker',
+    '/node_modules/kit/Card.vue?macro=true',
+  ])('leaves what is not a whole component alone: %s', (id) => {
+    expect(isTransformTarget(id)).toBe(false);
   });
 
   it('registers the file so the gate sees it', () => {

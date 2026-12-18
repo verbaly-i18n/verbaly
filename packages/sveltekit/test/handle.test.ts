@@ -137,6 +137,51 @@ describe('verbalyHandle', () => {
     expect(event.locals.verbalyLocale).toBe('pt');
   });
 
+  it.each([
+    ['/', undefined, '/es'],
+    ['/?from=mail', undefined, '/es?from=mail'],
+    ['/app', '/app', '/app/es'],
+    ['/app/', '/app/', '/app/es'],
+  ])('under prefix-all it sends %s to the language the visitor reads', async (path, base, to) => {
+    const event = makeEvent({ 'accept-language': 'es' }, {}, path);
+    const { opts, response } = await run(
+      verbalyHandle({ locales: LOCALES, routing: 'prefix-all', base }),
+      event,
+    );
+    expect(response.status).toBe(307);
+    expect(response.headers.get('location')).toBe(to);
+    expect(opts).toBeUndefined(); // the page behind it never renders
+  });
+
+  it.each([
+    ['/docs', 'prefix-all', 'GET'],
+    ['/es', 'prefix-all', 'GET'],
+    ['/es/', 'prefix-all', 'GET'],
+    ['/', 'prefix-all', 'POST'],
+    ['/', 'prefix-except-source', 'GET'],
+    ['/', 'no-prefix', 'GET'],
+    ['/', undefined, 'GET'],
+  ] as const)('answers %s where it is, with routing %s and %s', async (path, routing, method) => {
+    const event = makeEvent({ 'accept-language': 'es' }, {}, path);
+    event.request = new Request(event.url, { method, headers: { 'accept-language': 'es' } });
+    const { response } = await run(verbalyHandle({ locales: LOCALES, routing }), event);
+    expect(response.status).toBe(200);
+  });
+
+  it('sends / on while the site is prerendered, where SvelteKit forbids url.search', async () => {
+    const event = makeEvent();
+    Object.defineProperty(event.url, 'search', {
+      get: () => {
+        throw new Error('Cannot access url.search on a page with prerendering enabled');
+      },
+    });
+    const { response } = await run(
+      verbalyHandle({ locales: LOCALES, routing: 'prefix-all' }),
+      event,
+    );
+    expect(response.headers.get('location')).toBe('/en');
+  });
+
   it('passes the resolved response through', async () => {
     const { response } = await run(verbalyHandle({ locales: LOCALES }), makeEvent());
     expect(await response.text()).toBe('ok');

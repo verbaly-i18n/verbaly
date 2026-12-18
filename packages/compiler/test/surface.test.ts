@@ -6,6 +6,7 @@ import * as compiler from '../src/index';
 // Adding an export must change this list too: the rule it has to pass lives in the dev skill.
 const VALUES = [
   'APP_ID',
+  'HOT_MESSAGES',
   'LOCALE_IMPORT',
   'LOCALE_MODULE_PREFIX',
   'MessageRegistry',

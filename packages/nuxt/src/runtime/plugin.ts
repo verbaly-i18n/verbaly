@@ -1,6 +1,21 @@
-import { defineNuxtPlugin, useHead, useRequestURL, useRuntimeConfig, useState } from '#imports';
+import {
+  addRouteMiddleware,
+  defineNuxtPlugin,
+  navigateTo,
+  useHead,
+  useRequestURL,
+  useRouter,
+  useRuntimeConfig,
+  useState,
+} from '#imports';
 import { verbalyPlugin, type VerbalyPlugin } from '@verbaly/vue';
-import { LOCALE_STORAGE_KEY, localeDirection, resolveRequestLocale } from 'verbaly';
+import {
+  LOCALE_STORAGE_KEY,
+  localeDirection,
+  localeFromPath,
+  resolveRequestLocale,
+  type Verbaly,
+} from 'verbaly';
 import { createRequestInstance, locales, routing, sourceLocale } from 'virtual:verbaly';
 import { shallowRef } from 'vue';
 
@@ -32,6 +47,32 @@ function readCookie(header: string | null | undefined, name: string): string | u
   return undefined;
 }
 
+// the router opens /PT-br/about as /pt-BR/about, so the language is read as the project writes it
+const spelled = (path: string): string =>
+  path
+    .split('/')
+    .map((part) => locales.find((l) => l.toLowerCase() === part.toLowerCase()) ?? part)
+    .join('/');
+
+// a link to /es reads in Spanish: the address decides when it changes language, and only then
+function followAddress(instance: Verbaly, unprefixed: string | undefined): void {
+  const localeOf = (path: string): string =>
+    localeFromPath({ supported: locales, path: spelled(path) }) ?? unprefixed ?? current;
+  let current = instance.locale;
+  const router = useRouter();
+  // its texts first, then the switch along with the page: the one being left never changes
+  router.beforeResolve(async (to) => {
+    const next = localeOf(to.path);
+    if (next !== current) await instance.loadLocale(next);
+  });
+  router.afterEach((to, _from, failure) => {
+    const next = localeOf(to.path);
+    if (failure || next === current) return;
+    current = next;
+    instance.setLocale(next);
+  });
+}
+
 export default defineNuxtPlugin(async (nuxtApp: NuxtAppLike) => {
   if (!Array.isArray(locales) || locales.length === 0) {
     throw new Error(
@@ -44,7 +85,7 @@ export default defineNuxtPlugin(async (nuxtApp: NuxtAppLike) => {
   const cookieName = config.cookie === false ? false : config.cookie || LOCALE_STORAGE_KEY;
   const fallback = config.fallback ?? sourceLocale;
   // the address is the same on both sides of hydration, unlike the header and the cookie
-  const url = { path: useRequestURL().pathname, routing, base: runtime.app?.baseURL };
+  const url = { path: spelled(useRequestURL().pathname), routing, base: runtime.app?.baseURL };
 
   // negotiated on the server, hydrated from the payload: the client renders the same locale
   const locale = useState<string>('verbaly:locale', () => {
@@ -86,4 +127,18 @@ export default defineNuxtPlugin(async (nuxtApp: NuxtAppLike) => {
     dir.value = localeDirection(instance.locale);
   });
   useHead({ htmlAttrs: { lang, dir } });
+
+  if (routing === 'no-prefix') return;
+  followAddress(instance, routing === 'prefix-except-source' ? fallback : undefined);
+  if (routing !== 'prefix-all') return;
+  // every page has its language in the address, so the front door sends each visitor to theirs
+  addRouteMiddleware(
+    (to) => {
+      if (to.path !== '/') return;
+      // a string: the router of an app without pages ignores a location object
+      const home = `/${instance.locale}${to.fullPath.slice(1)}`;
+      return navigateTo(home, { redirectCode: 307 });
+    },
+    { global: true },
+  );
 });

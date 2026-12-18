@@ -4,7 +4,9 @@ import {
   localeDirection,
   LOCALE_STORAGE_KEY,
   normalizeLink,
+  parseIcu,
   parseTags,
+  relativeFormatter,
   RICH_TAGS,
   CATALOG_SCRIPT,
   safeAttribute,
@@ -72,7 +74,14 @@ export function localeInstance(
   locale: string,
   sourceLocale: string,
 ): Verbaly {
-  return createVerbaly({ locale, fallback: sourceLocale, messages: catalogs });
+  // both always: they weigh nothing here, and only a page in a browser pays for them by need
+  return createVerbaly({
+    locale,
+    fallback: sourceLocale,
+    messages: catalogs,
+    icu: parseIcu,
+    formatters: { relative: relativeFormatter },
+  });
 }
 
 export interface RenderHtmlResult {

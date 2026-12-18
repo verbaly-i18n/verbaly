@@ -73,6 +73,26 @@ const verbaly = useVerbaly();
 </template>
 ```
 
+**4. If your URLs carry the language**, set the mode in `verbaly.config` and write each page once. The module answers it in every language:
+
+```ts
+// verbaly.config.ts
+export default { locales: ['en', 'es'], routing: 'prefix-except-source' };
+```
+
+`app/pages/about.vue` is then both `/about` and `/es/about`, and a link to another language is a normal one. It opens the page already in that language, with no reload:
+
+```vue
+<script setup>
+import { localePath } from 'verbaly/app';
+const route = useRoute();
+</script>
+
+<template>
+  <NuxtLink :to="localePath('es', { path: route.path })">Español</NuxtLink>
+</template>
+```
+
 That's it. The module resolves the locale per request (URL → cookie → `Accept-Language` → fallback), awaits the catalog **before** render, installs the Vue plugin, and keeps `<html lang>` and `<html dir>` in sync.
 
 ## 📖 Options
@@ -85,6 +105,9 @@ Via the `verbaly` key in `nuxt.config` or inline module options (fully typed in 
 | `fallback` | Locale when nothing matches (defaults to the source locale).                                            |
 
 - **When your URLs carry the language, the address decides it** and the cookie is not consulted: on `/es/docs` a visitor gets Spanish whatever they picked before, and on an unprefixed page they get your source language. That follows your `routing` setting; nothing to configure here.
+- With `prefix-all`, `/` sends each visitor to their language (a 307 to `/en` or `/es`), and `nuxi generate` writes it as a redirect to your fallback.
+- The page of a language has a route name of its own: `about` is `/about`, and `about___es` is `/es/about`. An app that already has its own language folder (`pages/[[locale]]/`) keeps its routes as they are, and so does an address it already answers.
+- Your `routeRules` cover each language too: a rule on `/admin/**` also holds on `/es/admin/**`. A middleware of your own that compares `to.path` or `to.name` has to count the language: `stripLocalePath({ supported: locales, path: to.path })` from `verbaly` gives the address without it.
 - No dependency on `nuxt` or `@nuxt/kit`: the module is typed structurally; the only moving parts are core primitives (`resolveRequestLocale`) and the generated `createRequestInstance`.
 - For fully static sites (`nuxi generate`), consider [`verbaly render`](https://www.npmjs.com/package/@verbaly/compiler) for pre-translated output per locale.
 

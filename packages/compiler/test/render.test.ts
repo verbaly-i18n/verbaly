@@ -42,6 +42,25 @@ describe('renderHtml', () => {
     expect(html).toContain('>1 archivo<');
   });
 
+  it('formats what the generated runtime loads only on demand: ICU and relative time', () => {
+    const catalogs = {
+      en: {
+        seats: '{n, plural, one {# seat} other {# seats}} free',
+        seen: 'Seen {days:relative/day}',
+      },
+      es: {
+        seats: '{n, plural, one {# plaza} other {# plazas}} libres',
+        seen: 'Visto {days:relative/day}',
+      },
+    };
+    const page =
+      '<p data-verbaly="seats" data-verbaly-args=\'{"n":3}\'></p>' +
+      '<p data-verbaly="seen" data-verbaly-args=\'{"days":-1}\'></p>';
+    const { html } = renderHtml(page, { locale: 'es', catalogs, sourceLocale: 'en' });
+    expect(html).toContain('>3 plazas libres<');
+    expect(html).toContain('>Visto ayer<');
+  });
+
   it('escapes plain text (no HTML injection from messages)', () => {
     const { html } = render('<p data-verbaly="home.title"></p>');
     expect(html).toContain('&lt;em&gt;');

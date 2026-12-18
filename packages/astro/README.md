@@ -109,7 +109,7 @@ export default {
 
 Force it on or off with the integration option: `verbaly({ render: true })`.
 
-Every url the mirror and `verbaly/app` write (hreflang, sitemap, canonical, links and `localePath`) follows Astro's own `trailingSlash`, so with `'never'` the Spanish home is `/es`, never `/es/`. With `<ClientRouter />`, `verbaly/app` takes the language of each page before the swap, so a live `bindDom` paints the incoming page in its own language. Its default root is the whole document, so it keeps working after the router replaces the `body`.
+Every url the mirror and `verbaly/app` write (hreflang, sitemap, canonical, links and `localePath`) follows Astro's own `trailingSlash`, so with `'never'` the Spanish home is `/es`, never `/es/`. `verbaly/app` starts in the language of the address, so on `/es` a plain `bindDom(verbaly)` keeps the page in Spanish. With `<ClientRouter />`, it takes the language of each page before the swap, so a live `bindDom` paints the incoming page in its own language. Its default root is the whole document, so it keeps working after the router replaces the `body`.
 
 ## 📚 Docs
 

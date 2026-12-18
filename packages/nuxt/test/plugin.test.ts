@@ -2,7 +2,7 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Verbaly } from 'verbaly';
 import plugin from '../src/runtime/plugin';
-import { headInputs, resetNuxtMock, seedState, setRequestUrl } from './mocks/imports';
+import { headInputs, navigate, resetNuxtMock, seedState, setRequestUrl } from './mocks/imports';
 import { loadedLocales, setRouting } from './mocks/virtual-verbaly';
 
 const runPlugin = plugin as unknown as (nuxtApp: unknown) => Promise<void>;
@@ -160,5 +160,99 @@ describe('runtime plugin (locale from the url)', () => {
     setRequestUrl('/es/docs');
     const instance = await run({ cookie: 'verbaly-locale=pt' });
     expect(instance.locale).toBe('pt');
+  });
+});
+
+describe('runtime plugin (a link inside the app)', () => {
+  afterEach(() => setRouting('no-prefix'));
+
+  it('follows the address into the language of the page it opens', async () => {
+    setRouting('prefix-except-source');
+    const instance = await run();
+    await navigate('/es/docs');
+    expect(instance.locale).toBe('es');
+    expect(instance.t('greet')).toBe('Hola');
+    await navigate('/docs');
+    expect(instance.locale).toBe('en');
+  });
+
+  // Proved able to fail by setting it on every navigation: any link undid the choice.
+  it('keeps a language chosen in place until the address itself changes language', async () => {
+    setRouting('prefix-except-source');
+    const instance = await run();
+    await instance.loadLocale('pt');
+    instance.setLocale('pt');
+    await navigate('/docs');
+    await navigate('/docs#top');
+    expect(instance.locale).toBe('pt');
+    await navigate('/es');
+    expect(instance.locale).toBe('es');
+    await navigate('/docs');
+    expect(instance.locale).toBe('en');
+  });
+
+  it('reads a language in any case, as the router matches its path', async () => {
+    setRouting('prefix-except-source');
+    setRequestUrl('/ES/docs');
+    const instance = await run();
+    expect(instance.locale).toBe('es');
+    await navigate('/zh-hant/docs');
+    expect(instance.locale).toBe('zh-Hant');
+  });
+
+  it('has the catalog in hand before the page shows', async () => {
+    setRouting('prefix-except-source');
+    const instance = await run();
+    const painted: string[] = [];
+    instance.subscribe(() => {
+      if (instance.locale === 'es') painted.push(instance.t('greet'));
+    });
+    await navigate('/es');
+    expect(painted).not.toContain('Hello');
+  });
+
+  it('stays in its language when the navigation did not happen', async () => {
+    setRouting('prefix-except-source');
+    const instance = await run();
+    await navigate('/es/docs', new Error('a guard said no'));
+    expect(instance.locale).toBe('en');
+  });
+
+  it('keeps the language on an address that names none under prefix-all', async () => {
+    setRouting('prefix-all');
+    setRequestUrl('/es');
+    const instance = await run();
+    await navigate('/docs');
+    expect(instance.locale).toBe('es');
+  });
+
+  it('leaves the language alone under no-prefix, where a saved choice decides it', async () => {
+    const instance = await run({ 'accept-language': 'pt' });
+    await navigate('/es');
+    expect(instance.locale).toBe('pt');
+  });
+});
+
+describe('runtime plugin (the front door)', () => {
+  afterEach(() => setRouting('no-prefix'));
+
+  it('sends / to the language the visitor reads, with its search, under prefix-all', async () => {
+    setRouting('prefix-all');
+    await run({ 'accept-language': 'es' });
+    expect(await navigate('/?from=mail#top')).toEqual({
+      to: '/es?from=mail#top',
+      redirectCode: 307,
+    });
+  });
+
+  it.each([
+    ['prefix-all', '/docs'],
+    ['prefix-all', '/es'],
+    ['prefix-except-source', '/'],
+    ['no-prefix', '/'],
+  ] as const)('under %s it lets %s through', async (routing, address) => {
+    setRouting(routing);
+    await run({ 'accept-language': 'es' });
+    expect(await navigate(address)).toBeUndefined();
   });
 });

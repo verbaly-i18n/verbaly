@@ -1,7 +1,7 @@
 import { createVerbaly, type Routing, type Verbaly, type VerbalyOptions } from 'verbaly';
 
 export const sourceLocale = 'en';
-export const locales = ['en', 'es', 'pt', 'ar'];
+export const locales = ['en', 'es', 'pt', 'ar', 'zh-Hant'];
 export const loadedLocales: string[] = [];
 
 // live binding: the plugin reads it per call, so a test can pick the mode it is exercising

@@ -81,6 +81,18 @@ export const reroute = verbalyReroute({ locales });
 `/es/docs` is then served by your `/docs` route, so you never duplicate route folders per language.
 It goes in `hooks.ts`, not `hooks.server.ts`: client-side navigation needs it too.
 
+With `prefix-all`, `verbalyHandle` also opens the front door: a visitor who asks for `/` goes to
+their language (a 307 to `/en` or `/es`).
+
+A link to another language needs `data-sveltekit-reload`, because the layout keeps the instance it
+was rendered with. Without it the address changes and the text stays in the old language:
+
+```svelte
+<a href={localePath('es', { path: page.url.pathname })} data-sveltekit-reload>Español</a>
+```
+
+`localePath` comes from `verbaly/app`, and `page` from `$app/state`.
+
 **4. Hand the locale to the client**:
 
 ```ts

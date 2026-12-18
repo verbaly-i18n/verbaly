@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { stableKey } from '@verbaly/compiler';
+import { HOT_MESSAGES, stableKey } from '@verbaly/compiler';
 import { describe, expect, it, vi } from 'vitest';
 import verbalyPlugin from '../src/index';
 
@@ -49,6 +49,12 @@ async function setup(
       plugin.transform,
     ),
     buildEnd: hook<() => void>(plugin.buildEnd),
+    // what Vite does on a save, before it tells the page
+    edited: (file: string, environment = 'client') =>
+      hook<(this: unknown, options: unknown) => Promise<void>>(plugin.hotUpdate).call(
+        { environment: { name: environment } },
+        { type: 'update', file, read: () => readFileSync(file, 'utf8') },
+      ),
     configureServer: hook<(server: unknown) => void>(plugin.configureServer),
   };
 }
@@ -111,7 +117,13 @@ describe('languages set only in the plugin', () => {
 
 function fakeServer(missingModules: string[] = []) {
   const handlers = new Map<string, ((file: string) => void)[]>();
-  const state = { watched: [] as string[], invalidated: [] as string[], reloads: 0 };
+  const state = {
+    watched: [] as string[],
+    invalidated: [] as string[],
+    reloads: 0,
+    // what the open pages were handed, in order
+    sent: [] as { messages: Record<string, Record<string, string>>; repaint: boolean }[],
+  };
   const server = {
     watcher: {
       add: (dir: string) => void state.watched.push(dir),
@@ -123,7 +135,12 @@ function fakeServer(missingModules: string[] = []) {
       getModuleById: (id: string) => (missingModules.includes(id) ? null : { id }),
       invalidateModule: (mod: { id: string }) => void state.invalidated.push(mod.id),
     },
-    ws: { send: () => void state.reloads++ },
+    ws: {
+      send: (event: string | { type: string }, data?: unknown) => {
+        if (event === HOT_MESSAGES) state.sent.push(data as (typeof state.sent)[number]);
+        else if ((event as { type: string }).type === 'full-reload') state.reloads += 1;
+      },
+    },
   };
   const emit = (event: string, file: string) => {
     for (const fn of handlers.get(event) ?? []) fn(file);
@@ -161,12 +178,13 @@ describe('virtual modules', () => {
 
 describe('hook filters', () => {
   interface Filtered {
-    filter: { id: RegExp | { include: RegExp; exclude: RegExp[] } };
+    filter: { id: RegExp | { include: RegExp[]; exclude: RegExp[] } };
   }
   const passes = (hook: unknown, id: string): boolean => {
     const filter = (hook as Filtered).filter.id;
     if (filter instanceof RegExp) return filter.test(id);
-    return filter.include.test(id) && !filter.exclude.some((rule) => rule.test(id));
+    const any = (rules: RegExp[]): boolean => rules.some((rule) => rule.test(id));
+    return any(filter.include) && !any(filter.exclude);
   };
 
   // Proved able to fail by dropping the filters: a Vite 8 app's build went from 17 s to 37 s.
@@ -188,6 +206,7 @@ describe('hook filters', () => {
     for (const file of ['main.ts', 'App.tsx', 'page.mjs', 'App.vue', 'App.svelte', 'page.astro']) {
       expect(passes(plugin.transform, `/app/src/${file}`), file).toBe(true);
     }
+    expect(passes(plugin.transform, '/app/pages/index.vue?macro=true')).toBe(true);
     expect(passes(plugin.transform, '/app/node_modules/lib/index.js')).toBe(false);
     expect(passes(plugin.transform, '\0virtual:verbaly')).toBe(false);
     expect(passes(plugin.transform, '\0plugin:helper.js')).toBe(false);
@@ -304,7 +323,7 @@ describe('dev server', () => {
     expect(load('\0other')).toBeUndefined();
   });
 
-  it('reloads catalogs and invalidates modules on external edits', async () => {
+  it('hands the open pages what a translator saved, and nothing else, with no reload', async () => {
     const root = makeProject({ es: { hola: 'Hola' }, en: { hola: '' } });
     const { configureServer, load } = await setup(root, 'serve');
     const { server, state, emit } = fakeServer();
@@ -315,7 +334,8 @@ describe('dev server', () => {
     await sleep(100);
 
     expect(load('\0virtual:verbaly/locale/en')).toContain('Hello');
-    expect(state.reloads).toBe(1);
+    expect(state.sent).toEqual([{ messages: { en: { hola: 'Hello' } }, repaint: true }]);
+    expect(state.reloads).toBe(0);
     expect(state.invalidated).toContain('\0virtual:verbaly');
     expect(state.invalidated).toContain('\0virtual:verbaly/locale/en');
   });
@@ -328,7 +348,7 @@ describe('dev server', () => {
 
     emit('add', join(root, 'locales', 'es.json'));
     await sleep(100);
-    expect(state.reloads).toBe(1);
+    expect(state.sent).toEqual([]);
     expect(state.invalidated).toEqual(['\0virtual:verbaly']);
   });
 
@@ -341,7 +361,7 @@ describe('dev server', () => {
     emit('change', join(root, 'other.json'));
     emit('change', join(root, 'locales', 'notes.txt'));
     await sleep(100);
-    expect(state.reloads).toBe(0);
+    expect(state.invalidated).toEqual([]);
   });
 
   // a folder whose name starts like the catalog folder, or one inside it, holds no catalog
@@ -354,7 +374,7 @@ describe('dev server', () => {
     emit('change', join(root, 'locales-old', 'es.json'));
     emit('change', join(root, 'locales', 'archive', 'es.json'));
     await sleep(100);
-    expect(state.reloads).toBe(0);
+    expect(state.invalidated).toEqual([]);
   });
 
   // Proved able to fail without the dotfile check: review --approve reloaded every open tab.
@@ -366,7 +386,7 @@ describe('dev server', () => {
 
     emit('change', join(root, 'locales', '.verbaly-drafts.json'));
     await sleep(100);
-    expect(state.reloads).toBe(0);
+    expect(state.invalidated).toEqual([]);
   });
 
   it('dedupes its own catalog writes but not external edits', async () => {
@@ -376,39 +396,39 @@ describe('dev server', () => {
     configureServer(server);
 
     transform(CODE, save(root, CODE));
-    await sleep(150); // flush wrote catalogs + reloaded once
-    expect(state.reloads).toBe(1);
+    await sleep(150); // flush wrote the catalogs
+    const written = state.invalidated.length;
 
-    // watcher echo of the self-write: same content, no reload
+    // watcher echo of the self-write: same content, nothing runs again
     emit('change', join(root, 'locales', 'es.json'));
     await sleep(100);
-    expect(state.reloads).toBe(1);
+    expect(state.invalidated).toHaveLength(written);
 
-    // real external edit afterwards reloads
+    // a real external edit afterwards reaches the page
     writeFileSync(join(root, 'locales', 'en.json'), JSON.stringify({ [KEY]: 'Hello {name}' }));
     emit('change', join(root, 'locales', 'en.json'));
     await sleep(100);
-    expect(state.reloads).toBe(2);
+    expect(state.sent.at(-1)?.messages).toEqual({ en: { [KEY]: 'Hello {name}' } });
   });
 
-  it('reloads when its self-written catalog is gone from disk', async () => {
+  it('writes its catalog again when it is gone from disk', async () => {
     const root = makeProject({ es: {}, en: {} });
     const { configureServer, transform } = await setup(root, 'serve');
-    const { server, state, emit } = fakeServer();
+    const { server, emit } = fakeServer();
     configureServer(server);
 
     transform(CODE, save(root, CODE));
     await sleep(150); // records the self-write and writes es.json
-    expect(state.reloads).toBe(1);
 
     // the file the plugin just wrote is removed: safeRead throws, so the echo is not swallowed
-    rmSync(join(root, 'locales', 'es.json'));
-    emit('change', join(root, 'locales', 'es.json'));
+    const es = join(root, 'locales', 'es.json');
+    rmSync(es);
+    emit('change', es);
     await sleep(100);
-    expect(state.reloads).toBe(2);
+    expect(JSON.parse(readFileSync(es, 'utf8'))).toEqual({ [KEY]: 'Hola {name}' });
   });
 
-  it('reloads when a stale self-write entry hides an external edit', async () => {
+  it('reads an external edit that a stale self-write entry would hide', async () => {
     const root = makeProject({ es: {}, en: {} });
     const { configureServer, transform } = await setup(root, 'serve');
     const { server, state, emit } = fakeServer();
@@ -416,13 +436,12 @@ describe('dev server', () => {
 
     transform(CODE, save(root, CODE));
     await sleep(150);
-    expect(state.reloads).toBe(1);
 
-    // disk now differs from the recorded self-write → must reload
-    writeFileSync(join(root, 'locales', 'es.json'), JSON.stringify({ [KEY]: 'Hola editado' }));
-    emit('change', join(root, 'locales', 'es.json'));
+    // disk now differs from the recorded self-write
+    writeFileSync(join(root, 'locales', 'en.json'), JSON.stringify({ [KEY]: 'Hello {name}' }));
+    emit('change', join(root, 'locales', 'en.json'));
     await sleep(100);
-    expect(state.reloads).toBe(2);
+    expect(state.sent.at(-1)?.messages).toEqual({ en: { [KEY]: 'Hello {name}' } });
   });
 
   it('drops messages of unlinked source files and ignores node_modules', async () => {
@@ -434,22 +453,136 @@ describe('dev server', () => {
     const file = join(root, 'src', 'app.ts');
     transform(CODE, file);
     await sleep(150);
-    expect(state.reloads).toBe(1);
+    const written = state.invalidated.length;
 
     emit('unlink', join(root, 'node_modules', 'x', 'i.ts'));
     emit('unlink', join(root, 'locales', 'es.json')); // not a source file
     await sleep(100);
-    expect(state.reloads).toBe(1);
+    expect(state.invalidated).toHaveLength(written);
 
     emit('unlink', file);
     await sleep(150);
-    expect(state.reloads).toBe(2);
+    expect(state.invalidated.length).toBeGreaterThan(written);
   });
 
   it('transform skips virtual ids', async () => {
     const root = makeProject({ es: {} });
     const { transform } = await setup(root, 'serve');
     expect(transform(CODE, '\0virtual.ts')).toBeUndefined();
+  });
+});
+
+describe('a text that changes while the dev server runs', () => {
+  const NEWS = "const s = t.id('news')`Noticias`;";
+
+  async function running(
+    catalogs: Record<string, Record<string, string>>,
+    options: Parameters<typeof setup>[2] = {},
+    manifest: object = {},
+  ) {
+    const root = makeProject(catalogs);
+    writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
+    const file = save(root, CODE).replaceAll('\\', '/');
+    const project = await setup(root, 'serve', options);
+    const { server, state, emit } = fakeServer();
+    project.configureServer(server);
+    return { root, file, state, emit, ...project };
+  }
+
+  // Proved able to fail by serving the disk alone: the first page showed the key and reloaded.
+  it('is served from the first request, before any write reaches the catalogs', async () => {
+    const { root, load } = await running({ es: {}, en: {} });
+    expect(load('\0virtual:verbaly/locale/es')).toContain('Hola {name}');
+    expect(readFileSync(join(root, 'locales', 'es.json'), 'utf8')).toBe('{}');
+  });
+
+  it('reaches the page on the save, and the write behind it sends nothing more', async () => {
+    const { root, file, state, edited, transform } = await running({ es: {}, en: {} });
+    save(root, NEWS);
+    await edited(file);
+    expect(state.sent).toEqual([{ messages: { es: { news: 'Noticias' } }, repaint: false }]);
+    transform(NEWS, file);
+    await sleep(150);
+    expect(JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8'))).toHaveProperty(
+      'news',
+      'Noticias',
+    );
+    expect(state.sent).toHaveLength(1);
+    expect(state.reloads).toBe(0);
+  });
+
+  it('is sent once, for the environment the page lives in, and only from a file in scope', async () => {
+    const { root, file, state, edited } = await running({ es: {}, en: {} });
+    save(root, NEWS);
+    await edited(file, 'ssr');
+    await edited(save(root, NEWS, join(root, 'demo', 'app.ts')));
+    await edited(save(root, NEWS, join(root, 'src', 'notes.md')));
+    expect(state.sent).toEqual([]);
+  });
+
+  it('reloads the page when it needs more than messages: the first relative time', async () => {
+    const { root, file, state, edited } = await running({ es: {}, en: {} });
+    const dated = "const s = t.id('when')`Hace {${days}:relative/day}`;";
+    save(root, dated);
+    await edited(file);
+    expect(state.reloads).toBe(1);
+    expect(state.sent).toEqual([]);
+    await sleep(150);
+    expect(state.reloads).toBe(1);
+  });
+
+  it('never sends a group the browser is not meant to get', async () => {
+    const { root, file, state, edited } = await running(
+      { es: {}, en: {} },
+      { bundle: { exclude: ['news'] } },
+    );
+    save(root, NEWS);
+    await edited(file);
+    expect(state.sent).toEqual([]);
+  });
+
+  it('sends an empty text for a translation that is gone, so the fallback answers', async () => {
+    // a name every object has is a key like any other, and it goes like any other
+    const { root, state, emit } = await running({
+      es: {},
+      en: { old: 'Old', constructor: 'Built' },
+    });
+    writeFileSync(join(root, 'locales', 'en.json'), '{}');
+    emit('change', join(root, 'locales', 'en.json'));
+    await sleep(100);
+    const gone = { old: '', constructor: '' };
+    expect(JSON.parse(JSON.stringify(state.sent[0]!.messages))).toEqual({ en: gone });
+  });
+
+  it('reloads an Astro page for a translation, which is in its html, and not for a text', async () => {
+    const { root, file, state, edited, emit } = await running(
+      { es: {}, en: {} },
+      {},
+      {
+        dependencies: { astro: '^7.0.0' },
+      },
+    );
+    save(root, NEWS);
+    await edited(file);
+    expect(state.reloads).toBe(0);
+    expect(state.sent).toHaveLength(1);
+    writeFileSync(join(root, 'locales', 'en.json'), JSON.stringify({ news: 'News' }));
+    emit('change', join(root, 'locales', 'en.json'));
+    await sleep(150);
+    expect(state.reloads).toBe(1);
+    expect(state.sent).toHaveLength(1);
+  });
+
+  it('listens in the page of a dev server alone: no render, no build', async () => {
+    const root = makeProject({ es: {}, en: {} });
+    const module = async (command: 'serve' | 'build', ssr: boolean) => {
+      const { load } = await setup(root, command);
+      const call = load as unknown as (id: string, o: { ssr: boolean }) => string;
+      return call('\0virtual:verbaly', { ssr });
+    };
+    expect(await module('serve', false)).toContain(HOT_MESSAGES);
+    expect(await module('serve', true)).not.toContain(HOT_MESSAGES);
+    expect(await module('build', false)).not.toContain(HOT_MESSAGES);
   });
 });
 
@@ -619,8 +752,8 @@ describe('dev writes back from the disk (0.68.0)', () => {
     expect(JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8'))).toEqual({
       home: 'Nuevo',
     });
-    const writes = a.state.reloads + b.state.reloads;
-    expect(writes).toBeLessThan(8);
+    // each change reaches the pages once, and no round brings it back
+    expect(a.state.sent.length + b.state.sent.length).toBeLessThan(5);
   });
 
   it('says an outdated translation in dev, like next dev', async () => {
@@ -693,6 +826,7 @@ describe('the code owns the texts it writes, in build and in dev (0.67.0)', () =
     const es = JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8')) as object;
     expect(es).toEqual({ owned: 'Hola tuyo' });
     expect(warned.some((line) => line.includes('your edit of "owned" was replaced'))).toBe(true);
-    expect(state.reloads).toBe(2);
+    // the page held the code's text all along
+    expect(state.sent).toHaveLength(1);
   });
 });

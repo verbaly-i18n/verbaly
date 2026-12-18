@@ -524,7 +524,7 @@ describe('the inline slice in the generated module', () => {
   });
 });
 
-describe('following the ClientRouter swap in the generated module', () => {
+describe('the address in the generated module', () => {
   const cfg = (host: string | undefined, routing: string) =>
     ({
       locales: ['en', 'es'],
@@ -535,6 +535,28 @@ describe('following the ClientRouter swap in the generated module', () => {
       render: {},
       host,
     }) as unknown as Parameters<typeof generateRuntimeModule>[0];
+
+  it('starts the instance in its language where that instance is the one the page reads', () => {
+    for (const host of ['astro', 'vite', undefined]) {
+      for (const routing of ['prefix-except-source', 'prefix-all']) {
+        expect(generateRuntimeModule(cfg(host, routing))).toContain(
+          'const v = createInstance({ locale: readPath({ supported: locales }) ?? sourceLocale });',
+        );
+      }
+    }
+  });
+
+  it('leaves it in the source where no page reads it there, so no catalog is fetched for it', () => {
+    // a framework with a server builds one instance per request, and this one is a spare
+    for (const host of ['next', 'nuxt', 'sveltekit']) {
+      const out = generateRuntimeModule(cfg(host, 'prefix-except-source'));
+      expect(out, host).toContain('const v = createInstance();');
+    }
+    expect(generateRuntimeModule(cfg('astro', 'no-prefix'))).toContain('= createInstance();');
+    // the page says its own language when it carries a slice
+    const inline = generateRuntimeModule(cfg('astro', 'prefix-all'), { inlineCatalog: true });
+    expect(inline).toContain('const v = createInstance();');
+  });
 
   it('is only in the module of an Astro project whose urls carry the language', () => {
     expect(generateRuntimeModule(cfg('astro', 'prefix-except-source'))).toContain(

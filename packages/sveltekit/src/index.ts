@@ -1,6 +1,8 @@
 import {
   LOCALE_STORAGE_KEY,
   localeDirection,
+  localeFromPath,
+  localePath,
   resolveRequestLocale,
   stripLocalePath,
   type Routing,
@@ -34,7 +36,7 @@ export interface VerbalyHandleOptions {
   base?: string;
 }
 
-// server hook: sets event.locals.verbalyLocale and fills %verbaly.lang% / %verbaly.dir%
+// server hook: sets event.locals.verbalyLocale, fills %verbaly.lang% and opens the front door
 export function verbalyHandle(options: VerbalyHandleOptions) {
   const { locales, cookie = LOCALE_COOKIE } = options;
   if (!Array.isArray(locales) || locales.length === 0) {
@@ -44,6 +46,19 @@ export function verbalyHandle(options: VerbalyHandleOptions) {
     );
   }
   const fallback = options.fallback ?? locales[0]!;
+
+  // under prefix-all every page names its language: / sends each visitor to theirs, and only /
+  const homeBehind = (event: HandleEvent, locale: string): string | undefined => {
+    if (options.routing !== 'prefix-all' || !/^(GET|HEAD)$/.test(event.request.method)) return;
+    const { base } = options;
+    const path = event.url.pathname;
+    if (localeFromPath({ supported: locales, path, base })) return;
+    const address = { supported: locales, routing: 'prefix-all', base } as const;
+    const at = (page: string): string =>
+      localePath(locale, { ...address, path: page, trailingSlash: 'never' });
+    // a copy of the url: SvelteKit throws on url.search while it prerenders
+    return at(path) === at('/') ? at('/') + new URL(event.url).search : undefined;
+  };
 
   return ({ event, resolve }: HandleInput): Response | Promise<Response> => {
     const resolved = resolveRequestLocale({
@@ -55,6 +70,9 @@ export function verbalyHandle(options: VerbalyHandleOptions) {
       header: event.request.headers.get('accept-language'),
       fallback,
     });
+
+    const home = homeBehind(event, resolved);
+    if (home) return new Response(null, { status: 307, headers: { location: home } });
 
     event.locals.verbalyLocale = resolved;
     return resolve(event, {

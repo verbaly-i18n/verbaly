@@ -4,6 +4,7 @@ import {
   mkdtempSync,
   readdirSync,
   readFileSync,
+  rmSync,
   symlinkSync,
   utimesSync,
   writeFileSync,
@@ -27,6 +28,20 @@ function makeRoot() {
 
 // a ts config goes through jiti, whose first load reads its own Babel: 5s is tight under pnpm test
 const TS_CONFIG_TIMEOUT = 30_000;
+
+// the page of a language is /es there, and a link to /es/ made nuxi generate write it twice at once
+describe('the form of an address in Nuxt', () => {
+  it.each([
+    [{ nuxt: '^4.0.0' }, undefined, 'never'],
+    [{ nuxt: '^4.0.0' }, 'always', 'always'],
+    [{ vite: '^8.0.0' }, undefined, undefined],
+  ] as const)('with %o and trailingSlash %s it is %s', (dependencies, trailingSlash, form) => {
+    const root = makeRoot();
+    writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies }));
+    expect(resolveConfig({ root, trailingSlash }).trailingSlash).toBe(form);
+    rmSync(root, { recursive: true, force: true });
+  });
+});
 
 describe('loadConfig', () => {
   it('reads verbaly.config.json', async () => {

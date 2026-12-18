@@ -58,13 +58,15 @@ export interface ClientModules {
   runtime(): string;
   // one language's messages, as the browser receives them
   locale(locale: string): string;
+  // what each language holds, for a dev server that sends a page only what changed
+  messages: Catalogs;
 }
 
 // what the browser receives, decided in one place for a virtual module and for files on disk
 export function clientModules(
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  options: Pick<RuntimeModuleOptions, 'localeImport' | 'extraExports' | 'lazySource'> = {},
+  options: Pick<RuntimeModuleOptions, 'localeImport' | 'extraExports' | 'lazySource' | 'hot'> = {},
 ): ClientModules {
   // filtered before the detectors run: a group that leaves the bundle takes its parsers with it
   const client = clientCatalogs(cfg, catalogs);
@@ -78,6 +80,7 @@ export function clientModules(
       }),
     // a request names the locale, and a name every object inherits is no catalog
     locale: (locale) => generateLocaleModule(own(client, locale) ?? {}),
+    messages: client,
   };
 }
 
@@ -85,7 +88,7 @@ export function loadVirtualModule(
   id: string,
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  options: Pick<RuntimeModuleOptions, 'lazySource'> = {},
+  options: Pick<RuntimeModuleOptions, 'lazySource' | 'hot'> = {},
 ): string | undefined {
   if (id === RESOLVED_VIRTUAL_ID) return clientModules(cfg, catalogs, options).runtime();
   if (id.startsWith(LOCALE_MODULE_PREFIX)) {
@@ -94,8 +97,15 @@ export function loadVirtualModule(
   return undefined;
 }
 
+// Nuxt asks for page.vue?macro=true too, and the Vue plugin keeps one copy of both: the last one
+const WHOLE_COMPONENT_RE = /\.vue\?(?!(?:.*&)?(?:vue|raw|url)(?:[=&]|$))/;
+// the file behind an id a bundler hands over, for a whole component asked for with a query
+function fileOf(id: string): string {
+  return WHOLE_COMPONENT_RE.test(id) ? id.slice(0, id.indexOf('?')) : id;
+}
+
 export function isTransformTarget(id: string): boolean {
-  return SOURCE_FILE_RE.test(id) && !id.includes('node_modules') && !id.startsWith('\0');
+  return SOURCE_FILE_RE.test(fileOf(id)) && !id.includes('node_modules') && !id.startsWith('\0');
 }
 
 // a root that does not exist yet is its own real path
@@ -114,7 +124,7 @@ export function createSourceFilter(cfg: ResolvedConfig): (id: string) => boolean
   const roots = [...new Set([cfg.root, realRoot(cfg.root)])];
   return (id) =>
     roots.some((root) => {
-      const rel = relativePath(root, id);
+      const rel = relativePath(root, fileOf(id));
       return !rel.startsWith('..') && matches(rel);
     });
 }
@@ -126,13 +136,14 @@ export function transformSource(
   registry: MessageRegistry,
   scan?: MessageRegistry,
 ): { messages: Catalog; result: TransformResult | null } {
-  const analysis = (scan && scannedAnalysis(scan, id, code)) ?? analyzeFile(code, id);
-  registry.update(id, analysis);
-  if (analysis.parseError) warnParseError(id, analysis.parseError);
+  const file = fileOf(id);
+  const analysis = (scan && scannedAnalysis(scan, file, code)) ?? analyzeFile(code, file);
+  registry.update(file, analysis);
+  if (analysis.parseError) warnParseError(file, analysis.parseError);
   // key → text for live extraction; first wins, mirroring the registry's collision rule
   const messages = emptyCatalog();
   for (const msg of analysis.tagged) messages[msg.key] ??= msg.message;
-  return { messages, result: transformCode(code, id, analysis, { appImport: true }) ?? null };
+  return { messages, result: transformCode(code, file, analysis, { appImport: true }) ?? null };
 }
 
 // a build writes the types of the text it ships, as next build does, so a clone typechecks after it

@@ -4,6 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterEach, describe, expect, it } from 'vitest';
 import verbalyModule, { type VerbalyNuxtOptions } from '../src/module';
+import type { NuxtPageLike } from '../src/pages';
 
 interface ViteConfigCapture {
   plugins?: unknown[];
@@ -11,6 +12,8 @@ interface ViteConfigCapture {
 interface Hooks {
   'vite:extendConfig': (config: ViteConfigCapture) => void;
   'prepare:types': (options: { references: Array<{ path: string }> }) => Promise<void>;
+  'pages:resolved': (pages: NuxtPageLike[]) => Promise<void>;
+  'modules:done': () => Promise<void>;
 }
 
 function makeNuxt(configOptions?: VerbalyNuxtOptions, rootDir = '/srv/app') {
@@ -18,6 +21,9 @@ function makeNuxt(configOptions?: VerbalyNuxtOptions, rootDir = '/srv/app') {
   const nuxt = {
     options: {
       rootDir,
+      srcDir: join(rootDir, 'app'),
+      dir: { pages: 'pages' },
+      routeRules: undefined as Record<string, object> | undefined,
       buildDir: join(rootDir, '.nuxt'),
       plugins: ['app-plugin.ts'] as unknown[],
       build: { transpile: [] as unknown[] },
@@ -155,6 +161,42 @@ describe('verbalyModule', () => {
 
     expect(references).toHaveLength(0);
     expect(existsSync(join(root, '.nuxt', 'verbaly.d.ts'))).toBe(false);
+  });
+
+  it.each([
+    [undefined, ['/about']],
+    ['prefix-except-source', ['/about', '/es/about', '/pt/about']],
+    ['prefix-all', ['/about', '/en/about', '/es/about', '/pt/about']],
+  ] as const)('gives a page its addresses under routing %s', async (routing, addresses) => {
+    const root = tempRoot();
+    writeFileSync(
+      join(root, 'verbaly.config.json'),
+      JSON.stringify({ locales: ['en', 'es', 'pt'], ...(routing && { routing }) }),
+    );
+    const { nuxt, hooks } = makeNuxt(undefined, root);
+    verbalyModule(undefined, nuxt);
+    const pages: NuxtPageLike[] = [{ path: '/about' }];
+    await hooks['pages:resolved']!(pages);
+    expect(pages.map(({ path }) => path).sort()).toEqual(addresses);
+  });
+
+  it.each([
+    ['prefix-except-source', 'about.vue', ['/admin/**', '/es/admin/**']],
+    ['prefix-all', 'about.vue', ['/admin/**', '/en/admin/**', '/es/admin/**']],
+    ['no-prefix', 'about.vue', ['/admin/**']],
+    // the app routes its languages itself, so its rules are its own too
+    ['prefix-except-source', '[[locale]]', ['/admin/**']],
+    ['prefix-except-source', undefined, ['/admin/**', '/es/admin/**']],
+  ])('under %s, with pages/%s, the route rules cover %j', async (routing, page, covered) => {
+    const root = tempRoot();
+    const config = { locales: ['en', 'es'], routing };
+    writeFileSync(join(root, 'verbaly.config.json'), JSON.stringify(config));
+    if (page) mkdirSync(join(root, 'app', 'pages', page), { recursive: true });
+    const { nuxt, hooks } = makeNuxt(undefined, root);
+    nuxt.options.routeRules = { '/admin/**': { appMiddleware: 'auth' } };
+    verbalyModule(undefined, nuxt);
+    await hooks['modules:done']!();
+    expect(Object.keys(nuxt.options.routeRules).sort()).toEqual(covered);
   });
 
   it('is assignable to Nuxt NuxtModule (type-level)', () => {

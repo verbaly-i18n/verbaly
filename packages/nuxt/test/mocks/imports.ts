@@ -6,12 +6,51 @@ let runtimePublic: Record<string, unknown> = {};
 let runtimeApp: { baseURL?: string } = {};
 let requestUrl = new URL('http://localhost/');
 
+// what Nuxt's two routers share, the one of pages and the one of an app without them
+interface To {
+  path: string;
+  fullPath: string;
+}
+type Guard = (to: To, from: To, failure?: unknown) => unknown;
+let middleware: Guard[] = [];
+let resolving: Guard[] = [];
+let arrived: Guard[] = [];
+
+export function useRouter() {
+  return {
+    beforeResolve: (guard: Guard) => resolving.push(guard),
+    afterEach: (guard: Guard) => arrived.push(guard),
+  };
+}
+
+export function addRouteMiddleware(guard: Guard, options: { global: boolean }): void {
+  if (options.global) middleware.push(guard);
+}
+
+export function navigateTo(to: string, options: { redirectCode: number }): unknown {
+  return { to, ...options };
+}
+
+// one navigation, in the order a router runs it: where a middleware sends it, or nothing
+export async function navigate(address: string, failure?: unknown): Promise<unknown> {
+  const to = { path: new URL(address, 'http://localhost').pathname, fullPath: address };
+  for (const guard of middleware) {
+    const sent = await guard(to, to);
+    if (sent !== undefined) return sent;
+  }
+  for (const guard of resolving) await guard(to, to);
+  for (const guard of arrived) await guard(to, to, failure);
+}
+
 export function resetNuxtMock(publicConfig: Record<string, unknown> = {}): void {
   states.clear();
   headInputs.length = 0;
   runtimePublic = publicConfig;
   runtimeApp = {};
   requestUrl = new URL('http://localhost/');
+  middleware = [];
+  resolving = [];
+  arrived = [];
 }
 
 export function setRequestUrl(path: string, baseURL?: string): void {

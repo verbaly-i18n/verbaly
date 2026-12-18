@@ -6,8 +6,10 @@ import {
   writeDts,
 } from '@verbaly/compiler';
 import verbalyVite, { type ViteVerbalyOptions } from '@verbaly/vite';
+import { readdirSync } from 'node:fs';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
+import { addLanguagePaths, addLanguageRules, LANGUAGE_NAMES, type NuxtPageLike } from './pages';
 
 export type { ViteVerbalyOptions } from '@verbaly/vite';
 
@@ -26,6 +28,9 @@ interface PrepareTypesLike {
 export interface NuxtLike {
   options: {
     rootDir: string;
+    srcDir: string;
+    dir: { pages: string };
+    routeRules?: Record<string, object>;
     buildDir: string;
     plugins: unknown[];
     build: { transpile: unknown[] };
@@ -34,9 +39,22 @@ export interface NuxtLike {
   };
   hook(name: 'vite:extendConfig', fn: (config: ViteConfigLike) => void): void;
   hook(name: 'prepare:types', fn: (options: PrepareTypesLike) => Promise<void>): void;
+  hook(name: 'modules:done', fn: () => Promise<void>): void;
+  hook(name: 'pages:resolved', fn: (pages: NuxtPageLike[]) => Promise<void>): void;
 }
 
 const runtimeDir = join(dirname(fileURLToPath(import.meta.url)), 'runtime');
+
+// pages/[[locale]]/: the app routes its languages itself, and its rules name them already
+function routesLanguages({ srcDir, dir }: NuxtLike['options']): boolean {
+  try {
+    return readdirSync(join(srcDir, dir.pages)).some((entry) =>
+      LANGUAGE_NAMES.has(/^\[{1,2}(\w+)\]{1,2}/.exec(entry)?.[1] ?? ''),
+    );
+  } catch {
+    return false; // no pages folder
+  }
+}
 
 // plain-function Nuxt module: configKey `verbaly`, inline options win
 function verbalyModule(inlineOptions: VerbalyNuxtOptions | undefined, nuxt: NuxtLike): void {
@@ -64,6 +82,24 @@ function verbalyModule(inlineOptions: VerbalyNuxtOptions | undefined, nuxt: Nuxt
     const shipped = shippedCatalogs(cfg, loadCatalogs(cfg), await extractProject(cfg));
     writeDts(cfg, shipped[cfg.sourceLocale] ?? {});
     references.push({ path: cfg.dts });
+  });
+
+  // the languages an address starts with
+  const prefixes = async (): Promise<string[]> => {
+    const cfg = await loadConfig(nuxt.options.rootDir, vite, { plugin: true });
+    if (cfg.routing === 'no-prefix') return [];
+    const bare = cfg.routing === 'prefix-except-source' ? cfg.sourceLocale : undefined;
+    return cfg.locales.filter((locale) => locale !== bare);
+  };
+
+  // after definePageMeta is read: a page's own path and alias get their languages too
+  nuxt.hook('pages:resolved', async (pages) => addLanguagePaths(pages, await prefixes()));
+
+  // before Nitro reads them, once every module has written its own
+  nuxt.hook('modules:done', async () => {
+    const { routeRules } = nuxt.options;
+    if (routeRules && !routesLanguages(nuxt.options))
+      addLanguageRules(routeRules, await prefixes());
   });
 
   nuxt.options.build.transpile.push(runtimeDir);

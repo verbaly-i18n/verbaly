@@ -142,7 +142,8 @@ export function resolveConfig(config: VerbalyConfig = {}): ResolvedConfig {
     render: config.render ?? {},
     bundle: config.bundle ?? {},
     host,
-    trailingSlash: config.trailingSlash,
+    // Nuxt answers the page at /es, and a link to /es/ would be a second address of it
+    trailingSlash: config.trailingSlash ?? (host === 'nuxt' ? 'never' : undefined),
   };
 }
 

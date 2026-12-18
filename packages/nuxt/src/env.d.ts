@@ -10,6 +10,20 @@ declare module '#imports' {
   };
   export function useHead(input: Record<string, unknown>): void;
   export function useRequestURL(): URL;
+  // structural subset of RouteLocationNormalized
+  interface RouteLike {
+    path: string;
+    fullPath: string;
+  }
+  export function useRouter(): {
+    beforeResolve(guard: (to: RouteLike) => Promise<void>): unknown;
+    afterEach(guard: (to: RouteLike, from: RouteLike, failure?: unknown) => void): unknown;
+  };
+  export function addRouteMiddleware(
+    guard: (to: RouteLike) => unknown,
+    options: { global: true },
+  ): void;
+  export function navigateTo(to: string, options: { redirectCode: number }): unknown;
 }
 
 declare module 'virtual:verbaly' {

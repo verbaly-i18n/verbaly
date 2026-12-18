@@ -47,8 +47,8 @@
       "import": "./dist/server.js"
     },
     "./client": {
-      "types": "./dist/client.d.ts",
-      "import": "./dist/client.js"
+      "types": "./dist/use-client.d.ts",
+      "import": "./dist/use-client.js"
     },
     "./loader": {
       "types": "./loader.d.cts",
@@ -81,7 +81,7 @@
     "@types/react-dom": "^19.3.0",
     "@verbaly/react": "workspace:^",
     "happy-dom": "^21.0.4",
-    "next": "^16.5.2",
+    "next": "^16.5.3",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
     "verbaly": "workspace:^"
