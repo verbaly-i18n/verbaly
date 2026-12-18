@@ -1,0 +1,13 @@
+---
+import Page from '../layouts/Page.astro';
+---
+
+<Page title="page.home">
+  <h1 data-verbaly="welcome"></h1>
+  <p data-verbaly="hello" data-verbaly-args='{"name":"Ada"}'></p>
+  <p data-verbaly="inbox" data-verbaly-args='{"count":2}'></p>
+  <p data-verbaly="total" data-verbaly-args='{"total":1234.5}'></p>
+  <p data-verbaly="updated" data-verbaly-args='{"days":-1}'></p>
+  <p data-verbaly="guests" data-verbaly-args='{"count":3}'></p>
+  <p data-verbaly="agree" data-verbaly-rich data-verbaly-links='{"terms":"/terms"}'></p>
+</Page>

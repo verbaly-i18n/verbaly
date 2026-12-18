@@ -1,0 +1,29 @@
+---
+import { ClientRouter } from 'astro:transitions';
+
+const { title } = Astro.props;
+---
+
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <title data-verbaly={title}></title>
+    <ClientRouter />
+  </head>
+  <body>
+    <a data-home href="/" data-verbaly="nav.home"></a>
+    <a data-about href="/about" data-verbaly="nav.about"></a>
+    <button data-switch data-lang="es">es</button>
+    <slot />
+    <script>
+      import { bindDom } from 'verbaly';
+      import { switchLocale, verbaly } from 'verbaly/app';
+
+      bindDom(verbaly);
+      document.addEventListener('click', (event) => {
+        const button = (event.target as HTMLElement).closest<HTMLElement>('[data-lang]');
+        if (button) switchLocale(button.dataset.lang!);
+      });
+    </script>
+  </body>
+</html>
