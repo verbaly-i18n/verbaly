@@ -8,6 +8,71 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.96.0] · 2026-12-18
+
+**On Nuxt, each page now has an address in every language.** You write `about.vue` once, and `/about` and `/es/about` both open it. Before, the second one was "page not found" unless you built it yourself. Breaking: nothing to change in most projects, see "Before you update" for Nuxt.
+
+### Highlights
+
+- **New texts show up without a reload.** While you develop with Vite, SvelteKit or Nuxt, the text you add and the translation you save appear in the open page, and whatever you had typed there stays.
+- **No raw code in front of your visitors on Nuxt.** A page with settings of its own (`definePageMeta`) could show a text as `{count | one: # message}` instead of the sentence.
+- **A visitor who opens `/` goes to their language.** It works on SvelteKit and Nuxt too, when every address of your site starts with a language.
+- **Dates and plurals come out right on static sites.** `verbaly render` left some of them unfinished, and `/es` could go back to your first language when it opened.
+- **Before you update:** on Nuxt, `/admin` also answers at `/es/admin` now. Your `routeRules` cover both by themselves, but if a middleware of yours compares addresses, take the language out first with `stripLocalePath`.
+
+### Added
+
+- **Language routes in Nuxt (`@verbaly/nuxt`).** Under a prefix mode the module adds a copy of each page of `pages/` per language, on `pages:resolved`: path, alias, redirect and nested pages included, with a route name of its own (`about___es`, as @nuxtjs/i18n writes it). An app with its own language folder (`[[locale]]`, `[lang]`) and an address the app already answers stay as they are, and `nuxi generate` writes the pages of every language. The `routeRules` are copied too, before Nitro reads them, except the ones for `/**`, `/api` and `proxy`.
+- **The page follows its address in Nuxt (`@verbaly/nuxt`).** A `NuxtLink` to `/es` opens the page in Spanish with no reload: its catalog loads first, and the language changes with the page. It changes only when the address changes language, so a choice made with `useLocale()` survives a link. The language of an address is read in any case, as the router matches it.
+- **The front door under `prefix-all` (`@verbaly/sveltekit`, `@verbaly/nuxt`).** A GET of `/` answers a 307 to the visitor's language, with its query. Only `/`: every other address answers as before. A data request of SvelteKit gets its redirect as JSON, and a prerendered `/` is a redirect page.
+- **`HOT_MESSAGES` and `hot` (`@verbaly/compiler`)**, and `messages` in what `clientModules` returns: what a dev server needs to send a page only the texts that changed.
+
+### Changed
+
+- **A dev server paints a change in place (`@verbaly/vite`, and so SvelteKit, Nuxt and Astro).** A new text leaves in Vite's `hotUpdate` hook, before the update that shows it, and a saved translation travels as the difference. The page reloads only when there is no other way: the settings change, the first ICU message or relative time arrives, a translation changes in Astro (its text is in the html), or nothing on the page listens to the language. A text read only once, in a module constant or a server `load`, changes on the next reload. The server also answers with the code's texts from its first request, before they reach your translation files.
+- **`verbaly/app` starts in the language of the address (`@verbaly/compiler`)** when the address carries it, so on a static site `bindDom(verbaly)` is the whole setup. Under Next, Nuxt and SvelteKit the page uses an instance of its own, and nothing changes.
+- **Addresses in Nuxt end without a slash (`@verbaly/compiler`)**: `localePath('es')` at the home page is `/es`, as Next writes it. Set `trailingSlash` in your config for another form.
+- **Dependencies:** `@modelcontextprotocol/sdk` 1.32.3 (`@verbaly/mcp`) and `magic-string` 1.5.1 (`@verbaly/compiler`). For development: `typescript` 7.1.2 for the typecheck, `fast-check` 5.0.1 and `next` 16.5.3.
+
+### Fixed
+
+- **A Nuxt page could ship untranslated (`@verbaly/compiler`, `@verbaly/vite`).** Nuxt asks for a page twice, as `page.vue` and as `page.vue?macro=true`, when `definePageMeta` holds more than plain values, and for `Lazy` and `.client` components with a query of their own. Only the first was compiled, and the Vue plugin keeps whichever arrives last. Every whole component is compiled now, whatever query it comes with.
+- **`verbaly render` wrote an ICU message and a relative time as they are stored (`@verbaly/compiler`)**: `{count, plural, ...}` and `Updated -1`. The mirror now always has both readers.
+- **A mirrored page went back to the source language (`@verbaly/compiler`)** when it was opened at `/es` and bound with `bindDom`, without `render.inlineCatalog`.
+- **Every app on Next 15.0 answered 500 (`@verbaly/next`).** Next 15.0 takes any path with `next/dist/client` for a file of its own, and compiled ours to CommonJS. The file has another name; `@verbaly/next/client` is imported as before.
+
+### Notes
+
+- **The support matrix** (`pnpm starters --matrix`, new in this release) builds each version and mode we support from the official starters, installs this build from its tarballs, and reads every page in Chrome: the text, the language, the address, a quiet console, a language switch, a reload and the back button. 62 of 65 cells pass in 41 minutes. The three that fail are `next dev` (Turbopack, webpack and Next 15.5), where a new text still reloads the page: the same approach makes it worse there, and it waits for a design of its own. Run against 0.94.0, the bench finds the 500 that 0.95.0 fixed. It found every fault in this entry.
+- **The raw text in Nuxt was a race.** With Nuxt 4.7.1 and a `validate` in `definePageMeta`, 3 builds of 3 shipped raw text to the browser, and 0 of 4 with the fix, with pages, `Lazy` and `.client` components at once.
+- **Why a copy per language and not an `alias`.** To vue-router an alias is the same page: a link from `/` to `/es` was a duplicate navigation and did nothing, and `router.push({ query })` from `/es/about` landed on `/about`. Nuxt's own code expects "a shallow copy per locale".
+- **Why the text leaves in `hotUpdate`.** Vite's client reads its messages in a queue, so a text sent while the page waits for the module behind it arrives after it. Measured on SvelteKit, the text now arrives 7 ms before the update. Svelte itself fails when a file is saved before the page has hydrated, with no Verbaly text in it.
+- **The review** of the whole diff found six faults and one untidy test, all fixed before this entry: a guard in `routeRules` that did not cover the new address, `/es` and `/es/` written at once by `nuxi generate`, a redirect given as an object, a language in another case, a choice undone by the next link, and the limit of a text read once.
+- **In SvelteKit, a link to another language** still needs `data-sveltekit-reload`: the layout keeps the instance of its first render. Next and Nuxt follow the link without it.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 48.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.49 KB, a real app 6.38 KB, devtools 1.60 KB and every export 8.25 KB, as in 0.95.0.
+- **Tests:** 2 566 under `pnpm test` and 1 skipped on Windows, 76 more than 0.95.0 (2 490), and the same on Linux with Node 22. **2 570 under `pnpm coverage`** and 1 skipped, on Linux with Node 24, with 96.99% of lines covered (0.95.0: 96.94%).
+- **Bench:** 18.1x, 10.1x, 3.9x and 3.5x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 8.3 million lookups a second (0.95.0: 18.9x, 8.3x, 3.6x and 3.8x at 10.3 million; the runtime's bytes did not move). The build receipt at 200 modules +134 ms, at 1 500 modules +1 009 ms with the scan at 499 ms (0.95.0: +156 and +878 ms, scan 435 ms; the scan did not change, and the machine was busier).
+- **TypeScript 7.1.2** checks the types: the thirteen packages without an error, and `dist` the same byte for byte as with 7.0.2. `pnpm outdated -r` is empty and `pnpm audit` clean.
+- **`Release` waits for a green CI** on the same commit before it publishes, and `REVIEW.md` says what a review looks for.
+- **The differential** (0.95.0 from npm against this build): nothing differs on verbaly-web (6 576 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.4, React 19.3.1, Vue 3.5.47, Svelte 5.61.1, SvelteKit 3.5.3, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.2, and four cells of the matrix more: Nuxt with `pages/` and a prefix, its dev server, a static site and Next 15.0.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`). **Real consumers from those tarballs:** verbaly-web builds and passes its `check`, the portfolio passes `verbaly check`, `next build` and `tsc`, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, `verbaly translate` saves the language it can when another file is locked, and the MCP bin lists its tools in the order of the cycle.
+- **The skill did not change**, so its eval did not run.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.96.0 block with five highlights.
+- **`docs/frameworks/vue`, the Nuxt part:** a section on addresses with a language (one page file, both addresses, the `NuxtLink` with `localePath`, the route names, the `routeRules` and a middleware of your own, `/` under `prefix-all`), from the README. `docs_nuxt.p_wire` ends by saying there is nothing else to write, and now that is true with `pages/` too.
+- **`docs/frameworks/svelte`, the SvelteKit part:** `/` under `prefix-all`, and `data-sveltekit-reload` on a link to another language.
+- **`docs_vite.li_live` and `docs_vite.li_manual_edit`:** the page no longer reloads, and the four cases where it does.
+- **`docs_trouble.p_lang`:** on a site made with `verbaly render`, `verbaly/app` reads the address by itself. The remedy stays for an instance you build yourself.
+- **`docs_astro.p_router`:** `verbaly/app` also starts in the language of the address.
+- **`docs_config` and `docs_api.p_trailing_slash`:** in Nuxt an address has no slash at the end unless you ask for one.
+- **The home and Studio:** nothing changes.
+
+---
+
 ## [0.95.0] · 2026-12-17
 
 **An address that is not one of your languages answers "page not found" on Next.** Before, a visitor who typed a wrong address, or a browser asking for its icon, got a server error. Breaking: nothing.
