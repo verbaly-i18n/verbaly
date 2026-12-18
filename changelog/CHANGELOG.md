@@ -8,6 +8,55 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.95.0] · 2026-12-17
+
+**An address that is not one of your languages answers "page not found" on Next.** Before, a visitor who typed a wrong address, or a browser asking for its icon, got a server error. Breaking: nothing.
+
+### Highlights
+
+- **No server error for a mistyped address.** When every address starts with a language, `/foo` answers "page not found" by itself, with no line of yours.
+- **One warning less on Next 15 up to 16.2.** The file that sends each visitor from `/` to their language no longer says that it read the cookie: there, reading it is the point.
+- **Projects opened through a link get translated.** If you reach your project folder through a link to another folder, as a Windows junction does, the build translated nothing and said nothing. Now it reads your texts as usual.
+
+### Fixed
+
+- **A locale segment that is not one of your languages answered 500 in Next (`@verbaly/next`).** With the segment in the root layout, `declaredLocale` ignored it and negotiated, and reading `headers()` in a page built ahead of time is an error. It never negotiates there now. Under `prefix-all` it calls `notFound()`, so `/foo` and `/favicon.ico` answer 404 with no line in the layout. Under `prefix-except-source` it answers in the source language, which is what an address without a prefix means. Under `no-prefix`, where only `setRequestLocale` gets there, it warns and answers in the source.
+- **The cookie warning in a route handler on Next 15 to 16.2 (`@verbaly/next`).** Those versions have no root params, so the file at `/` that the guide gives warned that it read the cookie, which is what it is for. Verbaly asks Next's own store whether a route handler is running (`isAppRoute`), as Next's root params do.
+- **With the project root behind a link, no file was rewritten (`@verbaly/compiler`, and so `@verbaly/vite`, `@verbaly/unplugin` and `@verbaly/next`).** A bundler names each module by its real path, and `createSourceFilter` measured it against the root as written. On a Windows junction, or with a `root` option that is a link, every file fell outside `include`, no text was compiled, and nothing said so. The filter now takes the root and its real path, read once.
+
+### Changed
+
+- **The guide in the README of `@verbaly/next`** drops the `notFound()` line of the layout and the paragraph on `dynamicParams`, and shows the file that sends `/` to each visitor's language.
+- **The description of `verbaly://catalog` (`@verbaly/mcp`)** says that the tools show only the texts that need work, and that the catalog shows them all.
+- **The figures in the READMEs:** relative time adds 361 bytes when a catalog uses it (`@verbaly/compiler`), and the comparison table gives i18next 16.3 KB (23.1 with React) and Lingui 2.4 KB (4.4 with React), measured on 2026-12-14.
+- **The `homepage` of `@verbaly/studio`** is `https://verbaly.dev/studio`, the page that replaced the guide it named.
+- **Dependencies:** `unplugin` 3.8.0 (`@verbaly/unplugin`), `@babel/parser` 8.1.8 and `magic-string` 1.5.0 (`@verbaly/compiler`). For development: `fast-check` 5.0.0, `next` 16.5.2, `vite` 8.4.4, `svelte` 5.61.1, `@sveltejs/kit` 3.5.3, `astro` 7.5.2, `typescript-eslint` 8.76.0, `prettier` 3.10.3, `@anthropic-ai/sdk` 1.22.0, `i18next` 27.2.13, `svelte-check` 4.8.1, `@babel/types` 8.1.8 and `@types/react` 19.3.4.
+
+### Notes
+
+- **How the 404 was measured.** `.claude/repro/w-next.mjs` builds and serves an app with `prefix-all`, the segment in the root layout and no `notFound()` line: Next 16.5.2 with and without `cacheComponents` (with a `'use cache'` part that reads the segment), 16.2.0 with and without it, and 15.5.4. `/foo` and `/favicon.ico` answer 404, `/es` 200 with `lang="es"`, `/` redirects by the cookie, and nothing is printed. The same app with 0.94.0 from npm answers 500 to `/foo` and `/favicon.ico`, with and without `cacheComponents`.
+- **Why Verbaly calls `notFound()` itself.** The first fix answered in the source and warned, and the warning then showed in apps that were right: the page calls `setRequestLocale` with the same segment the layout had already refused. Under `prefix-all` no address without a language has a page, so the 404 is the answer. The root param can be something else only under `prefix-except-source`, where it is the source.
+- **How Verbaly knows a route handler.** `next/dist/server/app-render/action-async-storage.external`, the store whose `isAppRoute` Next's root params read to refuse a route handler, is there in 15.5.4, 16.2.0 and 16.5. It is read through a dynamic import in a `try`, so a Next that moves it brings the warning back, never an error.
+- **What the workaround in `bundlers.test.ts` hid.** Its `realpathSync` covered two faults: unjs/unplugin#640, which Aron fixed in `unplugin` 3.8.0 (#641), and our filter. Measured with the temp folder behind a junction: with 3.7.0 both webpack builds fail, and with 3.8.0 and the fix all four pass with the workaround gone. On macOS the temp folder is already a link.
+- **`fast-check` 5 made every `fc.assert` a promise.** Without `await`, a broken property passed: seen with a sabotage, green without `await` and red with it. Both property suites await it now.
+- **The review** of the whole diff left four things, none of them a fault. On Next 15 to 16.2 the cookie warning is quiet in every route handler, one under the locale segment too, because those versions say nothing more about where it runs. Under `prefix-except-source` a segment that is not a language answers in the source with no warning, on purpose: without a rewrite, every page of the source language reaches the segment. With a linked root, the build report names a file by its real path, which stays as watched debt. And the README now names the call that gives the 404.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 11, six for the Next segment and the route handler, two for the linked root, two for `unplugin` 3.7.0 and one for `fast-check`.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.49 KB, a real app 6.38 KB, devtools 1.60 KB and every export 8.25 KB, as in 0.94.0.
+- **Tests:** 2 490 under `pnpm test` and 1 skipped on Windows (the permissions pin), 5 more than 0.94.0 (2 485), and the same on Linux with Node 22. **2 494 under `pnpm coverage`** and 1 skipped, on Linux with Node 24, with 96.94% of lines covered (0.94.0: 96.95%).
+- **Bench:** 18.9x, 8.3x, 3.6x and 3.8x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 10.3 million lookups a second (0.94.0: 17.7x, 8.9x, 3.8x and 3.0x at 9.3 million; the runtime's bytes did not move). The build receipt at 200 modules +156 ms, at 1 500 modules +878 ms with the scan at 435 ms (0.94.0: +159 and +787 ms, scan 407 ms).
+- **Dependencies:** `pnpm outdated -r` empty and `pnpm audit` clean.
+- **The differential** (0.94.0 from npm against this build): nothing differs on verbaly-web (6 564 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.4, React 19.3.1, Vue 3.5.47, Svelte 5.61.1, SvelteKit 3.5.3, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.2.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`). **Real consumers from those tarballs:** verbaly-web builds and passes its `check`, the portfolio passes `verbaly check`, `next build` and `tsc`, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, and the MCP bin lists its tools in the order of the cycle. The linter of tool descriptions (`mcp-tdqs`) gives no error and the two guesses of 0.94.0 about a cheaper tool.
+- **The skill did not change**, so its eval did not run.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.95.0 block with three highlights.
+- **`docs/frameworks/react`, the Next part:** the layout example loses `import { notFound }` and the `notFound()` line. `docs_next.p_unknown` says that, under `prefix-all`, an address that does not start with one of your languages answers 404 with no code of yours (no more `dynamicParams`). `docs_next.p_root_warn` goes, from the page and the three catalogs.
+
+---
+
 ## [0.94.0] · 2026-12-13
 
 **Your coding agent can approve its own translations, if your project says so.** It reads each one again first, and whatever looks doubtful waits for you. Breaking: only for a tool of your own built on the compiler, see "Before you update".
