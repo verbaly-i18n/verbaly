@@ -8,6 +8,74 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.97.0] · 2026-12-19
+
+**One line changes the language of your app, in every framework.** You write to `useLocale()`, and Verbaly remembers the choice and opens the right address. Before, Nuxt, SvelteKit and Next.js each asked for something different, and forgetting it left the page half translated. Breaking: `useLocale()` goes to another address when yours carry the language, see "Before you update".
+
+### Highlights
+
+- **The language a visitor picks is still there when they come back.** `useLocale()` now saves it where your server reads it, so a reload no longer returns to the first language.
+- **Nothing to import in Nuxt.** `useT`, `useLocale` and `<Trans>` are there in every component, like the ones Nuxt brings.
+- **Links between languages open at once in SvelteKit.** One more line in your layout, and `/es` reads in Spanish with no reload.
+- **Review your translations with `verbaly studio`.** It opens your browser by itself, and the terminal says what each language needs.
+- **Before you update:** if your addresses carry the language, `useLocale()` now takes the visitor to the page in the new one, where it used to change the text and leave the address behind. It also saves a cookie, as `switchLocale` already did.
+
+### Added
+
+- **`verbaly studio` (`@verbaly/compiler`, `@verbaly/studio`)** starts the Studio of the project, with `--port`, `--no-open`, `--json` and the flags every command takes. Where the project has none, it says how to install it with its own package manager. `npx @verbaly/studio` starts the same thing with nothing installed, and it has `--help` now. `runStudio` is the function both call.
+- **Studio opens the browser (`@verbaly/studio`)** when a person starts it at a terminal of their machine: never in CI, over SSH, from a script, with `BROWSER=none` or on a Linux with no screen. The browser gets an address that works once and has no key in it, because other users of a machine can read the arguments of a command.
+- **Auto-imports in Nuxt (`@verbaly/nuxt`)**: `useT`, `useLocale`, `useVerbaly`, `localePath`, `switchLocale` and `<Trans>`. A composable or a component of the app with one of those names wins.
+- **`verbalyNavigate({ locales, routing })` (`@verbaly/sveltekit`)**, for `onNavigate` in the root layout: a link to another language loads its texts first and switches with the page, the back button included. It replaces `data-sveltekit-reload` on each link, which keeps working.
+- **`now` in the options of `switchLocale` (`verbaly`)**: switches in place at once, before the texts arrive, which is what a setter needs.
+
+### Changed
+
+- **`useLocale()` is the whole switch (`@verbaly/react`, `@verbaly/vue`, `@verbaly/svelte`)** when the instance comes from `verbaly/app`: it saves the cookie, goes to the address of the language under a prefix mode, and in Next.js renders the Server Components again. With an instance you made with `createVerbaly` it does what it did.
+- **`switchLocale('es')` needs no instance (`@verbaly/compiler`)**, in Nuxt, SvelteKit and Next.js too. The outermost provider says which instance the page renders with, and `switchLocale`, `setLocale`, `getLocale` and `subscribe` from `verbaly/app` use it. Passing `{ instance }` still works.
+- **A language change in Nuxt goes through its router (`@verbaly/nuxt`)**, with no reload, and takes the `baseURL` into account.
+- **Studio says what each language needs when it starts (`@verbaly/studio`)**, the worst first and in the words of its first screen. A page opened without its key, or with the key of an earlier start, explains where the link is instead of showing one gray line.
+- **Color in the terminal (`@verbaly/compiler`, `@verbaly/studio`)**: the signs, a failure and what is secondary, with the colors of your terminal. No character changes, and there is no color in a file, in a pipe or with `NO_COLOR`. `ACCESSIBILITY.md` says so.
+- **Dependencies, for development:** `i18next` 27.2.15, `vue` 3.5.48 and `webpack` 5.114.0.
+
+### Fixed
+
+- **A choice made with `useLocale()` was lost on reload (`@verbaly/vue`, `@verbaly/svelte`, `@verbaly/react`)** in Nuxt, SvelteKit and Next.js, because the server never got the cookie. In Next.js the page also stayed in two languages at once.
+- **`switchLocale('es')` with no instance changed `<html lang>` and not the text (`@verbaly/compiler`)** in those three, with no warning.
+- **With a cookie of your own in Nuxt, the choice was lost (`@verbaly/nuxt`)**: the switch wrote `verbaly-locale` and the server read the one in your config.
+- **Two changes in a row could end in the first language (`verbaly`)**, when its texts took longer to arrive than the ones of the second.
+- **Under `render.base`, `switchLocale` left the site (`@verbaly/compiler`)**: from `/app/docs` it went to `/es/app/docs`.
+- **A Studio tab left open said "Studio stopped" for good (`@verbaly/studio`)** once Studio was running again.
+
+### Notes
+
+- **Why the provider says which instance the page has.** The first idea was to remember the last one `createRequestInstance` made, three lines in the generated module. It fails again after SvelteKit's `invalidateAll()`, which a form runs on its own: the module remembers an instance nobody renders. The provider's holds before and after. It is a list whose first is the page, because a dialog mounted as an app of its own often shares the instance, and takes only its own entry when it closes.
+- **Measured before a line was written**, on the official starters built and opened in Chrome: `useLocale()` lost the choice in the three frameworks, and `switchLocale('es')` alone failed in the three.
+- **The support matrix** caught a path with the backslashes of Windows in the code Nuxt generates, which its unit test had hidden by turning them around before it compared. From the canonical tarballs, 60 of its 65 cells passed in 38 minutes, with the links of SvelteKit 2 and 3 followed without a reload for the first time. Of the five others, three are `next dev`, as in 0.96.0. `agent/cycle` looked for words Studio no longer prints: its script was brought up to date and it passes.
+- **webpack 5.114 breaks a build on its own.** The fifth cell, `bundler/webpack`, shows an empty page with webpack 5.114.0 and 5.114.1, which came out on 2026-12-18 with a JavaScript minifier of their own: `{ supported: locales }` comes out as `{ supported }`. The published 0.96.0 fails the same way. The page is right with `optimization.minimize: false`, and this build is right with webpack 5.113.0.
+- **The review** (`/code-review` at high) found two faults worth stopping for, both fixed here with a test seen red: the dialog of the note above, and a choice undone in Next.js with `cookie: false`, where rendering again asked a server that had no way to know it.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 50. One pin in React stayed green and was rewritten.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.49 KB, as in 0.96.0; a real app 6.39 KB (6.38), devtools 1.60 KB and every export 8.26 KB (8.25). What grew is that the last language asked for wins, and the budget of every export goes from 8.26 to 8.27 KB.
+- **Tests:** 2 634 under `pnpm test` and 1 skipped on Windows, 68 more than 0.96.0 (2 566), and the same on Linux with Node 22. **2 638 under `pnpm coverage`** and 1 skipped, on Windows with Node 24, with 97.09% of lines covered (0.96.0: 96.99%).
+- **Bench:** 15.1x, 9.7x, 4.0x and 3.6x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 11.6 million lookups a second (0.96.0: 18.1x, 10.1x, 3.9x and 3.5x at 8.3 million). The build receipt at 200 modules +161 ms, at 1 500 modules +1 000 ms with the scan at 510 ms (0.96.0: +134 and +1 009 ms, scan 499 ms).
+- **The differential** (0.96.0 from npm against this build): nothing differs on verbaly-web (6 621 renders), the portfolio (638) and the fixture (35).
+- **The eval of the skill** (`pnpm eval:skill`, Sonnet, three runs per arm, 54 runs, 3.56 USD at list price): eight of the nine cases score 1.00 with the plugin, `switch-language` among them, whose text changed (0.67 without it). `approve` scores 0.80: asked to approve the drafts, the agent sometimes gives itself the permission in the config. The change did not cause it: run eight times on each text, the skill of 0.96.0 and this one are clean in five of eight. It never approved anything nor touched `verbaly.lock`, and it waits in the plan as a row of its own.
+- **First contact** (`pnpm first-contact`): green. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.4, React 19.3.1, Vue 3.5.48, Svelte 5.61.1, SvelteKit 3.5.3, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.2.
+- **Canonical build:** publint "All good" on all thirteen, attw as `known-ok.md` expects, no `workspace:` left in any tarball, only `dist/`, `LICENSE` and the README shipped (plus `loader.d.cts` in `@verbaly/next`). **Real consumers from those tarballs:** verbaly-web, with its pages for this release, builds and passes its `check`, the portfolio passes `verbaly check`, `next build` and `tsc`, the webpack and esbuild bundles through `@verbaly/unplugin` run and print the Spanish text, `verbaly translate` saves the language it can when another file is locked, and the MCP bin lists its tools in the order of the cycle.
+
+### Docs impact
+
+- **`releases.ts` and the three catalogs:** the 0.97.0 block with five highlights.
+- **`docs/frameworks/vue`, the Nuxt part:** no import in the examples, the language control with `useLocale()` in a `<select>`, and the list of what is auto-imported, from the README. The sentence that says `useLocale()` "works without changes" is true now.
+- **`docs/frameworks/svelte`, the SvelteKit part:** the language control with `useLocale()`, `onNavigate(verbalyNavigate({ locales, routing }))` in the layout, and no `data-sveltekit-reload`.
+- **`docs/frameworks/react`, the Next.js part:** the language control with `useLocale()`; `useSwitchLocale()` stays for a control that waits or passes options.
+- **The React, Vue and Svelte parts:** "Where a server renders the page, use `switchLocale` instead" goes away.
+- **`docs/reference/api`:** `useLocale`, `switchLocale` (no instance, `now`) and `verbalyNavigate`. **`docs/guide/urls` and `docs/guide/troubleshooting`:** every `{ instance: verbaly }`.
+- **The CLI page:** `verbaly studio` with its flags, and the color. The home, the menu and `/studio` keep `npx @verbaly/studio`, which works with nothing installed.
+- **`RUNTIME_APP_KB`:** 6.39.
+- **The agents scene and `VNavStudio`:** Studio's words did not change; only its start did.
+
+---
+
 ## [0.96.0] · 2026-12-18
 
 **On Nuxt, each page now has an address in every language.** You write `about.vue` once, and `/about` and `/es/about` both open it. Before, the second one was "page not found" unless you built it yourself. Breaking: nothing to change in most projects, see "Before you update" for Nuxt.
