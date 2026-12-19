@@ -2,8 +2,16 @@
 
 // kit 3 moved the hook types to /hooks with the same shape, and the shape is what is asserted
 import type { Handle, Reroute } from '@sveltejs/kit/hooks';
-import { describe, expect, it } from 'vitest';
-import { switchLocale, verbalyHandle, verbalyReroute, LOCALE_COOKIE } from '../src/index';
+import type { onNavigate } from '$app/navigation';
+import { createVerbaly } from 'verbaly';
+import { afterEach, beforeEach, describe, expect, it } from 'vitest';
+import {
+  switchLocale,
+  verbalyHandle,
+  verbalyNavigate,
+  verbalyReroute,
+  LOCALE_COOKIE,
+} from '../src/index';
 
 const LOCALES = ['en', 'es', 'pt'];
 
@@ -232,6 +240,108 @@ describe('verbalyReroute', () => {
   it('is assignable to @sveltejs/kit Reroute (type-level)', () => {
     const hook: Reroute = verbalyReroute({ locales: LOCALES });
     expect(typeof hook).toBe('function');
+  });
+});
+
+describe('verbalyNavigate', () => {
+  const page = globalThis as Record<symbol, unknown>;
+  const PAGE = Symbol.for('verbaly.page');
+  const at = (path: string) => ({ url: new URL(path, 'http://localhost') });
+  let land: Record<string, (ok: boolean) => void>;
+  let instance: ReturnType<typeof createVerbaly>;
+
+  beforeEach(() => {
+    land = {};
+    const loader = (locale: string, hi: string) => () =>
+      new Promise<{ hi: string }>((resolve, reject) => {
+        land[locale] = (ok) => (ok ? resolve({ hi }) : reject(new Error('gone')));
+      });
+    instance = createVerbaly({
+      locale: 'en',
+      fallback: 'en',
+      messages: { en: { hi: 'Hello' } },
+      loaders: { es: loader('es', 'Hola'), pt: loader('pt', 'Olá') },
+    });
+    page[PAGE] = [instance];
+  });
+  afterEach(() => {
+    delete page[PAGE];
+  });
+
+  const except = () => verbalyNavigate({ locales: LOCALES, routing: 'prefix-except-source' });
+
+  it('has the texts before the page, and switches along with it', async () => {
+    const ready = except()({ from: at('/docs'), to: at('/es/docs') });
+    land.es!(true);
+    const arrive = await ready;
+    // the page being left is still on screen
+    expect(instance.locale).toBe('en');
+    arrive!();
+    expect(instance.locale).toBe('es');
+    expect(instance.t('hi')).toBe('Hola');
+  });
+
+  it('comes back to the source language, where the address names none', async () => {
+    instance.setLocale('es');
+    const arrive = await except()({ from: at('/es/docs'), to: at('/docs') });
+    arrive!();
+    expect(instance.locale).toBe('en');
+  });
+
+  it('leaves the page alone on a link that keeps the language', async () => {
+    expect(await except()({ from: at('/docs'), to: at('/about') })).toBeUndefined();
+    expect(await except()({ from: at('/es'), to: at('/es/about') })).toBeUndefined();
+  });
+
+  it('keeps the language on an address that names none under prefix-all, and under no-prefix', async () => {
+    const all = verbalyNavigate({ locales: LOCALES, routing: 'prefix-all' });
+    expect(await all({ from: at('/es'), to: at('/docs') })).toBeUndefined();
+    const none = verbalyNavigate({ locales: LOCALES, routing: 'no-prefix' });
+    expect(await none({ from: at('/'), to: at('/es') })).toBeUndefined();
+  });
+
+  it('ends in the language of the last link, whichever catalog lands last', async () => {
+    const navigate = except();
+    const es = navigate({ from: at('/docs'), to: at('/es/docs') });
+    const pt = navigate({ from: at('/docs'), to: at('/pt/docs') });
+    land.pt!(true);
+    const arrivePt = await pt;
+    land.es!(true);
+    const arriveEs = await es;
+    // kit runs what both returned once the last one is on screen
+    arrivePt!();
+    arriveEs!();
+    expect(instance.locale).toBe('pt');
+  });
+
+  it('goes on to the page when its catalog does not load', async () => {
+    const ready = except()({ from: at('/docs'), to: at('/es/docs') });
+    land.es!(false);
+    const arrive = await ready;
+    arrive!();
+    expect(instance.locale).toBe('es');
+    expect(instance.t('hi')).toBe('Hello');
+  });
+
+  it('reads the language behind the base', async () => {
+    const scoped = verbalyNavigate({
+      locales: LOCALES,
+      routing: 'prefix-except-source',
+      base: '/app',
+    });
+    const ready = scoped({ from: at('/app/docs'), to: at('/app/es/docs') });
+    land.es!(true);
+    (await ready)!();
+    expect(instance.locale).toBe('es');
+  });
+
+  it('throws an actionable error without locales', () => {
+    expect(() => verbalyNavigate({ locales: [], routing: 'prefix-all' })).toThrow('verbaly/app');
+  });
+
+  it('is what onNavigate takes (type-level)', () => {
+    const callback: Parameters<typeof onNavigate>[0] = except();
+    expect(typeof callback).toBe('function');
   });
 });
 

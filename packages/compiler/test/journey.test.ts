@@ -421,11 +421,18 @@ describe('a site whose every page carries what it shows', () => {
 interface ProjectModule extends VirtualModule {
   createInstance(): Verbaly;
   switchLocale(locale: string, options?: object): Promise<void>;
+  getLocale(): string;
+  subscribe(listener: () => void): () => void;
 }
+
+const ON_PAGE = Symbol.for('verbaly.page');
+const SWITCH = Symbol.for('verbaly.switch');
+const page = globalThis as Record<symbol, unknown>;
 
 async function projectModule(
   routing: 'no-prefix' | 'prefix-except-source',
   hot = false,
+  render?: VerbalyConfig['render'],
 ): Promise<ProjectModule> {
   const site = mkdtempSync(join(tmpdir(), 'verbaly-switch-'));
   sites.push(site);
@@ -433,7 +440,7 @@ async function projectModule(
   for (const [locale, catalog] of Object.entries(CHANGELOG)) {
     writeFileSync(join(site, 'locales', `${locale}.json`), JSON.stringify(catalog));
   }
-  const cfg = resolveConfig({ root: site, sourceLocale: 'en', routing });
+  const cfg = resolveConfig({ root: site, sourceLocale: 'en', routing, render });
   return runModule<ProjectModule>(cfg, false, hot);
 }
 
@@ -460,10 +467,77 @@ describe('a language control in a framework that builds the page instance itself
     history.replaceState(null, '', '/');
   });
 
+  it('stays under the subpath the site is served from, which the config already names', async () => {
+    const mod = await projectModule('prefix-except-source', false, { base: '/app' });
+    const navigate = vi.fn();
+    history.replaceState(null, '', '/app/changelog');
+    await mod.switchLocale('es', { navigate });
+    history.replaceState(null, '', '/app/es/changelog');
+    await mod.switchLocale('en', { navigate });
+    expect(navigate.mock.calls).toEqual([['/app/es/changelog'], ['/app/changelog']]);
+  });
+
   it('falls back to the module instance when it is handed none, null included', async () => {
     const mod = await projectModule('no-prefix');
     await mod.switchLocale('es', { instance: null });
     expect(mod.verbaly.locale).toBe('es');
+  });
+
+  it('switches the instance a provider put on the page, with nothing handed to it', async () => {
+    const mod = await projectModule('no-prefix');
+    const shown = mod.createInstance();
+    page[ON_PAGE] = [shown];
+    try {
+      const heard = vi.fn();
+      const stop = mod.subscribe(heard);
+      await mod.switchLocale('es');
+      expect(shown.t('title')).toBe('Documentación');
+      expect(mod.verbaly.locale).toBe('en');
+      expect(mod.getLocale()).toBe('es');
+      expect(heard).toHaveBeenCalled();
+      stop();
+      await mod.setLocale('en');
+      expect(shown.locale).toBe('en');
+    } finally {
+      delete page[ON_PAGE];
+    }
+  });
+
+  it('lets a framework say how its page switches, and hands it what the caller asked', async () => {
+    const mod = await projectModule('prefix-except-source');
+    const own = mod.createInstance();
+    const run = vi.fn(async () => {});
+    (own as unknown as Record<symbol, unknown>)[SWITCH] = run;
+    await mod.switchLocale('es', { instance: own, cookie: 'lang' });
+    expect(run).toHaveBeenCalledWith('es', { cookie: 'lang' });
+  });
+});
+
+// what the setter of useLocale calls: the adapters know nothing of urls or cookies
+describe('the switch every instance of the project carries', () => {
+  type Carried = Record<symbol, (locale: string, options?: object) => Promise<void>>;
+  const carried = (instance: Verbaly) => (instance as unknown as Carried)[SWITCH]!;
+
+  it('switches in place at once and leaves the cookie a server reads', async () => {
+    document.cookie = 'verbaly-locale=; path=/; max-age=0';
+    const mod = await projectModule('no-prefix');
+    const instance = mod.createInstance();
+    void carried(instance)('es', { now: true });
+    expect(instance.locale).toBe('es');
+    expect(document.cookie).toContain('verbaly-locale=es');
+    expect(document.documentElement.lang).toBe('es');
+    await settle();
+    expect(instance.t('title')).toBe('Documentación');
+  });
+
+  it('goes to the address of the other language where the url carries it', async () => {
+    const mod = await projectModule('prefix-except-source');
+    const navigate = vi.fn();
+    history.replaceState(null, '', '/changelog');
+    const instance = mod.createInstance();
+    await carried(instance)('es', { now: true, navigate });
+    expect(navigate).toHaveBeenCalledWith('/es/changelog');
+    expect(instance.locale).toBe('en');
   });
 });
 

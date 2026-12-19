@@ -5,12 +5,17 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 
 const refresh = vi.fn();
 const push = vi.fn();
+const router = { refresh, push };
+let mounted = true;
 vi.mock('next/navigation', () => ({
-  useRouter: () => ({ refresh, push }),
+  useRouter: () => {
+    if (!mounted) throw new Error('invariant expected app router to be mounted');
+    return router;
+  },
 }));
 
-import { useSwitchLocale, useT, VerbalyProvider } from '../src/client';
-import { fetched, setRouting, setTrailingSlash } from './mocks/virtual-verbaly';
+import { useLocale, useSwitchLocale, useT, VerbalyProvider } from '../src/client';
+import { fetched, requestOptions, setRouting, setTrailingSlash } from './mocks/virtual-verbaly';
 
 declare global {
   var IS_REACT_ACT_ENVIRONMENT: boolean;
@@ -25,6 +30,11 @@ function Greeting() {
 function Switcher() {
   const switchLocale = useSwitchLocale();
   return <button onClick={() => void switchLocale('es')}>switch</button>;
+}
+
+function Picker() {
+  const [locale, setLocale] = useLocale();
+  return <button onClick={() => setLocale('es')}>{locale}</button>;
 }
 
 function RoutedSwitcher() {
@@ -172,6 +182,66 @@ describe('@verbaly/next/client', () => {
       await Promise.resolve();
     });
     expect(container.textContent).toBe('Hola');
+  });
+});
+
+describe("useLocale's setter in an app that a server renders", () => {
+  const picker = () =>
+    act(() => {
+      root.render(
+        <VerbalyProvider locale="en">
+          <Greeting />
+          <Picker />
+        </VerbalyProvider>,
+      );
+    });
+  const pick = () =>
+    act(async () => {
+      container.querySelector('button')!.click();
+      await Promise.resolve();
+    });
+
+  afterEach(() => {
+    mounted = true;
+    delete requestOptions.cookie;
+    setRouting('no-prefix');
+    history.replaceState({}, '', '/');
+  });
+
+  it('saves the cookie the server reads and renders the Server Components again', async () => {
+    requestOptions.cookie = 'lang';
+    picker();
+    await pick();
+    expect(container.querySelector('p')?.textContent).toBe('Hola');
+    expect(container.querySelector('button')?.textContent).toBe('es');
+    expect(document.cookie).toContain('lang=es');
+    expect(refresh).toHaveBeenCalledTimes(1);
+  });
+
+  it('goes to the page in the other language where the url carries it', async () => {
+    setRouting('prefix-all');
+    history.replaceState({}, '', '/en/docs');
+    picker();
+    await pick();
+    expect(push).toHaveBeenCalledWith('/es/docs');
+    expect(refresh).not.toHaveBeenCalled();
+    expect(container.querySelector('button')?.textContent).toBe('en');
+  });
+
+  it('keeps the choice where no cookie tells the server: rendering again would undo it', async () => {
+    requestOptions.cookie = false;
+    picker();
+    await pick();
+    expect(container.querySelector('p')?.textContent).toBe('Hola');
+    expect(refresh).not.toHaveBeenCalled();
+  });
+
+  it('still switches with no app router above, as in a component test', async () => {
+    mounted = false;
+    picker();
+    await pick();
+    expect(container.querySelector('p')?.textContent).toBe('Hola');
+    expect(refresh).not.toHaveBeenCalled();
   });
 });
 

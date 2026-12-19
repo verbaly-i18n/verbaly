@@ -5,6 +5,7 @@ import { extractProject } from '../../scan/extract';
 import { shippedCatalogs } from '../../scan/sync';
 import { counted } from '../../util/text';
 import { relativePath } from '../../util/path';
+import { say } from '../output';
 
 export async function typegenCommand(cfg: ResolvedConfig): Promise<void> {
   const registry = await extractProject(cfg);
@@ -12,12 +13,10 @@ export async function typegenCommand(cfg: ResolvedConfig): Promise<void> {
   const source = shippedCatalogs(cfg, loadCatalogs(cfg), registry)[cfg.sourceLocale] ?? {};
   const written = writeDts(cfg, source);
   if (!written) {
-    console.log('[verbaly] no types written: dts is false in your verbaly config');
+    say('[verbaly] no types written: dts is false in your verbaly config');
     return;
   }
   const where = relativePath(cfg.root, written.file);
   const how = written.changed ? 'written to' : 'up to date in';
-  console.log(
-    `[verbaly] types ${how} ${where} (${counted(Object.keys(source).length, 'message')})`,
-  );
+  say(`[verbaly] types ${how} ${where} (${counted(Object.keys(source).length, 'message')})`);
 }

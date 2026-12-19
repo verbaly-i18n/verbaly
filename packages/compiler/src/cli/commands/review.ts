@@ -8,7 +8,7 @@ import { extractProject } from '../../scan/extract';
 import { shippedCatalogs } from '../../scan/sync';
 import { counted, truncate } from '../../util/text';
 import type { CliValues } from '../args';
-import { byLocale, sayLockNews } from '../output';
+import { byLocale, fail, say, sayLockNews } from '../output';
 
 // an agent names what it read: a language whole, or every language, is nothing it can have read
 async function approveByAgent(
@@ -26,7 +26,7 @@ async function approveByAgent(
         ? 'an agent approves the translations it read again, so name their keys'
         : undefined;
   if (asked) {
-    console.error(
+    fail(
       `[verbaly] ${asked}\n    fix: npx verbaly review <keys…> --locale <language> --approve --agent`,
     );
     process.exitCode = 1;
@@ -34,11 +34,11 @@ async function approveByAgent(
   }
   const reads = keys.map((key) => ({ key }));
   const result = approveAsAgent(cfg, locale!, reads, await extractProject(cfg));
-  for (const line of formatAgentApproval(locale!, result)) console.log(`  ${line}`);
+  for (const line of formatAgentApproval(locale!, result)) say(`  ${line}`);
   if (result.lock) {
-    console.log(`  ${formatFinding({ kind: 'lock', ...result.lock }, cfg.root)}`);
+    say(`  ${formatFinding({ kind: 'lock', ...result.lock }, cfg.root)}`);
   }
-  console.log(`[verbaly] ${counted(result.approved.length, 'translation')} approved by an agent`);
+  say(`[verbaly] ${counted(result.approved.length, 'translation')} approved by an agent`);
 }
 
 export async function reviewCommand(
@@ -69,13 +69,13 @@ export async function reviewCommand(
   // said on every run: no person has read them, and this list leaves them out
   const sayUnseen = (): void => {
     if (unseen === 0) return;
-    console.log(
+    say(
       `[verbaly] ${counted(unseen, 'more translation')} approved by an agent and read by no person (Verbaly Studio shows them: npx @verbaly/studio)`,
     );
   };
 
   if (drafts.length === 0 && outdated.length === 0) {
-    console.log('[verbaly] nothing awaiting review ✓');
+    say('[verbaly] nothing awaiting review ✓');
     sayUnseen();
     return;
   }
@@ -86,41 +86,39 @@ export async function reviewCommand(
     const also = only.size ? [] : settled.filter((it) => listed.has(`${it.locale}:${it.key}`));
     for (const [locale, keys] of byLocale([...drafts, ...also])) {
       clearDrafts(state.drafts, locale, keys);
-      console.log(`  ${locale}: ${keys.length} approved`);
+      say(`  ${locale}: ${keys.length} approved`);
     }
     // a person read the old translation against the new source and kept it
     acceptOutdated(cfg, shipped, state.fingerprints, outdated);
     for (const [locale, keys] of byLocale(outdated)) {
-      console.log(`  ${locale}: ${keys.length} kept for the new source text`);
+      say(`  ${locale}: ${keys.length} kept for the new source text`);
     }
     const lockBefore = stateFile(cfg);
     saveState(cfg, state);
     sayLockNews(cfg, lockBefore);
     // a draft can be outdated as well, and it is still one translation reviewed
     const reviewed = new Set([...drafts, ...outdated].map(({ locale, key }) => `${locale}:${key}`));
-    console.log(`[verbaly] ${counted(reviewed.size, 'translation')} marked reviewed ✓`);
+    say(`[verbaly] ${counted(reviewed.size, 'translation')} marked reviewed ✓`);
     return;
   }
 
   // a key alone cannot be judged: each line shows the text that ships and its translation
   const source = shipped[cfg.sourceLocale] ?? {};
   const show = (locale: string, keys: string[]): void => {
-    console.log(`  ${locale}:`);
+    say(`  ${locale}:`);
     for (const key of keys) {
       const translated = catalogs[locale]?.[key] ?? '';
-      console.log(
-        `    ${key}: "${truncate(source[key] ?? '', 60)}" → "${truncate(translated, 60)}"`,
-      );
+      say(`    ${key}: "${truncate(source[key] ?? '', 60)}" → "${truncate(translated, 60)}"`);
     }
   };
   if (drafts.length > 0) {
-    console.log(
+    say(
       `[verbaly] ${counted(drafts.length, 'machine translation')} awaiting review (--approve to accept)`,
     );
     for (const [locale, keys] of byLocale(drafts)) show(locale, keys);
   }
   if (outdated.length > 0) {
-    console.log(
+    say(
       `[verbaly] ${counted(outdated.length, 'translation')} written for an older source text (update them, or --approve keeps them)`,
     );
     for (const [locale, keys] of byLocale(outdated)) show(locale, keys);

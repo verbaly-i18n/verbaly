@@ -7,7 +7,7 @@ import { extractProject } from '../../scan/extract';
 import { shippedCatalogs } from '../../scan/sync';
 import { counted } from '../../util/text';
 import type { CliValues } from '../args';
-import { sayLockNews } from '../output';
+import { fail, say, sayLockNews, warn } from '../output';
 
 export async function importCommand(
   cfg: ResolvedConfig,
@@ -16,7 +16,7 @@ export async function importCommand(
 ): Promise<void> {
   const files = positionals.slice(1);
   if (files.length === 0) {
-    console.error('[verbaly] import needs at least one file: verbaly import verbaly-export/es.xlf');
+    fail('[verbaly] import needs at least one file: verbaly import verbaly-export/es.xlf');
     process.exitCode = 1;
     return;
   }
@@ -31,20 +31,20 @@ export async function importCommand(
     dryRun: values['dry-run'],
   });
   for (const { file, from, to } of result.mapped) {
-    console.log(`  ${file}: "${from}" read as ${to}`);
+    say(`  ${file}: "${from}" read as ${to}`);
   }
   // a warning and exit 1, like a batch translate could not land: the file is skipped, not guessed
   for (const { file, locale, reason } of result.unmatched) {
     if (reason === 'undeclared') {
-      console.warn(
+      warn(
         `  ${file}: "${locale}" is not one of this project's locales (${cfg.locales.join(', ')}), so nothing was imported from it`,
       );
-      console.warn(
+      warn(
         `    fix: add ${locale} to locales in your verbaly config, or pass --locale with one of them`,
       );
     } else {
-      console.warn(`  ${file}: "${locale}" is not a locale tag, so nothing was imported from it`);
-      console.warn('    fix: pass --locale with the tag it stands for, like pt-BR');
+      warn(`  ${file}: "${locale}" is not a locale tag, so nothing was imported from it`);
+      warn('    fix: pass --locale with the tag it stands for, like pt-BR');
     }
     process.exitCode = 1;
   }
@@ -69,25 +69,21 @@ export async function importCommand(
   // said once it is on disk: a save that throws leaves no line claiming an import
   const verb = values['dry-run'] ? 'would import' : 'imported';
   for (const [locale, keys] of Object.entries(result.imported)) {
-    console.log(`  ${locale}: +${keys.length} ${verb}${values.draft ? ' (draft)' : ''}`);
+    say(`  ${locale}: +${keys.length} ${verb}${values.draft ? ' (draft)' : ''}`);
   }
   sayLockNews(cfg, lockBefore);
   for (const [locale, keys] of Object.entries(result.skipped)) {
-    console.log(
-      `  ${locale}: ${keys.length} already translated, kept (use --overwrite to replace)`,
-    );
+    say(`  ${locale}: ${keys.length} already translated, kept (use --overwrite to replace)`);
   }
   for (const [locale, keys] of Object.entries(result.rejected)) {
-    console.warn(
-      `  ${locale}: ${keys.length} rejected (params/tags not preserved): ${keys.join(', ')}`,
-    );
+    warn(`  ${locale}: ${keys.length} rejected (params/tags not preserved): ${keys.join(', ')}`);
   }
   for (const [locale, keys] of Object.entries(result.unknown)) {
-    console.warn(
+    warn(
       `  ${locale}: ${counted(keys.length, 'unknown key')} ignored (not in the source catalog): ${keys.join(', ')}`,
     );
   }
   if (Object.keys(result.imported).length === 0 && result.unmatched.length === 0) {
-    console.log('[verbaly] nothing to import ✓');
+    say('[verbaly] nothing to import ✓');
   }
 }

@@ -25,6 +25,22 @@ interface ViteConfigLike {
 interface PrepareTypesLike {
   references: Array<{ path: string } | { types: string }>;
 }
+interface ImportLike {
+  name: string;
+  as?: string;
+  from: string;
+}
+interface ComponentLike {
+  pascalName: string;
+  kebabName: string;
+  export: string;
+  filePath: string;
+  shortPath: string;
+  chunkName: string;
+  prefetch: boolean;
+  preload: boolean;
+  mode?: 'client' | 'server' | 'all';
+}
 export interface NuxtLike {
   options: {
     rootDir: string;
@@ -41,9 +57,31 @@ export interface NuxtLike {
   hook(name: 'prepare:types', fn: (options: PrepareTypesLike) => Promise<void>): void;
   hook(name: 'modules:done', fn: () => Promise<void>): void;
   hook(name: 'pages:resolved', fn: (pages: NuxtPageLike[]) => Promise<void>): void;
+  hook(name: 'imports:extend', fn: (imports: ImportLike[]) => void): void;
+  hook(name: 'components:extend', fn: (components: ComponentLike[]) => void): void;
 }
 
 const runtimeDir = join(dirname(fileURLToPath(import.meta.url)), 'runtime');
+
+// Nuxt writes this path into the code it generates, where a backslash of Windows is an escape
+const APP_FILE = join(runtimeDir, 'app').replaceAll('\\', '/');
+
+// what a component writes with no import, as it does with Nuxt's own composables
+const AUTO_IMPORTS: ImportLike[] = [
+  ...['useT', 'useLocale', 'useVerbaly'].map((name) => ({ name, from: '@verbaly/vue' })),
+  ...['localePath', 'switchLocale'].map((name) => ({ name, from: APP_FILE })),
+];
+const TRANS: ComponentLike = {
+  pascalName: 'Trans',
+  kebabName: 'trans',
+  export: 'Trans',
+  filePath: '@verbaly/vue',
+  shortPath: '@verbaly/vue',
+  chunkName: 'components/trans',
+  prefetch: false,
+  preload: false,
+  mode: 'all',
+};
 
 // pages/[[locale]]/: the app routes its languages itself, and its rules name them already
 function routesLanguages({ srcDir, dir }: NuxtLike['options']): boolean {
@@ -100,6 +138,16 @@ function verbalyModule(inlineOptions: VerbalyNuxtOptions | undefined, nuxt: Nuxt
     const { routeRules } = nuxt.options;
     if (routeRules && !routesLanguages(nuxt.options))
       addLanguageRules(routeRules, await prefixes());
+  });
+
+  // a name the app already gives to something of its own stays the app's
+  nuxt.hook('imports:extend', (imports) => {
+    const taken = new Set(imports.map((entry) => entry.as ?? entry.name));
+    imports.push(...AUTO_IMPORTS.filter(({ name }) => !taken.has(name)));
+  });
+  nuxt.hook('components:extend', (components) => {
+    if (!components.some(({ pascalName }) => pascalName === TRANS.pascalName))
+      components.push({ ...TRANS });
   });
 
   nuxt.options.build.transpile.push(runtimeDir);

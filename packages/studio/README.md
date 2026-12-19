@@ -18,7 +18,7 @@
 Your JSON catalogs are the database and git is the history. Studio is a window onto them, which is
 why it cannot fall out of sync with your code: it does not own anything.
 
-> **`npx @verbaly/studio` opens a page that answers three questions:** what needs you in each
+> **`verbaly studio` opens a page that answers three questions:** what needs you in each
 > language, what changed since your last commit, and whether your project is wired. You read the
 > translations one by one or fix them in the list, and what your coding agent writes meanwhile shows
 > up on its own.
@@ -30,23 +30,34 @@ why it cannot fall out of sync with your code: it does not own anything.
 ## 🚀 Install
 
 ```bash
-pnpm add -D @verbaly/studio
+pnpm add -D @verbaly/studio @verbaly/compiler
 ```
 
 ```bash
-npx @verbaly/studio
+npx verbaly studio
 
-#   Verbaly Studio   http://127.0.0.1:4747/?t=kQ7pVn2XsL4b
-#   Project          /home/you/app
-#   Catalog          1619 messages · 212 untranslated · 187 drafts
+#  Verbaly Studio  x.y.z  ready in 324 ms
+#
+#   → http://127.0.0.1:4747/?t=kQ7pVn2XsL4b
+#     opened in your browser
+#
+#   ✗ es   2 break your site · 1 missing
+#   ⚠ de   5 missing · 2 unread
+#   ✓ pt and fr are ready
 #
 #   Ctrl+C to stop
 ```
+
+With nothing installed, `npx @verbaly/studio` starts the same thing.
+
+It opens your browser when a person starts it at a terminal, and never in CI, over SSH or from a
+script. `BROWSER=none` turns that off for good.
 
 | Flag            | What it does                                                             |
 | --------------- | ------------------------------------------------------------------------ |
 | `--root <path>` | point at another project instead of the working directory                |
 | `--port <n>`    | start somewhere other than 4747; a busy port climbs to the next free one |
+| `--no-open`     | leave the browser alone                                                  |
 | `--json`        | print the whole state to stdout and exit, no server                      |
 
 `--json` is the panel without the panel: the same object the interface reads, so it can be piped,
@@ -91,6 +102,10 @@ Any page open in your browser can talk to a local server, so three defenses ship
 - the `Host` header must be `127.0.0.1:<port>` or `localhost:<port>`, which is what stops a DNS rebind
 - a 72-bit token is minted per boot, rides in the url the command prints and is compared in constant
   time, and a cross `Origin` is refused even when the token is right
+
+A tab from an earlier start has the key of that start, so it says where to find the new address. The
+browser is opened with an address that works once and has no key in it, because other users of the
+machine can read the arguments of a command.
 
 Requests are capped at 1 MB, and the absolute path of your project is stripped out of every error
 before it reaches the browser. On a non-default port the `Host` check requires it; on port 80 it

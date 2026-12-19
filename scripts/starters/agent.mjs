@@ -141,11 +141,14 @@ async function studio(dir, drafts) {
   child.stderr.on('data', (chunk) => (output += chunk));
   try {
     const until = Date.now() + 30_000;
-    while (!/http:\S+/.test(output)) {
+    while (!output.includes('Ctrl+C to stop')) {
       if (Date.now() > until) throw new Failure('studio', output);
       await sleep(200);
     }
-    if (!output.includes(`${drafts} drafts`)) throw new Failure('studio', output);
+    // a draft is said as unread, or as worth a look when a signal points at it
+    const said = [...output.matchAll(/(\d+) (?:unread|worth a look)/g)];
+    if (said.reduce((sum, [, n]) => sum + Number(n), 0) !== drafts)
+      throw new Failure('studio', output);
     const browser = await launch();
     try {
       const { page, said } = await open(browser, 'en');

@@ -29,6 +29,20 @@ import {
 
 const KEY: InjectionKey<Verbaly> = Symbol('verbaly');
 
+// the instances this page renders with, the first one first: verbaly/app's switchLocale reads it
+const PAGE = Symbol.for('verbaly.page');
+
+function putOnPage(instance: unknown): () => void {
+  const page = globalThis as Record<symbol, unknown[] | undefined>;
+  const shown = (page[PAGE] ??= []);
+  shown.push(instance);
+  // one entry: a dialog in an app of its own can share the instance of the page
+  return () => {
+    const at = shown.indexOf(instance);
+    if (at >= 0) shown.splice(at, 1);
+  };
+}
+
 export interface VerbalyPlugin {
   install(app: App): void;
 }
@@ -37,6 +51,14 @@ export function verbalyPlugin<D extends DictionaryInput>(instance: Verbaly<D>): 
   return {
     install(app) {
       app.provide(KEY, instance as unknown as Verbaly);
+      if (typeof document === 'undefined') return;
+      const leave = putOnPage(instance);
+      // app.onUnmount came with Vue 3.5, and 3.4 is supported
+      const { unmount } = app;
+      app.unmount = () => {
+        leave();
+        unmount();
+      };
     },
   };
 }
@@ -81,12 +103,24 @@ export function useLocale(): WritableComputedRef<string> {
       void version.value;
       return instance.locale;
     },
-    // synchronous, so the last write wins; the page follows: <html lang>, dir and the stored choice
-    set: (locale: string) => {
-      instance.setLocale(locale);
-      persistLocale(locale);
-    },
+    set: (locale: string) => choose(instance, locale),
   });
+}
+
+// how the app changes language, put on its instances by verbaly/app or by the framework
+const SWITCH = Symbol.for('verbaly.switch');
+
+type Switch = (locale: string, options: { now: true }) => unknown;
+
+// at once, so the last write wins; the page follows: <html lang>, dir and the stored choice
+function choose(instance: Verbaly, locale: string): void {
+  const run = (instance as unknown as Record<symbol, Switch | undefined>)[SWITCH];
+  if (run) {
+    void run(locale, { now: true });
+    return;
+  }
+  instance.setLocale(locale);
+  persistLocale(locale);
 }
 
 function trackVersion<D extends DictionaryInput>(instance: Verbaly<D>): ShallowRef<number> {

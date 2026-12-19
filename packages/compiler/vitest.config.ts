@@ -10,6 +10,8 @@ export default defineConfig({
   // conformance runs under vitest.dom.config.ts: node here, a DOM there, never both
   test: {
     testTimeout: 20000,
+    // a shell that forces color would change every line the command prints here
+    env: { FORCE_COLOR: '0' },
     exclude: [
       'test/conformance.test.ts',
       'test/journey.test.ts',

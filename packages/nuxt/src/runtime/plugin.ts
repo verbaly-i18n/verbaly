@@ -13,10 +13,19 @@ import {
   LOCALE_STORAGE_KEY,
   localeDirection,
   localeFromPath,
+  persistLocale,
   resolveRequestLocale,
+  switchLocale,
+  type SwitchLocaleOptions,
   type Verbaly,
 } from 'verbaly';
-import { createRequestInstance, locales, routing, sourceLocale } from 'virtual:verbaly';
+import {
+  createRequestInstance,
+  locales,
+  routing,
+  sourceLocale,
+  trailingSlash,
+} from 'virtual:verbaly';
 import { shallowRef } from 'vue';
 
 interface VerbalyRuntimeConfig {
@@ -73,6 +82,28 @@ function followAddress(instance: Verbaly, unprefixed: string | undefined): void 
   });
 }
 
+// what useLocale and switchLocale run here: the cookie the server reads, and Nuxt's own router
+function switchInNuxt(instance: Verbaly, cookie: string | false, baseURL = '/'): void {
+  const router = useRouter();
+  const base = baseURL.replace(/\/+$/, '');
+  const run = (locale: string, options?: SwitchLocaleOptions): Promise<void> =>
+    switchLocale(instance, locale, {
+      cookie,
+      routing,
+      supported: locales,
+      sourceLocale,
+      trailingSlash,
+      base,
+      navigate: async (path) => {
+        // the router adds the base itself, and a guard that says no leaves the page as it was
+        const failure = await router.push(path.slice(base.length) || '/');
+        if (failure) persistLocale(instance.locale, false);
+      },
+      ...options,
+    });
+  Object.assign(instance, { [Symbol.for('verbaly.switch')]: run });
+}
+
 export default defineNuxtPlugin(async (nuxtApp: NuxtAppLike) => {
   if (!Array.isArray(locales) || locales.length === 0) {
     throw new Error(
@@ -118,6 +149,7 @@ export default defineNuxtPlugin(async (nuxtApp: NuxtAppLike) => {
   // fresh instance per request, catalog awaited BEFORE render: the no-FOUC contract
   const instance = await createRequestInstance(locale.value);
   nuxtApp.vueApp.use(verbalyPlugin(instance));
+  switchInNuxt(instance, cookieName, runtime.app?.baseURL);
 
   // <html lang> and <html dir> follow the live locale
   const lang = shallowRef(instance.locale);

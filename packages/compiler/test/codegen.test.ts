@@ -76,7 +76,7 @@ describe('generateRuntimeModule', () => {
     });
     const code = generateRuntimeModule(cfg);
     expect(code).toContain('loaders: localeLoaders');
-    expect(code).toContain('await v.loadLocale(locale)');
+    expect(code).toContain('await instance.loadLocale(locale)');
   });
 
   it('the source locale never gets a loader, which keeps the singleton free of a boot fetch', () => {
@@ -158,8 +158,9 @@ describe('generateRuntimeModule', () => {
     const body = /export async function setLocale\(locale\) \{([\s\S]*?)\n\}/.exec(code)![1]!;
     // the order is the contract: the catalog first, so <html lang> never names a missing text
     expect(body.trim().split(/\s*\n\s*/)).toEqual([
-      'await v.loadLocale(locale);',
-      'v.setLocale(locale);',
+      'const instance = onPage();',
+      'await instance.loadLocale(locale);',
+      'instance.setLocale(locale);',
       'persistLocale(locale, false);',
     ]);
   });
@@ -361,9 +362,7 @@ describe('the bound switcher', () => {
     const cfg = resolveConfig({ sourceLocale: 'en', locales: ['en', 'es'], render: {} });
     const mod = generateRuntimeModule(cfg);
     expect(mod).toContain('export function switchLocale(locale, options)');
-    expect(mod).toContain('supported: locales, sourceLocale, routing, trailingSlash, ...rest');
-    // the page's instance where the framework builds its own, the module's everywhere else
-    expect(mod).toContain('return runSwitch(instance ?? v, locale,');
+    expect(mod).toContain('supported: locales, sourceLocale, routing, trailingSlash, ...options');
     // a project with no framework setting keeps the form each page has, as before
     expect(mod).toContain('export const trailingSlash = undefined;');
     const never = resolveConfig({ sourceLocale: 'en', render: {}, trailingSlash: 'never' });

@@ -1,7 +1,8 @@
 #!/usr/bin/env node
+import { fail } from './cli/output';
 import { formatCliError, runCli } from './cli/run';
 
 runCli().catch((error: unknown) => {
-  console.error(formatCliError(error));
+  fail(formatCliError(error));
   process.exitCode = 1;
 });

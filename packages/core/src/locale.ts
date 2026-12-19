@@ -346,9 +346,14 @@ export interface SwitchLocaleOptions {
   base?: string;
   trailingSlash?: TrailingSlash;
   navigate?: (path: string) => void | Promise<void>;
+  // switches in place at once, before the catalog lands: a value written is read back
+  now?: boolean;
 }
 
 const YEAR = 31536000;
+
+// what each instance was last asked for: a slower catalog must not undo a later choice
+const asked = new WeakMap<object, string>();
 
 // the whole switch, both modes: the url decides which half runs, never the caller
 export async function switchLocale(
@@ -356,15 +361,17 @@ export async function switchLocale(
   locale: string,
   options: SwitchLocaleOptions = {},
 ): Promise<void> {
-  const { cookie = LOCALE_STORAGE_KEY, maxAge = YEAR } = options;
+  const { cookie = LOCALE_STORAGE_KEY, maxAge = YEAR, routing = 'no-prefix' } = options;
   // one name for one choice: naming the cookie names the storage too, or the two drift in silence
-  const storageKey = options.storageKey ?? (cookie === false ? LOCALE_STORAGE_KEY : cookie);
+  const storageKey = options.storageKey ?? (cookie || LOCALE_STORAGE_KEY);
   // absent means the caller never asked for url behavior, as every caller before this one did
-  const routed = options.routing !== undefined && options.routing !== 'no-prefix';
+  const inPlace = routing === 'no-prefix';
 
   // the destination document is already in the target language, so its catalog is not this page's
-  if (!routed) {
-    await instance.loadLocale(locale);
+  if (inPlace) {
+    asked.set(instance, locale);
+    if (!options.now) await instance.loadLocale(locale);
+    if (asked.get(instance) !== locale) return;
     instance.setLocale(locale);
   }
 
@@ -375,7 +382,7 @@ export async function switchLocale(
   }
   persistLocale(locale, storageKey);
 
-  if (!routed) return;
+  if (inPlace) return;
   // the url half of the options as they came (localePath reads no other field), and never a path
   const target = localePath(locale, {
     ...options,

@@ -2,6 +2,7 @@ import type { ResolvedConfig } from '../../config/config';
 import { formatRenderWarnings, renderSite } from '../../emit/site';
 import { counted } from '../../util/text';
 import { csv, type CliValues } from '../args';
+import { say, warn } from '../output';
 
 export async function renderCommand(cfg: ResolvedConfig, values: CliValues): Promise<void> {
   const result = await renderSite(cfg, {
@@ -14,8 +15,8 @@ export async function renderCommand(cfg: ResolvedConfig, values: CliValues): Pro
     redirect: values.redirect,
     clean: values.clean,
   });
-  console.log(
+  say(
     `[verbaly] ${counted(result.files, 'page')} × ${counted(result.locales.length, 'locale')} (${result.locales.join(', ')})`,
   );
-  for (const line of formatRenderWarnings(result, cfg.sourceLocale)) console.warn(line);
+  for (const line of formatRenderWarnings(result, cfg.sourceLocale)) warn(line);
 }

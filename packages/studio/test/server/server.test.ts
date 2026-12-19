@@ -76,6 +76,43 @@ describe('guards', () => {
   });
 });
 
+describe('the address the command opens, which other users of the machine can read', () => {
+  const open = (init?: RequestInit) =>
+    call(new URL(studio.openUrl).pathname, { redirect: 'manual', ...init });
+
+  it('goes to the panel with its key once, and never again', async () => {
+    expect(studio.openUrl).not.toContain(studio.token);
+    const first = await open();
+    expect(first.status).toBe(302);
+    expect(first.headers.get('location')).toBe(`/?t=${studio.token}`);
+    expect(first.headers.get('cache-control')).toBe('no-store');
+    const second = await open();
+    expect(second.status).toBe(404);
+    expect(second.headers.get('location')).toBeNull();
+  });
+
+  it('gives nothing to somebody who guesses, and stays good for who was sent', async () => {
+    expect((await call('/open/', { redirect: 'manual' })).status).toBe(404);
+    expect((await call('/open/kQ7pVn2XsL4b', { redirect: 'manual' })).status).toBe(404);
+    expect((await open()).status).toBe(302);
+  });
+
+  it('is refused to a foreign Host, as everything else', async () => {
+    const status = await new Promise<number>((resolve, reject) => {
+      const { port, pathname: path } = new URL(studio.openUrl);
+      const headers = { host: 'evil.example.com' };
+      const req = request({ host: '127.0.0.1', port, path, headers }, (res) => {
+        res.resume();
+        resolve(res.statusCode ?? 0);
+      });
+      req.on('error', reject);
+      req.end();
+    });
+    expect(status).toBe(403);
+    expect((await open()).status).toBe(302);
+  });
+});
+
 describe('what keeps the panel and an agent apart', () => {
   const body = (value: unknown, method = 'POST') => ({
     method,

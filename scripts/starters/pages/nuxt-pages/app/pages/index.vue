@@ -1,11 +1,8 @@
 <script setup lang="ts">
-import { localePath, switchLocale } from 'verbaly/app';
-import { Trans, useT, useVerbaly } from '@verbaly/vue';
-
 // a page with a field Nuxt reads at runtime is asked for twice, and both have to be translated
 definePageMeta({ title: 'Home' });
 const t = useT();
-const verbaly = useVerbaly();
+const locale = useLocale();
 const name = 'Ada';
 const count = 2;
 const total = 1234.5;
@@ -22,7 +19,7 @@ const { path } = useRoute();
     <p>{{ t`Updated {${days}:relative/day}` }}</p>
     <p>{{ t('guests', { count: 3 }) }}</p>
     <p><Trans id="agree" :links="{ terms: '/terms' }" /></p>
-    <button data-switch @click="switchLocale('es', { instance: verbaly })">es</button>
+    <button data-switch @click="locale = 'es'">es</button>
     <NuxtLink data-link="en" :to="localePath('en', { path })">en</NuxtLink>
     <NuxtLink data-link="es" :to="localePath('es', { path })">es</NuxtLink>
   </main>

@@ -16,6 +16,7 @@ declare module '#imports' {
     fullPath: string;
   }
   export function useRouter(): {
+    push(to: string): Promise<unknown>;
     beforeResolve(guard: (to: RouteLike) => Promise<void>): unknown;
     afterEach(guard: (to: RouteLike, from: RouteLike, failure?: unknown) => void): unknown;
   };
@@ -27,9 +28,15 @@ declare module '#imports' {
 }
 
 declare module 'virtual:verbaly' {
-  import type { Routing, Verbaly } from 'verbaly';
+  import type { Routing, TrailingSlash, Verbaly } from 'verbaly';
   export const locales: string[];
   export const sourceLocale: string;
   export const routing: Routing;
+  export const trailingSlash: TrailingSlash | undefined;
   export function createRequestInstance(locale: string): Promise<Verbaly>;
+}
+
+declare module 'verbaly/app' {
+  export function localePath(locale: string, options?: { path?: string; base?: string }): string;
+  export function switchLocale(locale: string, options?: object): Promise<void>;
 }

@@ -11,9 +11,11 @@ import { pseudoCommand } from './commands/pseudo';
 import { renderCommand } from './commands/render';
 import { reviewCommand } from './commands/review';
 import { statusCommand } from './commands/status';
+import { studioCommand } from './commands/studio';
 import { translateCommand } from './commands/translate';
 import { typegenCommand } from './commands/typegen';
 import { wrapCommand } from './commands/wrap';
+import { fail } from './output';
 
 const HELP = `verbaly · i18n compiler
 
@@ -30,6 +32,7 @@ Usage:
   verbaly review [keys…]  list translations awaiting review: machine drafts and outdated ones (--approve accepts them)
   verbaly export     write translator files (XLIFF 2.0, CSV, gettext PO) or mobile resources (Android, iOS)
   verbaly import <files…>  fill catalogs back from translated XLIFF/CSV/PO files
+  verbaly studio     review the translations in your browser (needs @verbaly/studio)
   verbaly pseudo     generate a pseudo-locale catalog for i18n QA (default: en-XA)
   verbaly render     pre-fill data-verbaly HTML per locale (SSG, kills the FOUC)
 
@@ -42,7 +45,9 @@ Options:
   --watch            keep extracting as source files change (extract)
   --write            apply the rewrites instead of only reporting (wrap, migrate)
   --plurals          also merge _one/_other into one message with variants (migrate)
-  --json             machine-readable output (status)
+  --json             machine-readable output (status, studio)
+  --port <n>         start on another port than 4747 (studio)
+  --no-open          do not open the browser (studio)
   --drafts           also fail on unreviewed machine translations (check)
   --outdated         also fail on translations written for an older source text (check)
   --approve          accept what review lists, drafts and outdated, or only the keys given (review)
@@ -85,6 +90,7 @@ const COMMANDS: Record<string, Command> = {
   import: importCommand,
   render: renderCommand,
   pseudo: pseudoCommand,
+  studio: studioCommand,
 };
 
 export async function runCli(args: string[] = process.argv.slice(2)): Promise<void> {
@@ -104,7 +110,8 @@ export async function runCli(args: string[] = process.argv.slice(2)): Promise<vo
 
   // a command name is data: constructor or toString is no command either, and it is said first
   if (!Object.hasOwn(COMMANDS, command)) {
-    console.error(`[verbaly] unknown command "${command}"\n${HELP}`);
+    fail(`[verbaly] unknown command "${command}"`);
+    console.error(HELP);
     process.exitCode = 1;
     return;
   }
@@ -119,7 +126,7 @@ export async function runCli(args: string[] = process.argv.slice(2)): Promise<vo
       ? strangerLocales(whole, '--locales', narrowed)
       : strangerLocales(whole, '--locale', [values.locale!]);
     if (typo) {
-      console.error(typo);
+      fail(typo);
       process.exitCode = 1;
       return;
     }
@@ -151,6 +158,7 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
   export: ['format', 'out', 'missing'],
   import: ['locale', 'overwrite', 'dry-run', 'draft'],
   pseudo: ['locale'],
+  studio: ['port', 'no-open', 'json'],
   render: ['site', 'attribute', 'base', 'base-url', 'sitemap', 'redirect', 'clean'],
 };
 
@@ -163,7 +171,7 @@ function rejectStrayFlags(command: string, values: Record<string, unknown>): boo
   if (stray.length === 0) return false;
   for (const flag of stray) {
     const hint = flag === 'locale' ? ' (did you mean --locales?)' : '';
-    console.error(`[verbaly] --${flag} is not a "${command}" flag${hint}`);
+    fail(`[verbaly] --${flag} is not a "${command}" flag${hint}`);
   }
   process.exitCode = 1;
   return true;

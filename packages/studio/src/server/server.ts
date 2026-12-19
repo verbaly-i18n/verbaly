@@ -18,7 +18,7 @@ import { planTranslate, runExtract, startTranslate } from '../jobs/actions';
 import { read as readJob, running } from '../jobs/jobs';
 import { catalogHistory, keyCommit } from '../git/history';
 import { readAsset, uiBuilt } from './assets';
-import { guardRequest, newToken } from './guard';
+import { guardRequest, hostAllowed, newToken, tokenMatches } from './guard';
 import { HttpError, badRequest, scrub } from '../util/errors';
 
 export interface StudioServer {
@@ -26,6 +26,8 @@ export interface StudioServer {
   port: number;
   token: string;
   url: string;
+  // opens the same page once and has no key in it: other users can read a command's arguments
+  openUrl: string;
   close: () => Promise<void>;
 }
 
@@ -37,6 +39,7 @@ export interface StartOptions {
 }
 
 const DEFAULT_PORT = 4747;
+const OPEN = '/open/';
 const MAX_BODY = 1_000_000;
 
 function send(res: ServerResponse, status: number, body: unknown): void {
@@ -321,11 +324,20 @@ export async function startStudio(
   options: StartOptions = {},
 ): Promise<StudioServer> {
   const token = options.token ?? newToken();
+  const once = newToken();
+  let opened = false;
   const server = createServer();
   // The handler is attached before listen so no request can arrive without one.
   let port = options.port ?? DEFAULT_PORT;
   let app: ReturnType<typeof createStudioApp> | undefined;
   server.on('request', (req, res) => {
+    const key = req.url?.startsWith(OPEN) ? req.url.slice(OPEN.length) : null;
+    if (!opened && tokenMatches(key, once) && hostAllowed(req.headers.host, port)) {
+      opened = true;
+      res.writeHead(302, { location: `/?t=${token}`, 'cache-control': 'no-store' });
+      res.end();
+      return;
+    }
     // made once, on the port it really got: what it knows of the project outlives a request
     app ??= createStudioApp(cfg, port, token, options.reload);
     void app(req, res);
@@ -337,6 +349,7 @@ export async function startStudio(
     port,
     token,
     url: `http://127.0.0.1:${port}/?t=${token}`,
+    openUrl: `http://127.0.0.1:${port}${OPEN}${once}`,
     close: () =>
       new Promise<void>((resolve, reject) =>
         server.close((error) => (error ? reject(error) : resolve())),

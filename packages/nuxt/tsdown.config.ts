@@ -17,4 +17,13 @@ export default defineConfig([
     clean: false,
     deps: { neverBundle: ['#imports', 'virtual:verbaly'] },
   },
+  {
+    // its declarations only name verbaly/app, which the project's own types declare
+    entry: { 'runtime/app': 'src/runtime/app.ts' },
+    format: ['esm'],
+    dts: true,
+    fixedExtension: false,
+    clean: false,
+    deps: { neverBundle: ['verbaly/app'] },
+  },
 ]);

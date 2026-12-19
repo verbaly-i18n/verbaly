@@ -122,16 +122,23 @@ or, when your `routing` puts the language in the URL, moves to the same page in 
 
 ```tsx
 'use client';
-import { useSwitchLocale } from '@verbaly/next/client';
+import { useLocale } from '@verbaly/next/client';
 
 export function LocalePicker() {
-  const switchLocale = useSwitchLocale();
-  return <button onClick={() => void switchLocale('es')}>Español</button>;
+  const [locale, setLocale] = useLocale();
+  return (
+    <select value={locale} onChange={(event) => setLocale(event.target.value)}>
+      <option value="en">English</option>
+      <option value="es">Español</option>
+    </select>
+  );
 }
 ```
 
+`useSwitchLocale()` does the same for a control that waits for it or passes options: `await switchLocale('es', { maxAge: 3600 })`.
+
 **5. If your URLs carry the language** (`app/[locale]/…`), say so in the config first. That line
-is what gives `getAlternates` the other languages and sends `useSwitchLocale` to the new URL;
+is what gives `getAlternates` the other languages and sends a language change to the new URL;
 leave it out and `setRequestLocale` warns once, because the segment and the config disagree:
 
 ```ts
@@ -217,7 +224,7 @@ Second argument of `withVerbaly`: every [`verbaly.config`](https://www.npmjs.com
 
 - **Negotiation reads `headers()`/`cookies()`, which makes a route dynamic.** With your `[locale]` segment in the root layout (read by itself on Next 16.3 and later, or declared with `setRequestLocale` before that) that read never happens, so the route prerenders. For a fully static site with no server at all, [`verbaly render`](https://www.npmjs.com/package/@verbaly/compiler) mirrors the output per locale.
 - `getAlternates({ path, baseUrl? })` returns `{ canonical, languages }` for `generateMetadata`, the same hreflang set the static mirror writes. It is empty under `no-prefix` routing, where one URL answers every language.
-- Every url Verbaly builds (`getAlternates`, `localePath`, `useSwitchLocale`) follows your `trailingSlash` in `next.config`, so by default the Spanish home is `/es`, the form Next serves, and never `/es/`, which it redirects.
+- Every url Verbaly builds (`getAlternates`, `localePath`, a language change) follows your `trailingSlash` in `next.config`, so by default the Spanish home is `/es`, the form Next serves, and never `/es/`, which it redirects.
 - The generated `.verbaly/` directory is build output (it ships its own `.gitignore`).
 
 ## 📚 Docs

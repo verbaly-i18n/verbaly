@@ -93,8 +93,8 @@ const vue = (change = {}) =>
   cell('vite-vue', { pages: ['vue'], read: visit(VITE_PREVIEW, { html: false }), ...change });
 const svelte = (change = {}) =>
   cell('vite-svelte', { pages: ['svelte'], read: visit(VITE_PREVIEW, { html: false }), ...change });
-// a link to this page in another language, and the back button; `stays`: with no load
-const languageLinks = (routing, { stays = true } = {}) => {
+// a link to this page in another language, and the back button, with no load
+const languageLinks = (routing) => {
   if (routing === 'no-prefix') return undefined;
   const home = routing === 'prefix-all' ? '/en' : '/';
   return async (page, { settled, extra, said }) => {
@@ -105,7 +105,7 @@ const languageLinks = (routing, { stays = true } = {}) => {
     await settled(page, 'after a link to the page in es', 'es', '/es', extra, said);
     await page.goBack();
     await settled(page, 'after the back button', 'en', home, extra, said);
-    if (stays && !(await page.evaluate(() => globalThis.alive)))
+    if (!(await page.evaluate(() => globalThis.alive)))
       throw new Error('a language link loaded the page');
   };
 };
@@ -113,7 +113,7 @@ const kit = (routing, change = {}) =>
   cell('sveltekit', {
     pages: routing === 'no-prefix' ? ['sveltekit'] : ['sveltekit', 'sveltekit-prefix'],
     config: routing === 'no-prefix' ? undefined : { routing },
-    read: visit(VITE_PREVIEW, { routing, then: languageLinks(routing, { stays: false }) }),
+    read: visit(VITE_PREVIEW, { routing, then: languageLinks(routing) }),
     ...change,
   });
 const nuxt = (routing, change = {}) =>

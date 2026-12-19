@@ -84,11 +84,11 @@ It goes in `hooks.ts`, not `hooks.server.ts`: client-side navigation needs it to
 With `prefix-all`, `verbalyHandle` also opens the front door: a visitor who asks for `/` goes to
 their language (a 307 to `/en` or `/es`).
 
-A link to another language needs `data-sveltekit-reload`, because the layout keeps the instance it
-was rendered with. Without it the address changes and the text stays in the old language:
+A link to another language opens its page with no reload, once the layout of step 5 follows the
+address:
 
 ```svelte
-<a href={localePath('es', { path: page.url.pathname })} data-sveltekit-reload>Español</a>
+<a href={localePath('es', { path: page.url.pathname })}>Español</a>
 ```
 
 `localePath` comes from `verbaly/app`, and `page` from `$app/state`.
@@ -128,19 +128,42 @@ export const load = async ({ data }) => ({
 {@render children()}
 ```
 
-**6. Switching languages** (client): with a prefix in your URLs it goes to the same page in the other language; without one it loads the catalog and switches this page. Either way it saves the choice in the cookie the server hook reads:
+If your URLs carry the language, add the line that makes the page follow the address, so a link to
+`/es` reads in Spanish. Without it the address changes and the text stays as it was:
+
+```svelte
+<!-- src/routes/+layout.svelte -->
+<script>
+  import { onNavigate } from '$app/navigation';
+  import { provideVerbaly } from '@verbaly/svelte';
+  import { verbalyNavigate } from '@verbaly/sveltekit';
+  import { locales, routing } from 'verbaly/app';
+
+  let { data, children } = $props();
+  // svelte-ignore state_referenced_locally
+  provideVerbaly(data.verbaly);
+  onNavigate(verbalyNavigate({ locales, routing }));
+</script>
+
+{@render children()}
+```
+
+**6. Switching languages**: write to `useLocale()`. With a prefix in your URLs it goes to the same page in the other language; without one it switches this page. Either way it saves the choice in the cookie the server hook reads:
 
 ```svelte
 <script>
-  import { switchLocale } from 'verbaly/app';
-  import { useVerbaly } from '@verbaly/svelte';
+  import { useLocale } from '@verbaly/svelte';
 
-  // the instance this page renders with: SvelteKit builds one per request in +layout.ts
-  const verbaly = useVerbaly();
+  const locale = useLocale();
 </script>
 
-<button onclick={() => switchLocale('es', { instance: verbaly })}>Español</button>
+<select bind:value={$locale}>
+  <option value="en">English</option>
+  <option value="es">Español</option>
+</select>
 ```
+
+`switchLocale('es')` from `verbaly/app` does the same in a button, and tells you when it is done.
 
 ## 📖 API
 
@@ -148,6 +171,7 @@ export const load = async ({ data }) => ({
 | ----------------------------------------------------------------- | ------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------------ |
 | `verbalyHandle({ locales, routing?, base?, fallback?, cookie? })` | SvelteKit `handle` hook: resolves the request locale (URL → cookie → `Accept-Language` → fallback), sets `event.locals.verbalyLocale`, fills `%verbaly.lang%` and `%verbaly.dir%` in `app.html`. |
 | `verbalyReroute({ locales, base? })`                              | Universal `reroute` hook for `hooks.ts`: `/es/docs` routes as `/docs`, so one route tree serves every language.                                                                                  |
+| `verbalyNavigate({ locales, routing, base?, fallback? })`         | For `onNavigate` in the root layout: a link to another language loads its texts first and switches with the page, with no reload.                                                                |
 | `switchLocale(instance, locale, options?)`                        | The core's switch, which knows nothing of your project: pass `routing`, `supported` and `sourceLocale` yourself, or use the one from `verbaly/app` above, which already has them.                |
 | `LOCALE_COOKIE`                                                   | Default cookie name (`verbaly-locale`), shared with core's `localStorage` key.                                                                                                                   |
 

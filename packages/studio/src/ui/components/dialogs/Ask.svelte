@@ -6,10 +6,11 @@
   interface Props {
     title: string;
     why: string;
-    yes: string;
+    // none where there is nothing to do in this tab
+    yes?: string;
     code?: string;
     no?: string;
-    onYes: () => void;
+    onYes?: () => void;
     onNo?: () => void;
   }
 
@@ -24,10 +25,12 @@
     <h2>{title}</h2>
     <p>{why}</p>
     {#if code}<pre>{code}</pre>{/if}
-    <div>
-      <button class="btn go" bind:this={go} onclick={onYes}>{yes}</button>
-      {#if no}<button class="btn bare" onclick={onNo}>{no}</button>{/if}
-    </div>
+    {#if yes}
+      <div>
+        <button class="btn go" bind:this={go} onclick={onYes}>{yes}</button>
+        {#if no}<button class="btn bare" onclick={onNo}>{no}</button>{/if}
+      </div>
+    {/if}
   </div>
 </Dialog>
 

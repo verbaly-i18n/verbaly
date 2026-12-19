@@ -3,9 +3,11 @@ import {
   localeDirection,
   localeFromPath,
   localePath,
+  persistLocale,
   resolveRequestLocale,
   stripLocalePath,
   type Routing,
+  type Verbaly,
 } from 'verbaly';
 
 // derived from core's localStorage key: one identity per user across channels
@@ -99,6 +101,55 @@ export function verbalyReroute(options: VerbalyRerouteOptions) {
   }
   return ({ url }: { url: URL }): string =>
     stripLocalePath({ supported: locales, path: url.pathname, base: options.base });
+}
+
+export interface VerbalyNavigateOptions {
+  locales: string[];
+  routing: Routing;
+  fallback?: string;
+  base?: string;
+}
+
+// structural subset of kit's OnNavigate
+interface NavigationLike {
+  from: { url: URL } | null;
+  to: { url: URL } | null;
+}
+
+// for onNavigate in the root layout: a link to /es reads in Spanish, with the page kept alive
+export function verbalyNavigate(options: VerbalyNavigateOptions) {
+  const { locales, routing, base } = options;
+  if (!Array.isArray(locales) || locales.length === 0) {
+    throw new Error(
+      "[verbaly] verbalyNavigate needs `locales`: pass the `locales` export from 'verbaly/app'",
+    );
+  }
+  const bare = routing === 'prefix-except-source' ? (options.fallback ?? locales[0]!) : undefined;
+  const languageOf = (url: URL): string | undefined =>
+    localeFromPath({ supported: locales, path: url.pathname, base }) ?? bare;
+  let heading: string | undefined;
+
+  return async ({ from, to }: NavigationLike): Promise<(() => void) | undefined> => {
+    if (routing === 'no-prefix' || !to) return;
+    const next = (heading = languageOf(to.url));
+    const instance = pageInstance();
+    // only when the address changes language: any other link keeps what the page shows
+    if (!instance || !next || (from && next === languageOf(from.url))) return;
+    // its texts first, and the switch along with the page: the one being left never changes
+    await instance.loadLocale(next).catch(() => {});
+    return () => {
+      // another link was followed meanwhile, and its language is the one on screen
+      if (heading !== next) return;
+      instance.setLocale(next);
+      persistLocale(next, false);
+    };
+  };
+}
+
+// what provideVerbaly put on the page
+function pageInstance(): Verbaly | undefined {
+  const page = globalThis as Record<symbol, Verbaly[] | undefined>;
+  return page[Symbol.for('verbaly.page')]?.[0];
 }
 
 // switchLocale moved to core in 0.18.0 (shared with @verbaly/nuxt): same API, re-exported

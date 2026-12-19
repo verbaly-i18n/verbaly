@@ -403,6 +403,52 @@ describe('no provider above: the instance virtual:verbaly registers (0.70.0)', (
   });
 });
 
+describe('the page and its switch', () => {
+  const page = globalThis as Record<symbol, unknown>;
+  const PAGE = Symbol.for('verbaly.page');
+
+  it("useLocale's setter leaves the switch to the app when the instance carries one", () => {
+    const v = makeInstance();
+    const run = vi.fn();
+    Object.assign(v, { [Symbol.for('verbaly.switch')]: run });
+    act(() => {
+      root.render(
+        <VerbalyProvider instance={v}>
+          <Switcher />
+        </VerbalyProvider>,
+      );
+    });
+    act(() => container.querySelector('button')!.click());
+    expect(run).toHaveBeenCalledWith('en', { now: true });
+    expect(v.locale).toBe('es'); // under a prefix the address changes, and never this page
+  });
+
+  it('the outermost provider says which instance the page renders with, until it unmounts', () => {
+    const outer = makeInstance();
+    const preview = makeInstance();
+    const Page = ({ open }: { open: boolean }) => (
+      <VerbalyProvider instance={outer}>
+        {open && (
+          <VerbalyProvider instance={preview}>
+            <Hello />
+          </VerbalyProvider>
+        )}
+      </VerbalyProvider>
+    );
+    const shown = () => page[PAGE] as unknown[];
+    act(() => root.render(<Page open={false} />));
+    act(() => root.render(<Page open />)); // a preview opened later is not the page
+    expect(shown()).toEqual([outer]);
+    // a second root with the instance of the page, as a dialog makes one, leaves without it
+    const second = createRoot(document.createElement('div'));
+    act(() => second.render(<Page open={false} />));
+    act(() => second.unmount());
+    expect(shown()).toEqual([outer]);
+    act(() => root.render(<p />));
+    expect(shown()).toEqual([]);
+  });
+});
+
 describe('useT hands out a new t when the language changes (0.67.0)', () => {
   function Memoized() {
     const t = useT();

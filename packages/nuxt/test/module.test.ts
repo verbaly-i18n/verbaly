@@ -14,6 +14,8 @@ interface Hooks {
   'prepare:types': (options: { references: Array<{ path: string }> }) => Promise<void>;
   'pages:resolved': (pages: NuxtPageLike[]) => Promise<void>;
   'modules:done': () => Promise<void>;
+  'imports:extend': (imports: Array<{ name: string; as?: string; from: string }>) => void;
+  'components:extend': (components: Array<Record<string, unknown>>) => void;
 }
 
 function makeNuxt(configOptions?: VerbalyNuxtOptions, rootDir = '/srv/app') {
@@ -30,7 +32,7 @@ function makeNuxt(configOptions?: VerbalyNuxtOptions, rootDir = '/srv/app') {
       runtimeConfig: { public: {} as Record<string, unknown> },
       ...(configOptions ? { verbaly: configOptions } : {}),
     },
-    hook(name: keyof Hooks, fn: Hooks[keyof Hooks]) {
+    hook(name: keyof Hooks, fn: unknown) {
       hooks[name] = fn as never;
     },
   };
@@ -55,6 +57,38 @@ describe('verbalyModule', () => {
     verbalyModule(undefined, nuxt);
     expect(slashes(nuxt.options.plugins[0])).toMatch(/runtime\/plugin\.js$/);
     expect(nuxt.options.plugins[1]).toBe('app-plugin.ts');
+  });
+
+  it('gives every component the composables and <Trans> with no import', () => {
+    const { nuxt, hooks } = makeNuxt();
+    verbalyModule(undefined, nuxt);
+    const imports = [{ name: 'ref', from: 'vue' }];
+    hooks['imports:extend']!(imports);
+    const from = Object.fromEntries(imports.map((entry) => [entry.name, entry.from]));
+    for (const name of ['useT', 'useLocale', 'useVerbaly']) expect(from[name]).toBe('@verbaly/vue');
+    // a file, because Nuxt resolves what it auto-imports before any plugin answers verbaly/app
+    for (const name of ['localePath', 'switchLocale'])
+      expect(from[name]).toMatch(/^[^\\]*\/runtime\/app$/);
+    const components: Array<Record<string, unknown>> = [];
+    hooks['components:extend']!(components);
+    expect(components).toEqual([
+      expect.objectContaining({ pascalName: 'Trans', export: 'Trans', filePath: '@verbaly/vue' }),
+    ]);
+  });
+
+  it('leaves a name the app already uses to the app', () => {
+    const { nuxt, hooks } = makeNuxt();
+    verbalyModule(undefined, nuxt);
+    const imports = [
+      { name: 'useLocale', from: '/srv/app/app/composables/useLocale' },
+      { name: 'default', as: 'useT', from: '/srv/app/app/utils/t' },
+    ];
+    hooks['imports:extend']!(imports);
+    expect(imports.filter((entry) => (entry.as ?? entry.name) === 'useLocale')).toHaveLength(1);
+    expect(imports.filter((entry) => (entry.as ?? entry.name) === 'useT')).toHaveLength(1);
+    const components = [{ pascalName: 'Trans', filePath: '/srv/app/app/components/Trans.vue' }];
+    hooks['components:extend']!(components);
+    expect(components).toHaveLength(1);
   });
 
   it('transpiles the runtime directory', () => {

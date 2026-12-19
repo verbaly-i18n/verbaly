@@ -123,6 +123,7 @@ export const LIVE = {
   translating: 'Translating',
   finding: 'Reading your code',
   stopped: 'Stopped',
+  replaced: 'An older address',
 } as const;
 
 export const HOME = {
@@ -317,6 +318,29 @@ export const STOPPED = {
   command: 'npx @verbaly/studio',
   copy: 'Copy command',
 } as const;
+
+// the key changes with every start: what each page without the right one says, never the word token
+export const DOOR = {
+  bare: {
+    title: 'This address is missing its key',
+    why: 'Studio is running. Its address changes each time it starts, so only you can open it. Use the link in your terminal.',
+  },
+  old: {
+    title: 'Studio started again',
+    why: 'This tab has the address from before. Open the new one from your terminal. Everything you saved is in your files.',
+  },
+  failed: 'Studio could not read your project',
+} as const;
+
+export interface Door {
+  title: string;
+  why: string;
+}
+
+export function doorOf(status: number, token: string, error = ''): Door {
+  if (status === 401) return token ? DOOR.old : DOOR.bare;
+  return { title: DOOR.failed, why: error };
+}
 
 export const TOAST = {
   undo: 'Undo',

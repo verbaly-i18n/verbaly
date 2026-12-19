@@ -74,7 +74,7 @@
     "esbuild": "^0.28.2",
     "fast-check": "^5.0.1",
     "happy-dom": "^21.0.4",
-    "i18next": "^27.2.13",
+    "i18next": "^27.2.15",
     "tinybench": "^6.2.5"
   },
   "scripts": {

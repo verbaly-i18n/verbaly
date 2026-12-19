@@ -4,7 +4,7 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ExtractResult } from '../../src/jobs/actions';
 import { COUNTED } from '../../src/ui/logic/work';
-import { extractNews, HEALTH, nameOf, partsOf, whyOf } from '../../src/ui/logic/words';
+import { doorOf, extractNews, HEALTH, nameOf, partsOf, whyOf } from '../../src/ui/logic/words';
 
 const result = (more: Partial<ExtractResult> = {}): ExtractResult => ({
   added: {},
@@ -43,6 +43,19 @@ describe('what Find new text says, which is also whether the panel reads the cat
     expect(extractNews(result({ found: 1, stateProblem: problem }))).toBe(
       '1 new text from your code. verbaly.lock is not valid JSON, so drafts are not tracked',
     );
+  });
+});
+
+describe('a page the panel cannot fill', () => {
+  it('tells an address with no key from one of an earlier start', () => {
+    expect(doorOf(401, '').title).toBe('This address is missing its key');
+    expect(doorOf(401, 'kQ7pVn2XsL4b').title).toBe('Studio started again');
+    for (const token of ['', 'old']) expect(doorOf(401, token).why).toContain('your terminal');
+  });
+
+  it('says what went wrong when the project could not be read', () => {
+    const why = 'verbaly.config.ts could not be read';
+    expect(doorOf(500, 'good', why)).toEqual({ title: 'Studio could not read your project', why });
   });
 });
 

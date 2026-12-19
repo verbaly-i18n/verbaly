@@ -82,8 +82,10 @@ export class Studio {
   // what a machine wrote while the panel was open, by language, until you read it or say later
   news: { locale: string; keys: string[] }[] = $state([]);
   arriving: boolean = $state(false);
-  // the server answers no more, or it is another run of it with another link
+  // the server answers no more
   stopped: boolean = $state(false);
+  // or it is another run of it, with a key this tab does not have
+  replaced: boolean = $state(false);
 
   changes: Changes | null = $state(null);
   // null has not answered yet, which is not the same as a project with nothing to say
@@ -275,13 +277,15 @@ export class Studio {
     try {
       const { value, status } = await this.#api.pulse();
       if (!value) {
-        // one lost answer is a hiccup; a wrong token is another Studio, with a link of its own
+        // one lost answer is a hiccup; a wrong key is another start, with a link of its own
         this.#misses += 1;
-        if (this.#misses > 1 || status === 401) this.stopped = true;
+        this.replaced = status === 401;
+        if (this.#misses > 1 || this.replaced) this.stopped = true;
         return;
       }
       this.#misses = 0;
       this.stopped = false;
+      this.replaced = false;
       if (this.job) await this.#progress(this.job.id);
       if (value.rev !== this.#rev) await this.refresh();
       else if (this.#doctorDue) await this.#doctor();

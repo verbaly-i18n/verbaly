@@ -16,8 +16,23 @@ let middleware: Guard[] = [];
 let resolving: Guard[] = [];
 let arrived: Guard[] = [];
 
+let refused: unknown;
+export const pushed: string[] = [];
+
+// the next push ends in this failure, as a guard that returns false makes it
+export function refuseNext(failure: unknown): void {
+  refused = failure;
+}
+
 export function useRouter() {
   return {
+    push: async (address: string) => {
+      pushed.push(address);
+      const failure = refused;
+      refused = undefined;
+      await navigate(address, failure);
+      return failure;
+    },
     beforeResolve: (guard: Guard) => resolving.push(guard),
     afterEach: (guard: Guard) => arrived.push(guard),
   };
@@ -51,6 +66,7 @@ export function resetNuxtMock(publicConfig: Record<string, unknown> = {}): void 
   middleware = [];
   resolving = [];
   arrived = [];
+  pushed.length = 0;
 }
 
 export function setRequestUrl(path: string, baseURL?: string): void {

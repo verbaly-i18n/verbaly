@@ -59,3 +59,58 @@ describe('switchLocale (browser)', () => {
     expect(document.documentElement.dir).toBe('ltr');
   });
 });
+
+describe('switchLocale (one after another)', () => {
+  // each catalog lands when the test says so, in any order
+  function held() {
+    const land: Record<string, () => void> = {};
+    const loader = (locale: string, hi: string) => () =>
+      new Promise<{ default: { hi: string } }>((resolve) => {
+        land[locale] = () => resolve({ default: { hi } });
+      });
+    const instance = createVerbaly({
+      locale: 'en',
+      fallback: 'en',
+      messages: { en: { hi: 'Hello' } },
+      loaders: { es: loader('es', 'Hola'), pt: loader('pt', 'Olá') },
+    });
+    return { instance, land };
+  }
+
+  it('ends in the last language asked for, whichever catalog lands last', async () => {
+    const { instance, land } = held();
+    const first = switchLocale(instance, 'es');
+    const second = switchLocale(instance, 'pt');
+    land.pt!();
+    await second;
+    land.es!();
+    await first;
+    expect(instance.locale).toBe('pt');
+    expect(document.cookie).toContain('verbaly-locale=pt');
+    expect(document.documentElement.lang).toBe('pt');
+  });
+
+  it('does not make one instance wait for what another one was asked', async () => {
+    const one = held();
+    const two = held();
+    const es = switchLocale(one.instance, 'es');
+    const pt = switchLocale(two.instance, 'pt');
+    two.land.pt!();
+    one.land.es!();
+    await Promise.all([es, pt]);
+    expect([one.instance.locale, two.instance.locale]).toEqual(['es', 'pt']);
+  });
+
+  it('switches and saves at once with now, as the setter of useLocale needs', async () => {
+    const { instance, land } = held();
+    const slow = switchLocale(instance, 'es');
+    void switchLocale(instance, 'pt', { now: true });
+    // read back in the same tick: nothing was awaited
+    expect(instance.locale).toBe('pt');
+    expect(document.cookie).toContain('verbaly-locale=pt');
+    expect(document.documentElement.lang).toBe('pt');
+    land.es!();
+    await slow;
+    expect(instance.locale).toBe('pt');
+  });
+});

@@ -1,11 +1,11 @@
 <script lang="ts">
   import { page } from '$app/state';
-  import { localePath, switchLocale } from 'verbaly/app';
-  import { useT, useVerbaly } from '@verbaly/svelte';
+  import { localePath } from 'verbaly/app';
+  import { useLocale, useT } from '@verbaly/svelte';
   import Trans from '@verbaly/svelte/Trans.svelte';
 
   const t = useT();
-  const verbaly = useVerbaly();
+  const chosen = useLocale();
   const name = 'Ada';
   const count = 2;
   const total = 1234.5;
@@ -19,7 +19,7 @@
 <p>{$t`Updated {${days}:relative/day}`}</p>
 <p>{$t('guests', { count: 3 })}</p>
 <p><Trans id="agree" links={{ terms: '/terms' }} /></p>
-<button data-switch onclick={() => switchLocale('es', { instance: verbaly })}>es</button>
+<button data-switch onclick={() => ($chosen = 'es')}>es</button>
 {#each ['en', 'es'] as locale (locale)}
-  <a data-link={locale} href={localePath(locale, { path: page.url.pathname })} data-sveltekit-reload>{locale}</a>
+  <a data-link={locale} href={localePath(locale, { path: page.url.pathname })}>{locale}</a>
 {/each}

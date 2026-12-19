@@ -1,6 +1,7 @@
 import { createVerbaly, type Routing, type Verbaly, type VerbalyOptions } from 'verbaly';
 
 export const sourceLocale = 'en';
+export const trailingSlash = 'never';
 export const locales = ['en', 'es', 'pt', 'ar', 'zh-Hant'];
 export const loadedLocales: string[] = [];
 

@@ -1,4 +1,4 @@
-import { getContext, setContext } from 'svelte';
+import { getContext, onDestroy, setContext } from 'svelte';
 import type { Readable, Writable } from 'svelte/store';
 import {
   persistLocale,
@@ -10,7 +10,22 @@ import {
 
 const KEY = {};
 
+// the instances this page renders with, the first one first: verbaly/app's switchLocale reads it
+const PAGE = Symbol.for('verbaly.page');
+
+function putOnPage(instance: unknown): () => void {
+  const page = globalThis as Record<symbol, unknown[] | undefined>;
+  const shown = (page[PAGE] ??= []);
+  shown.push(instance);
+  // one entry: a dialog in an app of its own can share the instance of the page
+  return () => {
+    const at = shown.indexOf(instance);
+    if (at >= 0) shown.splice(at, 1);
+  };
+}
+
 export function provideVerbaly<D extends DictionaryInput>(instance: Verbaly<D>): Verbaly<D> {
+  if (typeof document !== 'undefined' && !getContext(KEY)) onDestroy(putOnPage(instance));
   setContext(KEY, instance);
   return instance;
 }
@@ -44,12 +59,24 @@ export function tStore<D extends DictionaryInput>(instance: Verbaly<D>): Readabl
   };
 }
 
+// how the app changes language, put on its instances by verbaly/app or by the framework
+const SWITCH = Symbol.for('verbaly.switch');
+
+type Switch = (locale: string, options: { now: true }) => unknown;
+
+// at once, so the last write wins; the page follows: <html lang>, dir and the stored choice
+function choose(instance: Verbaly, locale: string): void {
+  const run = (instance as unknown as Record<symbol, Switch | undefined>)[SWITCH];
+  if (run) {
+    void run(locale, { now: true });
+    return;
+  }
+  instance.setLocale(locale);
+  persistLocale(locale);
+}
+
 export function localeStore(instance: Verbaly): Writable<string> {
-  // synchronous, so the last write wins; the page follows: <html lang>, dir and the stored choice
-  const set = (locale: string): void => {
-    instance.setLocale(locale);
-    persistLocale(locale);
-  };
+  const set = (locale: string): void => choose(instance, locale);
   return {
     subscribe(run) {
       run(instance.locale);

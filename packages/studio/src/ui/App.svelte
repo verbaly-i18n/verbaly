@@ -19,6 +19,7 @@
   import { UNREAD } from './logic/work';
   import {
     BILL,
+    DOOR,
     LIVE,
     nameOf,
     NAV,
@@ -55,7 +56,7 @@
   ]);
   const live = $derived(
     studio.stopped
-      ? LIVE.stopped
+      ? studio.replaced ? LIVE.replaced : LIVE.stopped
       : studio.job
         ? LIVE.translating
         : studio.finding
@@ -275,7 +276,9 @@
     onNo={() => (studio.bill = null)}
   />
 {/if}
-{#if studio.stopped}
+{#if studio.replaced}
+  <Ask title={DOOR.old.title} why={DOOR.old.why} />
+{:else if studio.stopped}
   <Ask
     title={STOPPED.title}
     why={STOPPED.why}

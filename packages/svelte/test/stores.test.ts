@@ -4,6 +4,7 @@ import { createVerbaly } from 'verbaly';
 import { localeStore, tStore } from '../src/index';
 import AppInstance from './fixtures/AppInstance.svelte';
 import Hooks from './fixtures/Hooks.svelte';
+import Nested from './fixtures/Nested.svelte';
 import NoProvider from './fixtures/NoProvider.svelte';
 import Scoped from './fixtures/Scoped.svelte';
 
@@ -140,6 +141,33 @@ describe('context hooks', () => {
     } finally {
       delete (globalThis as Record<symbol, unknown>)[APP];
     }
+  });
+});
+
+describe('the page and its switch', () => {
+  it('the outermost provideVerbaly says which instance the page renders with', () => {
+    const page = globalThis as Record<symbol, unknown>;
+    const PAGE = Symbol.for('verbaly.page');
+    delete page[PAGE]; // the components of other tests stay mounted
+    const outer = setup();
+    const target = document.createElement('div');
+    const app = mount(Nested, { target, props: { outer, preview: setup() } });
+    const dialog = mount(Nested, { target, props: { outer, preview: setup() } });
+    flushSync();
+    expect((page[PAGE] as unknown[])[0]).toBe(outer);
+    unmount(dialog);
+    expect(page[PAGE]).toEqual([outer]);
+    unmount(app);
+    expect(page[PAGE]).toEqual([]);
+  });
+
+  it('set leaves the switch to the app when the instance carries one', () => {
+    const v = setup();
+    const run = vi.fn();
+    Object.assign(v, { [Symbol.for('verbaly.switch')]: run });
+    localeStore(v).set('en');
+    expect(run).toHaveBeenCalledWith('en', { now: true });
+    expect(v.locale).toBe('es'); // under a prefix the address changes, and never this page
   });
 });
 

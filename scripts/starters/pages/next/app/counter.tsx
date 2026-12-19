@@ -1,10 +1,10 @@
 'use client';
 import { useState } from 'react';
-import { Trans, useSwitchLocale, useT } from '@verbaly/next/client';
+import { Trans, useLocale, useT } from '@verbaly/next/client';
 
 export function Counter() {
   const t = useT();
-  const switchLocale = useSwitchLocale();
+  const [, setLocale] = useLocale();
   const [left, setLeft] = useState<number>(1);
   return (
     <section>
@@ -18,7 +18,7 @@ export function Counter() {
       <button data-more onClick={() => setLeft(left + 1)}>
         +
       </button>
-      <button data-switch onClick={() => void switchLocale('es')}>
+      <button data-switch onClick={() => setLocale('es')}>
         es
       </button>
     </section>

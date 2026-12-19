@@ -409,6 +409,7 @@ describe('a server that stops', () => {
     expect(studio.stopped).toBe(false);
     await studio.pulse();
     expect(studio.stopped).toBe(true);
+    expect(studio.replaced).toBe(false);
     host.disk.down = false;
     await studio.pulse();
     expect(studio.stopped).toBe(false);
@@ -418,5 +419,6 @@ describe('a server that stops', () => {
     host.disk.token = false;
     await studio.pulse();
     expect(studio.stopped).toBe(true);
+    expect(studio.replaced).toBe(true);
   });
 });

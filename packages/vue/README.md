@@ -49,7 +49,7 @@ app.use(verbalyPlugin(verbaly));
 
 **The plugin is optional in the browser.** With none above it, a hook reads the instance `verbaly/app` creates, so a single-page app can skip it and a component test renders with no wrapper. The Vite plugin and unplugin load `verbaly/app` in every file that imports `@verbaly/vue`, so that instance is there before the first render. On a server it is required, since every request has its own instance.
 
-**Switching languages.** Writing `locale.value` switches every component, and the page follows: `<html lang>`, `<html dir>` and the choice, saved in the browser. Where a server renders the page, as in Nuxt, switch with `switchLocale` from `verbaly/app` instead: it also sets the cookie the server reads. A single-page app starts in its source language, so read that choice back before mounting:
+**Switching languages.** Writing `locale.value` switches every component, and the page follows: `<html lang>`, `<html dir>` and the choice, saved in the browser and in the cookie a server reads. Where your URLs carry the language, it goes to the same page in the new one instead. A single-page app starts in its source language, so read that choice back before mounting:
 
 ```ts
 // main.ts: the saved choice, else the browser's, loaded before anything renders

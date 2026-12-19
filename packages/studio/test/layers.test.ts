@@ -7,9 +7,10 @@ const src = join(import.meta.dirname, '..', 'src');
 // each folder imports only from itself and the folders before it, as in the compiler
 const SERVER = ['util', 'project', 'git', 'jobs', 'server'];
 const PANEL = ['ui/logic', 'ui/browser', 'ui/data', 'ui/components/parts', 'ui/components/dialogs'];
-const LAYERS = [...SERVER, ...PANEL, 'ui/components/screens'];
+// the terminal says what the first screen says, so it reads the panel's logic and nothing above it
+const LAYERS = [...SERVER, 'ui/logic', 'terminal', ...PANEL.slice(1), 'ui/components/screens'];
 // what starts the server, the command and the page may import any folder
-const ENTRIES = ['index.ts', 'cli.ts', 'ui/main.ts', 'ui/App.svelte', 'ui/env.d.ts'];
+const ENTRIES = ['index.ts', 'cli.ts', 'run.ts', 'ui/main.ts', 'ui/App.svelte', 'ui/env.d.ts'];
 
 const files = readdirSync(src, { recursive: true, encoding: 'utf8' })
   .map((file) => file.replaceAll('\\', '/'))
@@ -57,7 +58,8 @@ describe('the src of Studio is layered by job', () => {
 
   it('keeps the server out of the panel, and the panel out of the server', () => {
     const side = (file: string) => file.startsWith('ui/');
-    const crossed = inner.flatMap((file) =>
+    const sided = inner.filter((file) => !file.startsWith('terminal/'));
+    const crossed = sided.flatMap((file) =>
       valueImports(file)
         .filter((target) => !target.startsWith('..') && side(target) !== side(file))
         .map((target) => `${file} -> ${target}`),

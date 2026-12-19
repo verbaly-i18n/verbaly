@@ -37,7 +37,7 @@ npx verbaly status         # coverage per locale, plus unreviewed, broken and ou
 npx verbaly check          # exit 1 if anything is missing or broken (CI)
 npx verbaly translate      # fill missing translations via Claude (or your provider), as drafts
 npx verbaly review [keys]  # drafts and outdated translations with their texts, --approve accepts them
-npx @verbaly/studio        # the same catalogs on localhost (a separate package)
+npx verbaly studio         # review the same catalogs in your browser (needs @verbaly/studio)
 npx verbaly export         # translator files (XLIFF 2.0, CSV, gettext PO) or mobile resources (Android, iOS)
 npx verbaly import <files> # fill catalogs back from translated XLIFF/CSV/PO files
 npx verbaly pseudo         # generate a pseudo-locale catalog for i18n QA (en-XA)
@@ -258,7 +258,7 @@ export default {
 
 Pick by surface, not by taste: [Google recommends a different URL per language](https://developers.google.com/search/docs/specialty/international/managing-multi-regional-sites) rather than cookies or browser settings, so anything people reach through search wants the language in the address. An app behind a login loses nothing with `no-prefix`.
 
-`verbaly/app` exports `routing`, `localePath`, `localeFromPath` and **`switchLocale`, already bound** to your locales, source and mode. The switcher is one line and it is the same line in every mode:
+`verbaly/app` exports `routing`, `localePath`, `localeFromPath` and **`switchLocale`, already bound** to your locales, source and mode. The switcher is one line, the same in every mode and in every framework, and `useLocale()` from your adapter does the same when you write to it:
 
 ```ts
 import { switchLocale } from 'verbaly/app';
@@ -266,7 +266,7 @@ import { switchLocale } from 'verbaly/app';
 await switchLocale('es');
 ```
 
-Under a prefix mode that goes to `/es/…`, which is already rendered in Spanish, so there is no catalog to fetch and no flash. Under `no-prefix` it swaps the text where it stands and the address never changes. Either way it remembers the choice, in the cookie a server reads **and** in the storage the pre-paint redirect reads, and it sets `<html lang>` and `<html dir>`. A single-page app has neither a server nor a redirect, and starts in its source language: read the choice back before the first render with `setLocale(resolveLocale({ supported: locales, path: false })).then(render)`. Pass your framework's router so the app survives the switch:
+Under a prefix mode that goes to `/es/…`, which is already rendered in Spanish, so there is no catalog to fetch and no flash. Under `no-prefix` it swaps the text where it stands and the address never changes. Either way it remembers the choice, in the cookie a server reads **and** in the storage the pre-paint redirect reads, and it sets `<html lang>` and `<html dir>`. A single-page app has neither a server nor a redirect, and starts in its source language: read the choice back before the first render with `setLocale(resolveLocale({ supported: locales, path: false })).then(render)`. In Nuxt and Next.js it goes through their own router. Anywhere else, pass yours so the app survives the switch:
 
 ```ts
 await switchLocale('es', { navigate: (path) => router.push(path) });

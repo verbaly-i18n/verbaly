@@ -136,6 +136,8 @@ export function generateRuntimeModule(
     : inline
       ? `page ? { ...page.slices, [sourceLocale]: { ...source, ...page.slices[sourceLocale] } } : { [${src}]: source }`
       : `{ [${src}]: source }`;
+  // the address it starts from carries the subpath the site is served under
+  const base = cfg.render.base ? `, base: ${JSON.stringify(cfg.render.base)}` : '';
   // the module's own binding, never the literal again: a config value goes into code only once
   const carriedList = lazy
     ? 'carried(page)'
@@ -169,11 +171,24 @@ export function defineKeys(keys) {
   return keys;
 }
 
+// the instance a provider put on this page, where a framework builds one per request; else our own
+function onPage() {
+  return (typeof document !== 'undefined' && globalThis[Symbol.for('verbaly.page')]?.[0]) || v;
+}
+
+const SWITCH = Symbol.for('verbaly.switch');
+
+// what useLocale's setter calls too; a framework puts its own here, with its cookie and its router
+function switcher(instance) {
+  return (locale, options) =>
+    runSwitch(instance, locale, { supported: locales, sourceLocale, routing, trailingSlash${base}, ...options });
+}
+
 // the whole switch a language control needs, in either mode: catalog or navigation, then persistence
-// instance: the one the page renders with, where a framework builds one per request
 export function switchLocale(locale, options) {
   const { instance, ...rest } = options ?? {};
-  return runSwitch(instance ?? v, locale, { supported: locales, sourceLocale, routing, trailingSlash, ...rest });
+  const target = instance ?? onPage();
+  return (target[SWITCH] ?? switcher(target))(locale, rest);
 }
 
 const localeLoaders = {
@@ -191,7 +206,7 @@ export async function loadMessages(locale) {${lazy ? '' : `\n  if (locale === ${
 
 ${slices}${options.hot ? HOT_MODULE : ''}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
 export function createInstance(options) {${inline ? '\n  const page = readSlice();' : ''}
-  return ${options.hot ? 'track(' : ''}createVerbaly({
+  const made = ${options.hot ? 'track(' : ''}createVerbaly({
     locale: ${inline ? `page ? page.locale : ${src}` : src},
     fallback: ${src},
     messages: ${messages},
@@ -203,6 +218,8 @@ export function createInstance(options) {${inline ? '\n  const page = readSlice(
         : ''
     }
   })${options.hot ? ')' : ''};
+  made[SWITCH] = switcher(made);
+  return made;
 }
 
 // the no-FOUC contract in one call: fresh instance + catalog awaited before render
@@ -221,17 +238,18 @@ export const verbaly = v;
 export const t = v.t;
 
 export function getLocale() {
-  return v.locale;
+  return onPage().locale;
 }
 
 export function subscribe(listener) {
-  return v.subscribe(listener);
+  return onPage().subscribe(listener);
 }
 
 // <html lang> and dir follow; no choice is saved, since a startup read would freeze the browser's
 export async function setLocale(locale) {
-  await v.loadLocale(locale);
-  v.setLocale(locale);
+  const instance = onPage();
+  await instance.loadLocale(locale);
+  instance.setLocale(locale);
   persistLocale(locale, false);
 }
 ${options.extraExports ?? ''}`;
@@ -374,7 +392,7 @@ ${lines.join('\n')}
       import('verbaly').SwitchLocaleOptions,
       'routing' | 'supported' | 'sourceLocale' | 'trailingSlash'
     > & {
-      // the instance the page renders with, where the framework builds one per request
+      // only to switch another instance than the one the page renders with
       instance?: Pick<import('verbaly').Verbaly, 'loadLocale' | 'setLocale'>;
     },
   ): Promise<void>;

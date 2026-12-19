@@ -30,6 +30,8 @@ const OPTIONS = {
   out: { type: 'string' },
   missing: { type: 'boolean' },
   overwrite: { type: 'boolean' },
+  port: { type: 'string' },
+  'no-open': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
 } as const;
 

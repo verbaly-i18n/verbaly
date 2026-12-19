@@ -43,11 +43,10 @@ Locales live in your `verbaly.config` (created by `npx verbaly init`), or inline
 modules: [['@verbaly/nuxt', { locales: ['en', 'es', 'pt'] }]],
 ```
 
-**2. Write text**: components use the Vue bindings as usual:
+**2. Write text**, with nothing to import:
 
 ```vue
 <script setup>
-import { useT } from '@verbaly/vue';
 const t = useT();
 </script>
 
@@ -58,20 +57,22 @@ const t = useT();
 
 `useT()` is typed by your catalog: the types go to `.nuxt/verbaly.d.ts`, where Nuxt links them, and `npx verbaly extract` writes that same file. A key no catalog has fails `nuxi typecheck`.
 
-**3. Switching languages** (client): with a prefix in your URLs it goes to the same page in the other language; without one it loads the catalog and switches this page. Either way it saves the choice in the cookie the server reads:
+**3. Switching languages**: write to `useLocale()`. With a prefix in your URLs it goes to the same page in the other language; without one it switches this page. Either way it saves the choice in the cookie the server reads:
 
 ```vue
 <script setup>
-import { switchLocale } from 'verbaly/app';
-import { useVerbaly } from '@verbaly/vue';
-// the instance this page renders with: the module builds one per request
-const verbaly = useVerbaly();
+const locale = useLocale();
 </script>
 
 <template>
-  <button @click="switchLocale('es', { instance: verbaly })">Español</button>
+  <select v-model="locale">
+    <option value="en">English</option>
+    <option value="es">Español</option>
+  </select>
 </template>
 ```
+
+`switchLocale('es')` does the same in a button, and tells you when it is done.
 
 **4. If your URLs carry the language**, set the mode in `verbaly.config` and write each page once. The module answers it in every language:
 
@@ -84,7 +85,6 @@ export default { locales: ['en', 'es'], routing: 'prefix-except-source' };
 
 ```vue
 <script setup>
-import { localePath } from 'verbaly/app';
 const route = useRoute();
 </script>
 
@@ -104,6 +104,7 @@ Via the `verbaly` key in `nuxt.config` or inline module options (fully typed in 
 | `cookie`   | Cookie read/written for the user's choice (default `verbaly-locale`); `false` = `Accept-Language` only. |
 | `fallback` | Locale when nothing matches (defaults to the source locale).                                            |
 
+- **The module auto-imports** `useT`, `useLocale`, `useVerbaly`, `localePath`, `switchLocale` and `<Trans>`. A composable or a component of yours with one of those names wins, and `imports: { autoImport: false }` in `nuxt.config` turns them off with the rest: then `useT` and `useLocale` come from `@verbaly/vue`, and the others from `verbaly/app`.
 - **When your URLs carry the language, the address decides it** and the cookie is not consulted: on `/es/docs` a visitor gets Spanish whatever they picked before, and on an unprefixed page they get your source language. That follows your `routing` setting; nothing to configure here.
 - With `prefix-all`, `/` sends each visitor to their language (a 307 to `/en` or `/es`), and `nuxi generate` writes it as a redirect to your fallback.
 - The page of a language has a route name of its own: `about` is `/about`, and `about___es` is `/es/about`. An app that already has its own language folder (`pages/[[locale]]/`) keeps its routes as they are, and so does an address it already answers.

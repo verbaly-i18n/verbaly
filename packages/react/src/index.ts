@@ -2,6 +2,7 @@ import {
   createContext,
   createElement,
   useContext,
+  useEffect,
   useMemo,
   useSyncExternalStore,
   type ReactElement,
@@ -28,6 +29,20 @@ function appInstance(): Verbaly | null {
   return ((globalThis as Record<symbol, unknown>)[APP_INSTANCE] as Verbaly | undefined) ?? null;
 }
 
+// the instances this page renders with, the first one first: verbaly/app's switchLocale reads it
+const PAGE = Symbol.for('verbaly.page');
+
+function putOnPage(instance: unknown): () => void {
+  const page = globalThis as Record<symbol, unknown[] | undefined>;
+  const shown = (page[PAGE] ??= []);
+  shown.push(instance);
+  // one entry: a dialog in an app of its own can share the instance of the page
+  return () => {
+    const at = shown.indexOf(instance);
+    if (at >= 0) shown.splice(at, 1);
+  };
+}
+
 export interface VerbalyProviderProps<D extends DictionaryInput> {
   instance: Verbaly<D>;
   children?: ReactNode;
@@ -36,11 +51,10 @@ export interface VerbalyProviderProps<D extends DictionaryInput> {
 export function VerbalyProvider<D extends DictionaryInput>(
   props: VerbalyProviderProps<D>,
 ): ReactElement {
-  return createElement(
-    VerbalyContext.Provider,
-    { value: props.instance as unknown as Verbaly },
-    props.children,
-  );
+  const instance = props.instance as unknown as Verbaly;
+  const nested = useContext(VerbalyContext) !== null;
+  useEffect(() => (nested ? undefined : putOnPage(instance)), [nested, instance]);
+  return createElement(VerbalyContext.Provider, { value: instance }, props.children);
 }
 
 // a provider wins; without one, a browser or a test reads the app's own, as react-i18next does
@@ -72,16 +86,24 @@ function bound<T extends Pick<TFunction, 'id'>>(t: T): T {
 export function useLocale(): [string, (locale: string) => void] {
   const instance = useVerbaly();
   useVersion(instance);
-  const set = useMemo(() => switcher(instance), [instance]);
+  const set = useMemo(() => (locale: string) => choose(instance, locale), [instance]);
   return [instance.locale, set];
 }
 
-// synchronous, so the last call wins; the page follows: <html lang>, dir and the stored choice
-function switcher(instance: Verbaly): (locale: string) => void {
-  return (locale) => {
-    instance.setLocale(locale);
-    persistLocale(locale);
-  };
+// how the app changes language, put on its instances by verbaly/app or by the framework
+const SWITCH = Symbol.for('verbaly.switch');
+
+type Switch = (locale: string, options: { now: true }) => unknown;
+
+// at once, so the last write wins; the page follows: <html lang>, dir and the stored choice
+function choose(instance: Verbaly, locale: string): void {
+  const run = (instance as unknown as Record<symbol, Switch | undefined>)[SWITCH];
+  if (run) {
+    void run(locale, { now: true });
+    return;
+  }
+  instance.setLocale(locale);
+  persistLocale(locale);
 }
 
 function useVersion<D extends DictionaryInput>(instance: Verbaly<D>): number {

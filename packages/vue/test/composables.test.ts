@@ -1,6 +1,6 @@
 // @vitest-environment happy-dom
 import { createVerbaly, scoped } from 'verbaly';
-import { describe, expect, it } from 'vitest';
+import { describe, expect, it, vi } from 'vitest';
 import { createApp, defineComponent, h, nextTick, type Component, type VNodeChild } from 'vue';
 import { Trans, useLocale, useT, verbalyPlugin } from '../src/index';
 
@@ -140,6 +140,36 @@ describe('@verbaly/vue', () => {
     expect(document.documentElement.lang).toBe('en');
     expect(document.documentElement.dir).toBe('ltr');
     expect(localStorage.getItem('verbaly-locale')).toBe('en');
+  });
+
+  it("useLocale's setter leaves the switch to the app when the instance carries one", async () => {
+    const v = makeInstance();
+    const run = vi.fn();
+    Object.assign(v, { [Symbol.for('verbaly.switch')]: run });
+    const { el } = mount(Switcher, verbalyPlugin(v));
+    el.querySelector('button')!.dispatchEvent(new MouseEvent('click', { bubbles: true }));
+    expect(run).toHaveBeenCalledWith('en', { now: true });
+    expect(v.locale).toBe('es'); // under a prefix the address changes, and never this page
+  });
+
+  it('says which instance the page renders with, until it unmounts', () => {
+    const page = globalThis as Record<symbol, unknown>;
+    const PAGE = Symbol.for('verbaly.page');
+    delete page[PAGE]; // the apps of other tests stay mounted
+    const shown = () => (page[PAGE] as unknown[])[0];
+    const v = makeInstance();
+    const main = mount(Hello, verbalyPlugin(v));
+    // a dialog in an app of its own, with the instance of the page
+    const dialog = mount(Hello, verbalyPlugin(v));
+    dialog.app.unmount();
+    expect(shown()).toBe(v);
+    const preview = makeInstance();
+    const other = mount(Hello, verbalyPlugin(preview));
+    expect(shown()).toBe(v); // the page is the one that was there first
+    main.app.unmount();
+    expect(shown()).toBe(preview);
+    other.app.unmount();
+    expect(shown()).toBeUndefined();
   });
 
   it('cleans up on unmount', () => {

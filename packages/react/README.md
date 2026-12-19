@@ -55,7 +55,7 @@ function LanguagePicker() {
 
 **The provider is optional in the browser.** With none above it, a hook reads the instance `verbaly/app` creates, so a single-page app can skip it and a component test renders with no wrapper, as with react-i18next. The Vite plugin and unplugin load `verbaly/app` in every file that imports `@verbaly/react`, so that instance is there before the first render. On a server the provider is required, since every request has its own instance.
 
-**Switching languages.** `setLocale` from `useLocale()` switches every component, and the page follows: `<html lang>`, `<html dir>` and the choice, saved in the browser. Where a server renders the page, as in Next.js, switch with `useSwitchLocale` from `@verbaly/next/client` instead: it also sets the cookie the server reads. A single-page app starts in its source language, so read that choice back before the first render:
+**Switching languages.** `setLocale` from `useLocale()` switches every component, and the page follows: `<html lang>`, `<html dir>` and the choice, saved in the browser and in the cookie a server reads. Where your URLs carry the language, it goes to the same page in the new one instead. In Next.js the Server Components follow too. A single-page app starts in its source language, so read that choice back before the first render:
 
 ```tsx
 // main.tsx: the saved choice, else the browser's, loaded before anything renders

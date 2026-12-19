@@ -12,12 +12,12 @@ import {
 import { extractProject } from '../../scan/extract';
 import { counted } from '../../util/text';
 import type { CliValues } from '../args';
-import { byLocale } from '../output';
+import { byLocale, fail, say, warn } from '../output';
 
 export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Promise<void> {
   const reporter = values.reporter ?? 'text';
   if (reporter !== 'text' && reporter !== 'github') {
-    console.error(`[verbaly] unknown reporter "${values.reporter}", use text or github`);
+    fail(`[verbaly] unknown reporter "${values.reporter}", use text or github`);
     process.exitCode = 1;
     return;
   }
@@ -36,7 +36,7 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
     }
   } else {
     const warnings = formatCheckWarnings(result, cfg.root, gated);
-    if (warnings) console.warn(`[verbaly] warnings (the gate still passes)\n${warnings}`);
+    if (warnings) warn(`[verbaly] warnings (the gate still passes)\n${warnings}`);
   }
 
   const awaiting = [
@@ -48,7 +48,7 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
     ),
   ];
   if (result.ok && awaiting.length === 0) {
-    console.log('[verbaly] all translations complete ✓');
+    say('[verbaly] all translations complete ✓');
     return;
   }
   if (!result.ok) {
@@ -57,12 +57,12 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
       reporter === 'github'
         ? `[verbaly] check failed: ${result.missing.length} missing, ${result.unknown.length} unknown, ${brokenCount} broken, ${counted(result.collisions.length, 'collision')}`
         : `[verbaly] check failed\n${formatCheckResult(result, cfg.root)}`;
-    console.error(`${report}\n${checkNextSteps(result)}`);
+    fail(`${report}\n${checkNextSteps(result)}`);
   }
   // printed whether or not the gate failed too: a flag that fails the run names what it found
   if (awaiting.length > 0) {
-    for (const line of awaiting) console.error(line);
-    console.error(
+    for (const line of awaiting) fail(line);
+    fail(
       '[verbaly] check failed: translations awaiting review (run verbaly review, then --approve what holds)',
     );
   }
@@ -73,6 +73,6 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
 function checkState(cfg: ResolvedConfig, gating: boolean): State {
   if (gating) return loadState(cfg);
   const { state, problem } = readState(cfg);
-  if (problem) console.warn(`[verbaly] ${problem}, so outdated translations are not reported`);
+  if (problem) warn(`[verbaly] ${problem}, so outdated translations are not reported`);
   return state;
 }

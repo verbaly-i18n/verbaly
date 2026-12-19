@@ -302,7 +302,6 @@ export const HOSTS = {
     files: {
       'app/app.vue': lines(
         '<script setup lang="ts">',
-        "import { useT } from '@verbaly/vue';",
         'const t = useT();',
         "const name = 'Ada';",
         '</script>',
