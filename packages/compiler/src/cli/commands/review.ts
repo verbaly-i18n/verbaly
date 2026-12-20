@@ -70,7 +70,7 @@ export async function reviewCommand(
   const sayUnseen = (): void => {
     if (unseen === 0) return;
     say(
-      `[verbaly] ${counted(unseen, 'more translation')} approved by an agent and read by no person (Verbaly Studio shows them: npx @verbaly/studio)`,
+      `[verbaly] ${counted(unseen, 'more translation')} approved by an agent and read by no person (\`npx verbaly studio\` shows them)`,
     );
   };
 
@@ -113,7 +113,7 @@ export async function reviewCommand(
   };
   if (drafts.length > 0) {
     say(
-      `[verbaly] ${counted(drafts.length, 'machine translation')} awaiting review (--approve to accept)`,
+      `[verbaly] ${counted(drafts.length, 'machine translation')} awaiting review (--approve to accept, \`npx verbaly studio\` to read them in a browser)`,
     );
     for (const [locale, keys] of byLocale(drafts)) show(locale, keys);
   }

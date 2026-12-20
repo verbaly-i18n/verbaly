@@ -36,7 +36,7 @@ export function registerDrafts(server: McpServer, ctx: ToolContext): void {
             doubts: z
               .array(z.string())
               .describe(
-                'What looks wrong in it, such as a number that changed: with verbaly_write_drafts you write it again, and an agent cannot approve it as it is',
+                'What looks wrong in it, such as a number that changed: write it again with verbaly_write_drafts, or, where an agent approves, approve it if it holds and tell the person',
               ),
           }),
         ),

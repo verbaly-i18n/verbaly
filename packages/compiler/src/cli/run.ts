@@ -32,7 +32,7 @@ Usage:
   verbaly review [keys…]  list translations awaiting review: machine drafts and outdated ones (--approve accepts them)
   verbaly export     write translator files (XLIFF 2.0, CSV, gettext PO) or mobile resources (Android, iOS)
   verbaly import <files…>  fill catalogs back from translated XLIFF/CSV/PO files
-  verbaly studio     review the translations in your browser (needs @verbaly/studio)
+  verbaly studio     review the translations in your browser
   verbaly pseudo     generate a pseudo-locale catalog for i18n QA (default: en-XA)
   verbaly render     pre-fill data-verbaly HTML per locale (SSG, kills the FOUC)
 

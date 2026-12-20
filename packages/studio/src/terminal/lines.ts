@@ -18,6 +18,9 @@ export function headLine(version: string, ms: number): string {
 
 export const addressLine = (url: string): string => `\n  ${styleText('cyan', `→ ${url}`)}`;
 export const openedLine = (): string => dim('    opened in your browser');
+// an agent started it, and the key that opens the page went to the browser alone
+export const openedForPersonLine = (): string =>
+  dim('    opened in the browser of the person you work with, who has the key');
 export const stopLine = (): string => `\n${dim('  Ctrl+C to stop')}\n`;
 
 interface Language {

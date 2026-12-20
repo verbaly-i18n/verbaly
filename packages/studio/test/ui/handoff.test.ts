@@ -33,7 +33,16 @@ describe('the request an agent gets', () => {
     expect(text).toContain('1. hi (used in src/Home.tsx)\n   English: Hi {name}\n');
     expect(text).toContain('   Spanish now: Hola\n   Problem: The translation lost {name}.');
     expect(text).toContain('2. bye\n   English: Bye\n   Problem: it has no translation');
-    expect(text).toContain('edit src/locales/es.json');
+  });
+
+  // The bug: it said to edit the catalog, so what a machine wrote looked like a person had read it.
+  it('keeps what the agent writes a draft, with the MCP tools and without them', () => {
+    expect(text).toContain('the verbaly_write_drafts tool: locale "es", overwrite true');
+    expect(text).toContain('`npx verbaly import <file> --locale es --draft --overwrite`');
+    const language = handLanguage(panel, 'it').text;
+    expect(language).toContain('`npx verbaly export --missing --format csv --locales it`');
+    expect(language).toContain('`npx verbaly import <file> --draft`');
+    for (const request of [text, language]) expect(request).not.toMatch(/\bedit\b/i);
   });
 
   // Proved able to fail by writing the line always: a text with nothing wrong said "Problem: ".
@@ -69,7 +78,8 @@ describe('the request an agent gets', () => {
       join(import.meta.dirname, '../../../compiler/src/cli/run.ts'),
       'utf8',
     );
-    for (const command of ['check', 'extract', '--agent']) expect(args).toContain(command);
+    const commands = ['check', 'extract', 'export', 'import', '--agent', '--draft', '--overwrite'];
+    for (const command of commands) expect(args).toContain(command);
   });
 
   it('says how to start a language, with the number of texts it takes', () => {

@@ -27,11 +27,7 @@ why it cannot fall out of sync with your code: it does not own anything.
 > the key derives from it, so editing it here would be undone by the next `verbaly extract`. A write
 > to the source locale is refused, and so is a key the source catalog does not have.
 
-## 🚀 Install
-
-```bash
-pnpm add -D @verbaly/studio @verbaly/compiler
-```
+## 🚀 Open it
 
 ```bash
 npx verbaly studio
@@ -48,10 +44,18 @@ npx verbaly studio
 #   Ctrl+C to stop
 ```
 
-With nothing installed, `npx @verbaly/studio` starts the same thing.
+That is all there is to set up. If your project does not have this package, the command asks you and
+downloads it, and your project stays as it is. To keep it there, next to the one that brings the
+`verbaly` command:
 
-It opens your browser when a person starts it at a terminal, and never in CI, over SSH or from a
-script. `BROWSER=none` turns that off for good.
+```bash
+pnpm add -D @verbaly/compiler @verbaly/studio
+```
+
+With nothing installed at all, `npx @verbaly/studio` starts the same thing.
+
+It opens your browser when a person starts it at a terminal or asks an agent to, and never in CI,
+over SSH or from a script. `BROWSER=none` turns that off for good.
 
 | Flag            | What it does                                                             |
 | --------------- | ------------------------------------------------------------------------ |
@@ -59,6 +63,8 @@ script. `BROWSER=none` turns that off for good.
 | `--port <n>`    | start somewhere other than 4747; a busy port climbs to the next free one |
 | `--no-open`     | leave the browser alone                                                  |
 | `--json`        | print the whole state to stdout and exit, no server                      |
+
+`--dir`, `--source` and `--locales` work here as in every other command.
 
 `--json` is the panel without the panel: the same object the interface reads, so it can be piped,
 diffed and scripted. Opening the printed url gets you the screen instead.
@@ -69,7 +75,8 @@ diffed and scripted. Opening the printed url gets you the screen instead.
   order of your app: you see where the work is and not only how much is left. A mark opens its text.
 - **Changes** puts each text that moved since your last commit next to what it said before, with the
   exact words that are different. **Put it back** returns one text to the commit, and **Copy the
-  commit** gives you the command. Studio never commits for you.
+  commit** gives you the command. Studio never commits for you. In a project with no git, or with no
+  commit yet, it compares with the texts it started with.
 - **Setup** is `verbaly doctor` in plain words: first the keys your code calls that have no text,
   then what could be better, and what is fine stays folded.
 
@@ -91,8 +98,12 @@ page is in front, and the two share the work:
   sends nothing. Adding a language works the same way.
 
 Your agent saves with the `verbaly_write_drafts` tool of
-[`@verbaly/mcp`](https://github.com/verbaly-i18n/verbaly/tree/develop/packages/mcp), which leaves
-every text unread until a person reads it here.
+[`@verbaly/mcp`](https://github.com/verbaly-i18n/verbaly/tree/develop/packages/mcp), or with
+`npx verbaly import --draft` when it has no tools. Both leave every text unread until a person reads
+it here.
+
+**Ask your agent to open Studio** and it opens in your browser. The agent never sees the key in the
+address, because what is approved with it counts as read by you.
 
 ## 🔒 Security, which is not optional for a server that writes files
 
@@ -116,23 +127,23 @@ accepts the name alone, because that is what a browser sends.
 Every route calls the same compiler function the CLI calls, so there is no second implementation to
 keep in step. Every answer is JSON, including the errors, which are `{ "error": "[verbaly] …" }`.
 
-| Method and route                | What it does                                                                                                                                   |
-| ------------------------------- | ---------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, what an agent approved, triage and problems, with the mark it was read at |
-| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does                                      |
-| `GET /api/health`               | what `verbaly doctor` reports                                                                                                                  |
-| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add                                                |
-| `GET /api/history`              | the last commits that touched your catalogs                                                                                                    |
-| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                                                |
-| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw                             |
-| `POST /api/restore`             | put a text back: as the last commit had it, or as a write answered in `undo`                                                                   |
-| `POST /api/approve`             | mark drafts as read by a person; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                         |
-| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back                               |
-| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free                                    |
-| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                                           |
-| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                                                 |
-| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                                                    |
-| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                                            |
+| Method and route                | What it does                                                                                                                                    |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, what an agent approved, triage and problems, with the mark it was read at  |
+| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does                                       |
+| `GET /api/health`               | what `verbaly doctor` reports                                                                                                                   |
+| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add; `since` is `start` in a project with no commit |
+| `GET /api/history`              | the last commits that touched your catalogs                                                                                                     |
+| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                                                 |
+| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw                              |
+| `POST /api/restore`             | put a text back: as `/api/changes` says it was before, or as a write answered in `undo`                                                         |
+| `POST /api/approve`             | mark drafts as read by a person; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                          |
+| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back                                |
+| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free                                     |
+| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                                            |
+| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                                                  |
+| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                                                     |
+| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                                             |
 
 `GET /api/state` is unpaginated on purpose: the biggest catalog we know is more than 1600 messages, and over
 localhost that is instant. Its `problems` array is why nothing Studio reads can take the server
@@ -215,21 +226,11 @@ part of it, and it was flagging a number the translation added where the source 
 what "refresh" becoming "F5" looks like. Those were **10 of 10** of its hits, all correct text, so
 both are now excluded. The result is **21 messages** flagged in Spanish and 20 in Portuguese.
 
-## 🧩 Programmatic API
+## 🧩 From a script
 
-```ts
-import { loadConfig } from '@verbaly/compiler';
-import { startStudio } from '@verbaly/studio';
-
-const studio = await startStudio(await loadConfig(process.cwd()), { port: 0 });
-console.log(studio.url);
-await studio.close();
-```
-
-`startStudio(cfg, options)` returns `{ server, port, token, url, close }`, and
-`createStudioApp(cfg, port, token)` is the bare request handler for mounting it somewhere else. Both
-take a `reload` (an option of the first, the fourth argument of the second), a function that reads your
-config again: with it, a language somebody adds shows up without a restart, as it does in the command. Nothing else is public.
+There is nothing to import. `npx verbaly studio --json` prints everything the panel knows and exits, and
+the routes above answer while Studio is open. The package exports `runStudio`, which is the command
+itself, and nothing else is public.
 
 ## License
 

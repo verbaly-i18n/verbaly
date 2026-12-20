@@ -965,6 +965,7 @@ describe('runCli: translate', () => {
     >;
     expect(es).toEqual({ hi: '[es] Hi', bye: 'Adiós' });
     expect(output(log)).toContain('es: +1 translated (draft)');
+    expect(output(log)).toContain('`npx @verbaly/studio` opens it in a browser');
     expect(output(log)).toContain('es: 1 message kept as written while this ran');
     // drafted and stamped in one save: the text it was written for is known the moment it lands
     expect(readState(root)).toEqual({
@@ -1008,6 +1009,7 @@ describe('runCli: translate + review drafts', () => {
     withProvider(root);
     await runCli(['translate', '--root', root]);
     expect(output(log)).toContain('es: +1 translated (draft)');
+    expect(output(log)).toContain('`npx @verbaly/studio` opens it in a browser');
     // a project with hash keys meets the lock here, with its first draft
     expect(output(log)).toContain('verbaly.lock now keeps the source text');
     expect(readState(root)).toEqual({
@@ -1269,6 +1271,7 @@ describe('runCli: export and import', () => {
     writeFileSync(join(root, 'es.csv'), 'key,source,target\r\ngreet,Hello,Hola\r\n');
     await runCli(['import', join(root, 'es.csv'), '--root', root, '--draft']);
     expect(output(log)).toContain('es: +1 imported (draft)');
+    expect(output(log)).toContain('`npx @verbaly/studio` opens it in a browser');
     expect(readState(root)).toEqual({
       drafts: { es: ['greet'] },
       fingerprints: { es: { greet: stamp('Hello', 'Hola') } },

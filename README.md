@@ -98,14 +98,14 @@ await setLocale('es'); // loads only the Spanish module
 ## Review translations in a panel
 
 ```bash
-npx @verbaly/studio   # or verbaly studio, in a project that has it
+npx verbaly studio
 ```
 
 <p align="center">
   <img src="assets/studio.png" alt="Verbaly Studio: 31 texts need you in 4 languages, with a line for Spanish, Portuguese, German and French where each text is a mark that stands out when it breaks the site, is missing or nobody has read it" width="860" />
 </p>
 
-Studio serves your project over localhost: what is missing, what is broken, what a machine wrote and what changed since your last commit. What your coding agent writes shows up while it is open, and one button hands it the texts you want fixed. Your JSON files are the database and git is the history, a save runs the same validations as `verbaly check`, and it never edits your source text.
+Studio serves your project over localhost: what is missing, what is broken, what a machine wrote and what changed since your last commit. There is nothing to set up, and it works in a project with no git too. What your coding agent writes shows up while it is open, and one button hands it the texts you want fixed. Your JSON files are the database and git is the history, a save runs the same validations as `verbaly check`, and it never edits your source text.
 
 ## How it compares
 
@@ -142,7 +142,7 @@ claude plugin install verbaly@verbaly
 
 Gemini CLI takes the same pair as an extension: `gemini extensions install https://github.com/verbaly-i18n/verbaly`.
 
-The MCP server gives your agent the whole cycle as tools, with structured output and resources to read your config and catalogs. Machine translations stay drafts until a person approves them (`verbaly review --approve`, or Studio). To let your agent approve its own work, add `review: 'agent'` to `verbaly.config`: it reads each draft again, leaves the doubtful ones to you, and Verbaly records which texts an agent approved and no person has read. The [Agent Skill](skills/verbaly/SKILL.md) teaches the write, extract, check and translate cycle (`npx skills add verbaly-i18n/verbaly`, which copies it into the folder of each agent you use), and the docs publish [llms.txt](https://verbaly.dev/llms.txt).
+The MCP server gives your agent the whole cycle as tools, with structured output and resources to read your config and catalogs. Machine translations stay drafts until a person approves them (`verbaly review --approve`, or Studio). To let your agent approve its own work, ask it to, or add `review: 'agent'` to `verbaly.config` yourself: it reads each draft again, decides on the doubtful ones too and tells you which, and Verbaly records which texts an agent approved and no person has read. The [Agent Skill](skills/verbaly/SKILL.md) teaches the write, extract, check and translate cycle (`npx skills add verbaly-i18n/verbaly`, which copies it into the folder of each agent you use), and the docs publish [llms.txt](https://verbaly.dev/llms.txt).
 
 ## Packages
 

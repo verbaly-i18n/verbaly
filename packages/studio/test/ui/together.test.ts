@@ -84,7 +84,12 @@ const changed = () => studio.changes?.changes.map((change) => `${change.key} ${c
 describe('the panel on the real server', () => {
   it('reads the project as it is, with nothing changed since the commit', () => {
     expect(kinds()).toEqual(['nav.home unread', 'pay.old outdated', 'pay.hi missing']);
-    expect(studio.changes).toEqual({ git: true, changes: [], files: [] });
+    expect(studio.changes).toEqual({
+      git: true,
+      since: 'commit',
+      changes: [],
+      files: [],
+    });
     expect(studio.commits?.map((commit) => commit.subject)).toEqual(['catalogs']);
     expect(studio.setup.length).toBeGreaterThan(0);
   });

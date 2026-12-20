@@ -4,7 +4,12 @@ import { join } from 'node:path';
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { loadCatalogs, readCatalog, writeCatalog } from '../src/catalog/catalog';
 import { clearDrafts, loadState, parseState, saveState, STATE_FILE } from '../src/catalog/lock';
-import { recordTranslations, unreadDrafts, updateState } from '../src/catalog/state';
+import {
+  outdatedTranslations,
+  recordTranslations,
+  unreadDrafts,
+  updateState,
+} from '../src/catalog/state';
 import { runCli } from '../src/cli/run';
 import { loadConfig, resolveConfig, type ResolvedConfig } from '../src/config/config';
 import { writeDrafts } from '../src/exchange/translate';
@@ -93,7 +98,13 @@ describe('an agent approving what it wrote', () => {
   it('leaves the text a draft and writes which words it approved', () => {
     const cfg = project();
     const result = approve(cfg, [{ key: 'title', text: ES.title }, { key: 'bye' }]);
-    expect(result).toEqual({ approved: ['title', 'bye'], held: [], changed: [], notDrafts: [] });
+    expect(result).toEqual({
+      approved: ['title', 'bye'],
+      overDoubts: [],
+      held: [],
+      changed: [],
+      notDrafts: [],
+    });
     expect(lockOf(cfg)).toMatchObject({
       version: 1,
       drafts: { es: ['bye', 'pay', 'title'] },
@@ -119,38 +130,54 @@ describe('an agent approving what it wrote', () => {
     expect(unread(cfg).waiting.es).toContain('title');
   });
 
-  it('leaves to a person what a signal points at, with the evidence', () => {
+  // The project gave the agent the decision: before, a doubt stopped it and waited for a person.
+  it('decides over what a signal points at too, and names the doubt it approved over', () => {
     const cfg = project({ catalogs: { es: { ...ES, pay: 'Paga en 60 días' } } });
     const result = approve(cfg, [{ key: 'pay' }, { key: 'title' }]);
-    expect(result.approved).toEqual(['title']);
-    expect(result.held).toEqual([
+    expect(result.approved).toEqual(['pay', 'title']);
+    expect(result.overDoubts).toEqual([
       { key: 'pay', reasons: ['the source says "30", this one says "60"'] },
     ]);
+    expect(result.held).toEqual([]);
+    expect(unread(cfg)).toEqual({ waiting: { es: ['bye'] }, byAgent: { es: ['pay', 'title'] } });
     expect(formatAgentApproval('es', result).join('\n')).toContain(
       '  pay: the source says "30", this one says "60"',
     );
   });
 
-  // Proved able to fail by asking the doubts first: it said held while status said approved.
-  it('says approved for words it approved before another text made them doubtful', () => {
-    const en = { a: 'Get started', b: 'Get started' };
-    const cfg = project({ en, catalogs: { es: { a: 'Empezar' } } });
-    expect(approve(cfg, [{ key: 'a' }]).approved).toEqual(['a']);
-    writeDrafts(cfg, 'es', [{ key: 'b', text: 'Comenzar' }]);
-    expect(approve(cfg, [{ key: 'a' }, { key: 'b' }])).toMatchObject({
-      approved: ['a'],
-      held: [{ key: 'b', reasons: ['a has the same source text and says "Empezar"'] }],
-    });
+  it('keeps a draft written for an older text, stamped for the one it has now', () => {
+    const en = { bio: 'Our story' };
+    const cfg = project({ en, catalogs: { es: { bio: 'Historia' } } });
+    const now = { bio: 'Our whole story' };
+    writeCatalog(cfg, 'en', now);
+    const result = approve(cfg, [{ key: 'bio' }]);
+    expect(result.approved).toEqual(['bio']);
+    expect(result.overDoubts[0]!.reasons).toEqual(['the source text changed after it was written']);
+    const shipped = { en: now, es: { bio: 'Historia' } };
+    expect(outdatedTranslations(cfg, shipped, loadState(cfg).fingerprints)).toEqual([]);
+    expect(unread(cfg).byAgent).toEqual({ es: ['bio'] });
   });
 
-  it('leaves what cannot render, and what was written for an older text', () => {
-    const en = { hi: 'Hi {name}', bio: 'Our story' };
-    const cfg = project({ en, catalogs: { es: { hi: 'Hola', bio: 'Historia' } } });
-    writeCatalog(cfg, 'en', { ...en, bio: 'Our whole story' });
-    const result = approve(cfg, [{ key: 'hi' }, { key: 'bio' }]);
-    expect(result.approved).toEqual([]);
-    expect(result.held.map(({ key }) => key)).toEqual(['hi', 'bio']);
-    expect(result.held[1]!.reasons).toEqual(['the source text changed after it was written']);
+  it('keeps one a person had read, and it is the agent who read it for the new text', () => {
+    const cfg = project();
+    const state = loadState(cfg);
+    clearDrafts(state.drafts, 'es', ['title']);
+    saveState(cfg, state);
+    writeCatalog(cfg, 'en', { ...EN, title: 'Welcome back!' });
+    const result = approve(cfg, [{ key: 'title' }]);
+    expect(result).toMatchObject({ approved: ['title'], notDrafts: [] });
+    expect(unread(cfg).byAgent).toEqual({ es: ['title'] });
+  });
+
+  it('still leaves what cannot render, to be written again', () => {
+    const en = { hi: 'Hi {name}' };
+    const cfg = project({ en, catalogs: { es: { hi: 'Hola' } } });
+    const result = approve(cfg, [{ key: 'hi' }]);
+    expect(result).toMatchObject({ approved: [], overDoubts: [] });
+    expect(result.held).toEqual([
+      { key: 'hi', reasons: ['the translation lost {name}, so the value never reaches the text'] },
+    ]);
+    expect(formatAgentApproval('es', result).join('\n')).toContain('write it again');
   });
 
   it('has nothing to approve in a text a person read, or that nobody wrote', () => {

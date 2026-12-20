@@ -471,7 +471,8 @@ export class Studio {
     }
     const cell = this.cell(locale, key);
     if (cell) cell.text = value.text;
-    this.say(value.text ? CHANGES.isBack : CHANGES.isGone, () =>
+    const since = this.changes?.since ?? 'commit';
+    this.say((value.text ? CHANGES.isBack : CHANGES.isGone)[since], () =>
       this.#undo(locale, key, value.text, value.undo),
     );
   }

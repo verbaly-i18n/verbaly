@@ -12,7 +12,7 @@ import {
 import { badRequest } from '../util/errors';
 import { own } from '../util/own';
 import { putBack, type Before, type PutResult } from '../project/write';
-import { inRepo, readBlobs } from './history';
+import { hasCommit, inRepo, readBlobs } from './history';
 
 export interface Change {
   locale: string;
@@ -24,6 +24,8 @@ export interface Change {
 
 export interface Changes {
   git: boolean;
+  // what the texts are compared with: the last commit or, with none, the files Studio opened with
+  since: 'commit' | 'start';
   changes: Change[];
   // what a commit of this has to add, named from the project's root
   files: string[];
@@ -53,19 +55,55 @@ async function atHead(root: string, files: string[]): Promise<(string | null)[]>
 const catalogFile = (cfg: ResolvedConfig, locale: string) =>
   relative(cfg.root, join(cfg.dir, `${locale}.json`)).replaceAll('\\', '/');
 
+// the catalogs and the lock as Studio found them, by path: the past of a project with no commit
+export type Start = ReadonlyMap<string, string>;
+
+export function filesAtStart(cfg: ResolvedConfig): Start {
+  const held = new Map<string, string>();
+  for (const file of [...cfg.locales.map((locale) => catalogFile(cfg, locale)), STATE_FILE]) {
+    const text = onDisk(join(cfg.root, file));
+    if (text !== null) held.set(file, text);
+  }
+  return held;
+}
+
+// A commit only once there is one: before it, every text would read as new and go back to nothing.
+async function filesBefore(
+  cfg: ResolvedConfig,
+  start: Start,
+  files: string[],
+): Promise<{ since: Changes['since']; texts: (string | null)[] }> {
+  if (await hasCommit(cfg.root)) {
+    return { since: 'commit', texts: await atHead(cfg.root, files) };
+  }
+  return { since: 'start', texts: files.map((file) => start.get(file) ?? null) };
+}
+
+// undefined is a file that does not parse, so nobody can say what a text of it was
+const catalogOf = (text: string | null): Catalog | undefined =>
+  text === null ? {} : parseCatalog(text);
+
 // Parsed catalogs are compared and never lines: a key added next to another rewrites its comma.
-export async function changesSinceCommit(cfg: ResolvedConfig): Promise<Changes> {
-  if (!(await inRepo(cfg.root))) return { git: false, changes: [], files: [] };
+export async function changesSince(cfg: ResolvedConfig, start: Start): Promise<Changes> {
   const paths = cfg.locales.map((locale) => catalogFile(cfg, locale));
-  const head = await atHead(cfg.root, [...paths, STATE_FILE]);
+  const [git, { since, texts }] = await Promise.all([
+    inRepo(cfg.root),
+    filesBefore(cfg, start, [...paths, STATE_FILE]),
+  ]);
   const changes: Change[] = [];
   const files: string[] = [];
+  // with no commit yet, a first one has to add every file there is
+  const toCommit = (text: string | null, was: string | null): boolean => {
+    if (!git) return false;
+    if (since === 'start') return text !== null;
+    return text === null ? was !== null : was === null || unix(text) !== unix(was);
+  };
 
   cfg.locales.forEach((locale, index) => {
-    const was = head[index]!;
+    const was = texts[index]!;
     const text = onDisk(join(cfg.root, paths[index]!));
     if (text === null && was === null) return;
-    if (text === null || was === null || unix(text) !== unix(was)) files.push(paths[index]!);
+    if (toCommit(text, was)) files.push(paths[index]!);
     let now: Catalog;
     try {
       now = text === null ? {} : readCatalog(cfg, locale);
@@ -73,7 +111,8 @@ export async function changesSinceCommit(cfg: ResolvedConfig): Promise<Changes> 
       // the state already says which catalog cannot be read, and no change in it can be told apart
       return;
     }
-    const before = (was === null ? {} : parseCatalog(was)) ?? {};
+    const before = catalogOf(was);
+    if (!before) return;
     for (const key of new Set([...Object.keys(now), ...Object.keys(before)])) {
       const then = own(before, key) ?? '';
       const today = own(now, key) ?? '';
@@ -82,28 +121,30 @@ export async function changesSinceCommit(cfg: ResolvedConfig): Promise<Changes> 
   });
 
   const lock = onDisk(join(cfg.root, STATE_FILE));
-  const lockThen = head.at(-1)!;
-  if (lock === null ? lockThen !== null : lockThen === null || unix(lock) !== unix(lockThen)) {
-    files.push(STATE_FILE);
-  }
-  return { git: true, changes, files };
+  if (toCommit(lock, texts.at(-1)!)) files.push(STATE_FILE);
+  return { git, since, changes, files };
 }
 
-// One text goes back to the one of the last commit, and so does what that commit knew about it.
-export async function restoreFromCommit(
+// One text goes back to what it is compared with, and so does what the lock knew about it then.
+export async function restoreText(
   cfg: ResolvedConfig,
+  start: Start,
   locale: string,
   key: string,
   was?: string,
 ): Promise<PutResult> {
-  if (!(await inRepo(cfg.root))) throw badRequest('there is no git repository to read it from');
-  const [catalog, lock] = await atHead(cfg.root, [catalogFile(cfg, locale), STATE_FILE]);
-  const text = own((catalog && parseCatalog(catalog)) || {}, key) ?? '';
+  const { texts } = await filesBefore(cfg, start, [catalogFile(cfg, locale), STATE_FILE]);
+  const [file, lock] = texts;
+  const catalog = catalogOf(file!);
+  // it could not be read then, so calling the text missing would be a guess that empties it
+  if (!catalog)
+    throw badRequest(`${locale}.json could not be read before, so it has no text to put back`);
+  const text = own(catalog, key) ?? '';
   let state: State | undefined;
   try {
     state = lock ? parseState(lock) : undefined;
   } catch {
-    // a lock nobody could read when it was committed knows nothing about this text
+    // a lock nobody could read then knows nothing about this text
   }
   const before: Before = {
     text,

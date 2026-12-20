@@ -100,6 +100,15 @@ function readManifest(root: string): Record<string, unknown> | undefined {
   }
 }
 
+// the version of this very package, from wherever its code runs: dist or src
+export function ownVersion(): string {
+  for (let dir = import.meta.dirname; ; dir = dirname(dir)) {
+    const manifest = readManifest(dir);
+    if (manifest?.name === '@verbaly/compiler') return String(manifest.version);
+    if (dirname(dir) === dir) return 'latest';
+  }
+}
+
 export function readDependencies(root: string): Record<string, string> {
   const manifest = readManifest(root);
   return {

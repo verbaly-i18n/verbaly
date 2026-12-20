@@ -1,5 +1,5 @@
 import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
-import { formatFinding } from '@verbaly/compiler';
+import { DRAFTS_WAIT, formatFinding } from '@verbaly/compiler';
 import type { Finding, ResolvedConfig } from '@verbaly/compiler';
 import { relative } from 'node:path';
 import { z } from 'zod';
@@ -85,7 +85,7 @@ export function lockOf(findings: Finding[], rel: (file: string) => string): { lo
 export const afterSaving = (cfg: ResolvedConfig): string =>
   cfg.review === 'agent'
     ? 'read each one again (verbaly_drafts), then approve what holds with verbaly_approve'
-    : 'awaiting human review';
+    : DRAFTS_WAIT;
 
 // the line a person reads about it, the one the CLI prints
 export function lockLine(news: LockNews | undefined, root: string): string[] {

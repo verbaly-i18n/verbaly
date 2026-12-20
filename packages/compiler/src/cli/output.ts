@@ -2,6 +2,7 @@ import { styleText } from 'node:util';
 import { lockNews } from '../catalog/lock';
 import type { ResolvedConfig } from '../config/config';
 import { formatFinding } from '../gate/findings';
+import { DRAFTS_WAIT } from '../gate/report';
 
 const SIGNS = { '✓': 'green', '✗': 'red', '⚠': 'yellow' } as const;
 
@@ -38,6 +39,15 @@ export const fail = (text: string): void => console.error(paint(text, process.st
 export function sayLockNews(cfg: ResolvedConfig, before: string | undefined): void {
   const news = lockNews(cfg, before);
   if (news) say(`  ${formatFinding({ kind: 'lock', ...news }, cfg.root)}`);
+}
+
+// the cycle ends in somebody reading, so what saved the drafts says where
+export function sayDraftsNext(cfg: ResolvedConfig): void {
+  say(
+    cfg.review === 'agent'
+      ? '[verbaly] drafts: this project lets an agent approve what it read again, with `npx verbaly review <keys> --locale <language> --approve --agent`'
+      : `[verbaly] drafts: ${DRAFTS_WAIT}`,
+  );
 }
 
 export function byLocale(entries: { locale: string; key: string }[]): [string, string[]][] {

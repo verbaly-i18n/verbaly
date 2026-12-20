@@ -109,7 +109,7 @@ describe('createVerbalyMcp', () => {
       expect(said(name), name).toContain("config says review: 'agent'");
       expect(said(name), name).toMatch(/person/);
     }
-    expect(said('verbaly_approve')).toContain('only when the person asked you');
+    expect(said('verbaly_approve')).toContain('they are asking for that line');
   });
 
   // without these a client must assume the spec defaults: destructive, and reaching the internet
@@ -782,7 +782,9 @@ describe('createVerbalyMcp: an agent never edits a catalog or the state by hand 
     expect(es).toEqual({ bye: 'Adiós', greet: 'Hola {name}' });
     const state = JSON.parse(readFileSync(join(root, 'verbaly.lock'), 'utf8'));
     expect(state.drafts).toEqual({ es: ['greet'] });
-    expect(resultText(result)).toContain('saved as drafts, awaiting human review');
+    expect(resultText(result)).toContain(
+      'saved as drafts, a person reads them in Verbaly Studio: `npx @verbaly/studio`',
+    );
   });
 
   it('write_drafts rejects a translation that loses a param, and overwrite redoes one', async () => {
@@ -966,7 +968,9 @@ describe('createVerbalyMcp: an agent approves only where the project says so', (
     const client = await connect(root);
     const args = { locale: 'es', entries };
     const saved = await client.callTool({ name: 'verbaly_write_drafts', arguments: args });
-    expect(resultText(saved)).toContain('awaiting human review');
+    expect(resultText(saved)).toContain(
+      'a person reads them in Verbaly Studio: `npx @verbaly/studio`',
+    );
     const lock = readFileSync(join(root, 'verbaly.lock'), 'utf8');
     const result = await client.callTool({ name: 'verbaly_approve', arguments: args });
     expect(result.isError).toBe(true);
@@ -975,7 +979,7 @@ describe('createVerbalyMcp: an agent approves only where the project says so', (
     expect(readFileSync(join(root, 'verbaly.lock'), 'utf8')).toBe(lock);
   });
 
-  it('write, read again, approve: the doubtful one stays for a person', async () => {
+  it("write, read again, approve: the doubtful one is the agent's to decide, and it is named", async () => {
     const root = reviewed('agent');
     const client = await connect(root);
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
@@ -992,19 +996,23 @@ describe('createVerbalyMcp: an agent approves only where the project says so', (
 
     const result = await call('verbaly_approve', { locale: 'es', entries });
     expect(structured(result)).toEqual({
-      approved: ['bye'],
-      held: [{ key: 'pay', reasons: [doubt] }],
+      approved: ['pay', 'bye'],
+      overDoubts: [{ key: 'pay', reasons: [doubt] }],
+      held: [],
       changed: [],
       notDrafts: [],
     });
+    expect(resultText(result)).toContain(
+      '1 of them over a doubt, so tell the person which and why',
+    );
     expect(resultText(result)).toContain('approved by an agent, and no person has read them');
 
     const status = structured(await call('verbaly_status')) as { locales: unknown[] };
-    expect(status.locales).toMatchObject([{ drafts: 1, approvedByAgent: 1 }]);
+    expect(status.locales).toMatchObject([{ drafts: 0, approvedByAgent: 2 }]);
     const missing = structured(await call('verbaly_missing', { drafts: true }));
-    expect(missing).toMatchObject({ unreviewed: [{ locale: 'es', keys: ['pay'] }] });
+    expect(missing).toMatchObject({ unreviewed: [] });
     const left = structured(await call('verbaly_drafts')) as { entries: { key: string }[] };
-    expect(left.entries.map(({ key }) => key)).toEqual(['pay']);
+    expect(left.entries).toEqual([]);
   });
 
   it('translate sends the agent back to read what the provider wrote', async () => {

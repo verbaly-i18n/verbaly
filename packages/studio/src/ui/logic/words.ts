@@ -1,4 +1,5 @@
 import { localeName } from 'verbaly';
+import type { Changes } from '../../git/changes';
 import type { ExtractResult } from '../../jobs/actions';
 import type { Cell } from './model';
 import type { Counts, Kind } from './work';
@@ -142,12 +143,11 @@ export const HOME = {
   unreadable: 'Cannot be read',
   unreadableWhy: (file: string) => `It comes back as soon as ${file} is fixed`,
   translating: (done: number, total: number) => `Translating ${done} of ${total}`,
-  commit: 'Since your last commit',
+  since: { commit: 'Since your last commit', start: 'Since you started Studio' },
   changed: (n: number, unread: number) =>
     n
       ? `${plural(n, 'text')} changed${unread ? `, ${unread} unread` : ''}.`
       : 'No text has changed.',
-  noGit: 'There is no git here, so there is nothing to compare with.',
   seeChanges: 'See the changes',
   setup: 'Your setup',
   setupFine: 'Everything is wired.',
@@ -228,29 +228,42 @@ export const READ = {
       `${changed} written by you`,
       ...(skipped ? [`${skipped} skipped`] : []),
     ].join(', ') + '.',
-  saved: (file: string) => `It is all in ${file}, ready to commit.`,
+  saved: (file: string, git: boolean) => `It is all in ${file}${git ? ', ready to commit' : ''}.`,
   done: 'Done',
 } as const;
 
+type Since = Changes['since'];
+const SINCE: Record<Since, string> = { commit: 'your last commit', start: 'you started Studio' };
+
 export const CHANGES = {
-  title: (n: number) => `${plural(n, 'text')} changed since your last commit`,
-  none: 'No text has changed since your last commit',
+  title: (n: number, since: Since) => `${plural(n, 'text')} changed since ${SINCE[since]}`,
+  none: (since: Since) => `No text has changed since ${SINCE[since]}`,
   noneWhy: 'What you or your agent write shows up here until you commit it.',
-  noGit: 'There is no git in this project',
-  noGitWhy: 'Studio compares your texts with your last commit, so this screen needs a repository.',
+  // a project with no commit has no past but the files Studio opened with
+  startWhy: (git: boolean) =>
+    `${git ? 'This project has no commit yet' : 'There is no git in this project'}, so Studio compares your texts with the ones it started with.`,
   broken: (n: number) => `${n} ${n === 1 ? 'breaks' : 'break'} your site.`,
-  brokenWhy: (n: number) => `Fix ${n === 1 ? 'it' : 'them'} before you commit.`,
+  brokenWhy: (n: number, git: boolean) =>
+    `Fix ${n === 1 ? 'it' : 'them'} before you ${git ? 'commit' : 'publish'}.`,
   unread: (n: number) => `${n} ${n === 1 ? 'is' : 'are'} unread.`,
-  unreadWhy: (n: number) =>
-    `You can commit, and ${n === 1 ? 'it stays marked' : 'they stay marked'}.`,
+  unreadWhy: (n: number, git: boolean) => {
+    const stay = n === 1 ? 'it stays marked' : 'they stay marked';
+    return git ? `You can commit, and ${stay}.` : `You can publish, and ${stay}.`;
+  },
   fine: 'Nothing in them needs you.',
   source: 'The texts you wrote',
   copy: 'Copy the commit',
   copied: 'Copied. Studio never commits for you.',
   back: 'Put it back',
   backIn: (key: string, name: string) => `Put back the text of ${key} in ${name}`,
-  isBack: 'The text of your last commit is back',
-  isGone: 'Missing again, as in your last commit',
+  isBack: {
+    commit: 'The text of your last commit is back',
+    start: 'The text Studio started with is back',
+  },
+  isGone: {
+    commit: 'Missing again, as in your last commit',
+    start: 'Missing again, as when you started Studio',
+  },
   before: 'Before',
   now: 'Now',
   wasMissing: 'It was missing',
@@ -323,11 +336,11 @@ export const STOPPED = {
 export const DOOR = {
   bare: {
     title: 'This address is missing its key',
-    why: 'Studio is running. Its address changes each time it starts, so only you can open it. Use the link in your terminal.',
+    why: 'Studio is running. Its address changes each time it starts, so only you can open it. Use the link in your terminal, or start Studio again.',
   },
   old: {
     title: 'Studio started again',
-    why: 'This tab has the address from before. Open the new one from your terminal. Everything you saved is in your files.',
+    why: 'This tab has the address from before. Open the new one from your terminal, or start Studio again. Everything you saved is in your files.',
   },
   failed: 'Studio could not read your project',
 } as const;

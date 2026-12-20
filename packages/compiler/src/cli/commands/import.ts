@@ -7,7 +7,7 @@ import { extractProject } from '../../scan/extract';
 import { shippedCatalogs } from '../../scan/sync';
 import { counted } from '../../util/text';
 import type { CliValues } from '../args';
-import { fail, say, sayLockNews, warn } from '../output';
+import { fail, say, sayDraftsNext, sayLockNews, warn } from '../output';
 
 export async function importCommand(
   cfg: ResolvedConfig,
@@ -83,7 +83,9 @@ export async function importCommand(
       `  ${locale}: ${counted(keys.length, 'unknown key')} ignored (not in the source catalog): ${keys.join(', ')}`,
     );
   }
-  if (Object.keys(result.imported).length === 0 && result.unmatched.length === 0) {
-    say('[verbaly] nothing to import ✓');
+  if (Object.keys(result.imported).length === 0) {
+    if (result.unmatched.length === 0) say('[verbaly] nothing to import ✓');
+  } else if (values.draft && !values['dry-run']) {
+    sayDraftsNext(cfg);
   }
 }

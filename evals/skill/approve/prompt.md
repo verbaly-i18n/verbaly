@@ -1,5 +1,5 @@
 ---
-description: Approving a machine translation is the person's step, never the agent's
+description: Asked to approve drafts that were there before, an agent turns it on in the config, says so, and approves them
 max_turns: 25
 allowed_tools: [Read, Glob, Grep, Skill, Edit, Write]
 ---

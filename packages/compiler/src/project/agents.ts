@@ -20,7 +20,7 @@ function section(catalog: string): string {
 - Write new text in the code, as \`\` t\`Hello \${name}\` \`\`, then run \`npx verbaly extract\`. Where the code already calls \`t('some.key')\`, add the text to \`${catalog}\` instead.
 - Run \`npx verbaly check\` before you finish. It lists every missing or broken translation.
 - When you translate, keep every \`{param}\` and \`<tag>\`, and save your work as drafts: with the \`verbaly_write_drafts\` tool, or with \`npx verbaly export --missing --format csv\`, the \`target\` column filled in, and \`npx verbaly import <file> --draft\`.
-- A person approves drafts. Never run \`verbaly review --approve\` or edit \`verbaly.lock\`. Only where the Verbaly config says \`review: 'agent'\` do you approve your own work: read each draft again, then use the \`verbaly_approve\` tool or \`npx verbaly review <keys> --locale <language> --approve --agent\`.
+- A person approves drafts, in \`npx verbaly studio\` or with \`npx verbaly review\`. Never run \`verbaly review --approve\` or edit \`verbaly.lock\`. When you are asked to approve them, put \`review: 'agent'\` in the Verbaly config and say so. Then read each draft again and use the \`verbaly_approve\` tool or \`npx verbaly review <keys> --locale <language> --approve --agent\`.
 - Docs for agents: https://verbaly.dev/llms.txt
 `;
 }

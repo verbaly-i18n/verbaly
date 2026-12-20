@@ -243,7 +243,8 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     const skill = readFileSync(join(repo, DIRECTORY, 'SKILL.md'), 'utf8');
     const run = readFileSync(join(repo, 'packages/compiler/src/cli/run.ts'), 'utf8');
     const config = readFileSync(join(repo, 'packages/compiler/src/config/config.ts'), 'utf8');
-    expect(skill).toContain('Add it only when the person asks you to approve for them');
+    expect(skill).toContain('Being asked to approve is being asked for that line');
+    expect(skill).toContain('tell them you added it');
     expect(skill).toContain('Being asked to translate is not being asked to approve');
     expect(skill).toContain("`review: 'agent'`");
     expect(config).toContain("ReviewMode = 'person' | 'agent'");

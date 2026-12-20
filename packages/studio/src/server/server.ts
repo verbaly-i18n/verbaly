@@ -1,7 +1,7 @@
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from 'node:http';
 import type { AddressInfo } from 'node:net';
 import type { ResolvedConfig } from '@verbaly/compiler';
-import { changesSinceCommit, restoreFromCommit } from '../git/changes';
+import { changesSince, filesAtStart, restoreText, type Start } from '../git/changes';
 import { liveProject, revision } from '../project/live';
 import {
   approve,
@@ -136,10 +136,11 @@ function beforeOf(value: unknown): Before {
 }
 
 // One page, JSON on every route: a framework would only add a dependency to a local tool.
-export function createStudioApp(
+function createStudioApp(
   first: ResolvedConfig,
   port: number,
   token: string,
+  start: Start,
   reload?: () => Promise<ResolvedConfig>,
 ) {
   const project = liveProject(first, reload);
@@ -195,7 +196,7 @@ export function createStudioApp(
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/changes') {
-        send(res, 200, await changesSinceCommit(cfg));
+        send(res, 200, await changesSince(cfg, start));
         return;
       }
       if (req.method === 'GET' && url.pathname === '/api/history') {
@@ -231,7 +232,7 @@ export function createStudioApp(
           res,
           200,
           undo === undefined
-            ? await restoreFromCommit(cfg, locale, key, read)
+            ? await restoreText(cfg, start, locale, key, read)
             : putBack(cfg, locale, key, beforeOf(undo), read),
         );
         return;
@@ -325,6 +326,8 @@ export async function startStudio(
 ): Promise<StudioServer> {
   const token = options.token ?? newToken();
   const once = newToken();
+  // read before anything can write: it is the past of a project with no commit
+  const start = filesAtStart(cfg);
   let opened = false;
   const server = createServer();
   // The handler is attached before listen so no request can arrive without one.
@@ -339,7 +342,7 @@ export async function startStudio(
       return;
     }
     // made once, on the port it really got: what it knows of the project outlives a request
-    app ??= createStudioApp(cfg, port, token, options.reload);
+    app ??= createStudioApp(cfg, port, token, start, options.reload);
     void app(req, res);
   });
   port = await listen(server, port, 20);

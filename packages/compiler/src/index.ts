@@ -67,6 +67,8 @@ export type { TransformResult } from './scan/transform';
 
 export { check } from './gate/check';
 export { formatCheckResult, formatCheckWarnings } from './gate/report';
+// DRAFTS_WAIT is public so the MCP server sends a person to the same place the commands do
+export { DRAFTS_WAIT } from './gate/report';
 // relativeCheck is public because the MCP server and Studio both show a result against the project
 export { relativeCheck } from './gate/check';
 // public because the dev servers and the MCP server word every finding the way extract does
@@ -96,6 +98,8 @@ export { formatStatusResult, status } from './gate/status';
 export type { LocaleStatus, StatusResult } from './gate/status';
 
 export { counted } from './util/text';
+// isAgent is public because Studio never prints its key where an agent reads it
+export { isAgent } from './util/agent';
 // formatCliError is public so a new entry point prefixes [verbaly] the one documented way
 export { formatCliError } from './cli/run';
 

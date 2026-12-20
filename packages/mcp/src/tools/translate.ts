@@ -86,11 +86,7 @@ export function registerTranslate(server: McpServer, ctx: ToolContext): void {
       if (lines.length === 0) return reply('nothing to translate', data);
       lines.push(...lockLine(result.lock, cfg.root));
       if (data.translated.length > 0) {
-        lines.push(
-          cfg.review === 'agent'
-            ? `drafts: ${afterSaving(cfg)}`
-            : 'drafts await human review: verbaly review (--approve accepts them)',
-        );
+        lines.push(`drafts: ${afterSaving(cfg)}`);
       }
       return reply(lines.join('\n'), data);
     }),

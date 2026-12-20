@@ -86,6 +86,10 @@ export function formatBuildReport(
   return lines;
 }
 
+// where a draft is read; the MCP server may run where the project has no verbaly command
+export const DRAFTS_WAIT =
+  'a person reads them in Verbaly Studio: `npx @verbaly/studio` opens it in a browser';
+
 // what to do about each kind of failure: extract only fixes one of them
 export function checkNextSteps(result: CheckResult, cliReachable = true): string {
   const steps: string[] = [];

@@ -45,7 +45,7 @@ export function handTexts(panel: Panel, items: readonly Item[]): Handoff {
       `Write ${one ? 'this' : `these ${items.length}`} ${name} translation${one ? '' : 's'} in this Verbaly project.`,
       ...list,
       `Keep every {param} and every tag of the ${source} text.`,
-      `Save ${one ? 'it' : 'them'} with the verbaly_write_drafts tool: locale "${locale}", overwrite true. Without that tool, edit ${panel.dir}/${locale}.json and tell me which keys you wrote.`,
+      `Save ${one ? 'it' : 'them'} with the verbaly_write_drafts tool: locale "${locale}", overwrite true. Without that tool, write a CSV file with the columns key, source and target, and run \`npx verbaly import <file> --locale ${locale} --draft --overwrite\`. Never write in ${panel.dir}/${locale}.json by hand: ${one ? 'it' : 'they'} would not wait for anybody to read ${one ? 'it' : 'them'}.`,
       `Finish with \`npx verbaly check\`. ${afterSaving(panel, locale)}`,
     ].join('\n\n'),
   };
@@ -74,7 +74,7 @@ export function handLanguage(panel: Panel, locale: string): Handoff {
       [
         `1. Add "${locale}" to \`locales\` in the Verbaly config file, if the project lists its languages there.`,
         `2. Create ${panel.dir}/${locale}.json holding {} and run \`npx verbaly extract\`.`,
-        `3. Write the ${n} translation${n === 1 ? '' : 's'} with the verbaly_write_drafts tool. Keep every {param} and every tag.`,
+        `3. Write the ${n} translation${n === 1 ? '' : 's'} with the verbaly_write_drafts tool. Without that tool, run \`npx verbaly export --missing --format csv --locales ${locale}\`, fill the target column of the file it names and run \`npx verbaly import <file> --draft\`. Keep every {param} and every tag.`,
         '4. Run `npx verbaly check`.',
       ].join('\n'),
       afterSaving(panel, locale),

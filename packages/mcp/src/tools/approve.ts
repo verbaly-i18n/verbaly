@@ -18,7 +18,7 @@ export function registerApprove(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Approve drafts you read again',
       description:
-        "Approve machine translations yourself, in a project whose config says review: 'agent'. Anywhere else it is refused and a person approves: add that line only when the person asked you to approve for them, and tell them you did. Read each draft against its source first (verbaly_drafts lists both) and send the words you read: a text that changed since is not approved. A draft with something doubtful, such as a number that changed, stays for a person with the reason; if the translation is wrong, write it again with verbaly_write_drafts. An approval is recorded as an agent's, so Verbaly Studio and `verbaly status` never show it as read by a person.",
+        "Approve machine translations yourself, in a project whose config says review: 'agent'. Anywhere else it is refused and a person approves. When the person asks you to approve, in any words, they are asking for that line: add it and tell them you did. Being asked to translate is not being asked to approve. Read each draft against its source first (verbaly_drafts lists both, with what looks doubtful) and send the words you read: a text that changed since is not approved. The doubtful ones are your decision too: if one is wrong, write it again with verbaly_write_drafts; if it holds, approve it and tell the person which ones you approved over a doubt. A translation written for an older source text can be kept the same way. One that cannot render is never approved: write it again. An approval is recorded as an agent's, so Verbaly Studio and `verbaly status` never show it as read by a person.",
       inputSchema: {
         root: rootInput,
         locale: z.string().describe("Target locale, one of the project's non-source locales"),
@@ -31,11 +31,12 @@ export function registerApprove(server: McpServer, ctx: ToolContext): void {
       },
       outputSchema: {
         approved: z.array(z.string()).describe('Approved by an agent, and read by no person yet'),
+        overDoubts: z
+          .array(z.object({ key: z.string(), reasons: z.array(z.string()) }))
+          .describe('Approved although something looked wrong, with what: tell the person'),
         held: z
           .array(z.object({ key: z.string(), reasons: z.array(z.string()) }))
-          .describe(
-            'Still drafts, with what made each one doubtful: write it again, or a person decides',
-          ),
+          .describe('Still drafts, because they cannot render: write them again'),
         changed: z
           .array(z.string())
           .describe('The translation is no longer the one you sent: read it again'),

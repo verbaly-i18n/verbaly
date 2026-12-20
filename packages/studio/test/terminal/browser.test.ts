@@ -10,14 +10,14 @@ describe('when Studio opens the browser itself', () => {
   });
 
   it.each([
-    ['a pipe or a coding agent', {}, false, 'darwin'],
+    ['a pipe', {}, false, 'darwin'],
     ['CI', { CI: 'true' }, true, 'darwin'],
     ['a remote shell', { SSH_CONNECTION: '10.0.0.1 22' }, true, 'darwin'],
     ['a remote shell with a terminal', { SSH_TTY: '/dev/pts/0' }, true, 'darwin'],
     ['somebody who asked for none', { BROWSER: 'none' }, true, 'darwin'],
     ['Linux with no screen', {}, true, 'linux'],
-  ] as const)('never does in %s', (_, env, terminal, platform) => {
-    expect(canOpen(env, terminal, platform)).toBe(false);
+  ] as const)('never does in %s', (_, env, watched, platform) => {
+    expect(canOpen(env, watched, platform)).toBe(false);
   });
 
   it('hands the address over whole, with no shell in between', () => {

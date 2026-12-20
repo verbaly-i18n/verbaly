@@ -87,6 +87,11 @@ export async function inRepo(root: string): Promise<boolean> {
   return (await ask(root, ['rev-parse', '--is-inside-work-tree'])) === 'true';
 }
 
+// a repository just made has none, and everything that reads HEAD has to know
+export async function hasCommit(root: string): Promise<boolean> {
+  return (await ask(root, ['rev-parse', '--verify', '--quiet', 'HEAD'])) !== '';
+}
+
 async function ask(root: string, args: string[]): Promise<string> {
   try {
     const { stdout } = await run('git', args, { cwd: root, timeout: 3000, windowsHide: true });
@@ -237,7 +242,10 @@ async function keyHistory(cfg: ResolvedConfig): Promise<KeyHistory> {
 
 export async function keyCommit(cfg: ResolvedConfig, key: string): Promise<KeyCommit> {
   const history = await keyHistory(cfg);
-  if (!history.ok) return { key, commit: null, reason: 'nogit' };
+  // git log fails in a repository with no commit too, and that one is there
+  if (!history.ok) {
+    return { key, commit: null, reason: (await inRepo(cfg.root)) ? 'uncommitted' : 'nogit' };
+  }
   const commit = history.owners.get(key);
   // seven characters is what a person reads and pastes, and the walk needed the full one
   if (commit) return { key, commit: { ...commit, sha: commit.sha.slice(0, 7) } };

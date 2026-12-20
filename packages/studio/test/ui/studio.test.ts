@@ -52,7 +52,7 @@ function server() {
       return ok(answer);
     },
     health: async () => ok({ ok: true, entries: [] }),
-    changes: async () => ok({ git: true, changes: [], files: [] }),
+    changes: async () => ok({ git: true, since: 'commit', changes: [], files: [] }),
     history: async () => ok({ commits: [] }),
     commit: async (key) => ok({ key, commit: null }),
     save: async (locale, key, text, was) => {

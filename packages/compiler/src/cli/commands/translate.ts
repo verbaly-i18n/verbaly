@@ -4,7 +4,7 @@ import { formatTranslateFailures, type TranslateProgress } from '../../exchange/
 import { translateProject } from '../../project/translate';
 import { counted } from '../../util/text';
 import { csv, type CliValues } from '../args';
-import { fail, say, warn } from '../output';
+import { fail, say, sayDraftsNext, warn } from '../output';
 
 export async function translateCommand(cfg: ResolvedConfig, values: CliValues): Promise<void> {
   const dryRun = values['dry-run'];
@@ -40,6 +40,7 @@ export async function translateCommand(cfg: ResolvedConfig, values: CliValues): 
   }
   for (const line of formatTranslateFailures(result.failed)) fail(line);
   if (result.failed.length > 0) process.exitCode = 1;
+  if (Object.keys(result.written).length > 0) sayDraftsNext(cfg);
   const quiet = [result.written, result.kept, result.invalid].every(
     (record) => Object.keys(record).length === 0,
   );

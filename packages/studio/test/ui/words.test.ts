@@ -4,7 +4,15 @@ import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
 import type { ExtractResult } from '../../src/jobs/actions';
 import { COUNTED } from '../../src/ui/logic/work';
-import { doorOf, extractNews, HEALTH, nameOf, partsOf, whyOf } from '../../src/ui/logic/words';
+import {
+  CHANGES,
+  doorOf,
+  extractNews,
+  HEALTH,
+  nameOf,
+  partsOf,
+  whyOf,
+} from '../../src/ui/logic/words';
 
 const result = (more: Partial<ExtractResult> = {}): ExtractResult => ({
   added: {},
@@ -43,6 +51,23 @@ describe('what Find new text says, which is also whether the panel reads the cat
     expect(extractNews(result({ found: 1, stateProblem: problem }))).toBe(
       '1 new text from your code. verbaly.lock is not valid JSON, so drafts are not tracked',
     );
+  });
+});
+
+describe('what the changes are compared with', () => {
+  it('names the last commit only where there is one', () => {
+    expect(CHANGES.title(2, 'commit')).toBe('2 texts changed since your last commit');
+    const start = [CHANGES.title(2, 'start'), CHANGES.none('start')];
+    start.push(CHANGES.isBack.start, CHANGES.isGone.start);
+    for (const said of start) expect(said).not.toMatch(/commit/);
+  });
+
+  it('asks nobody to commit in a project with no git', () => {
+    expect(CHANGES.startWhy(true)).toContain('has no commit yet');
+    for (const said of [CHANGES.startWhy(false), CHANGES.brokenWhy(1, false)]) {
+      expect(said).not.toMatch(/commit/);
+    }
+    expect(CHANGES.unreadWhy(2, false)).not.toMatch(/commit/);
   });
 });
 

@@ -168,7 +168,7 @@
         <h1>{READ.end(name)}</h1>
         <p>{READ.sum(run.kept, run.changed, Math.max(0, total - run.kept - run.changed))}</p>
         {#if run.kept || run.changed}
-          <p>{READ.saved(`${studio.panel.dir}/${run.locale}.json`)}</p>
+          <p>{READ.saved(`${studio.panel.dir}/${run.locale}.json`, studio.changes?.git ?? true)}</p>
         {/if}
         <button class="btn go" onclick={() => studio.leave()}>{READ.done} <kbd>Enter</kbd></button>
       </div>

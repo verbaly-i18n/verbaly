@@ -17,6 +17,7 @@
 
   const panel = $derived(studio.panel);
   const git = $derived(studio.changes?.git ?? true);
+  const since = $derived(studio.changes?.since ?? 'commit');
   const list = $derived(studio.changes?.changes ?? []);
   const sources = $derived(new Map(panel.rows.map((row) => [row.key, row.source])));
 
@@ -73,18 +74,17 @@
 <div class="changes scroll">
   <header>
     <div>
-      <h1>{!git ? CHANGES.noGit : list.length ? CHANGES.title(list.length) : CHANGES.none}</h1>
+      <h1>{list.length ? CHANGES.title(list.length, since) : CHANGES.none(since)}</h1>
       <p>
-        {#if !git}{CHANGES.noGitWhy}
-        {:else if !list.length}{CHANGES.noneWhy}
+        {#if !list.length}{since === 'start' ? CHANGES.startWhy(git) : CHANGES.noneWhy}
         {:else if broken}
-          <b data-kind="broken">{CHANGES.broken(broken)}</b> {CHANGES.brokenWhy(broken)}
+          <b data-kind="broken">{CHANGES.broken(broken)}</b> {CHANGES.brokenWhy(broken, git)}
         {:else if unread}
-          <b data-kind="unread">{CHANGES.unread(unread)}</b> {CHANGES.unreadWhy(unread)}
+          <b data-kind="unread">{CHANGES.unread(unread)}</b> {CHANGES.unreadWhy(unread, git)}
         {:else}{CHANGES.fine}{/if}
       </p>
     </div>
-    {#if list.length}
+    {#if git && list.length}
       <button class="btn" class:go={!broken} title={command} onclick={copy}>{CHANGES.copy}</button>
     {/if}
   </header>

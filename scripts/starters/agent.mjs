@@ -132,10 +132,17 @@ async function mcp(dir) {
   }
 }
 
+// this reads the page as the person would, and Studio keeps its address from an agent
+const PERSON = Object.fromEntries(
+  Object.entries(ENV).filter(
+    ([key]) => !/^(AI_AGENT|CLAUDECODE|CODEX_|GEMINI_CLI)|_AGENT$/.test(key),
+  ),
+);
+
 // Studio on the drafts the agent left: the panel opens clean and shows them
 async function studio(dir, drafts) {
   const bin = join('node_modules', '@verbaly', 'studio', 'dist', 'cli.js');
-  const child = spawn(process.execPath, [bin, '--port', '0'], { cwd: dir, env: ENV });
+  const child = spawn(process.execPath, [bin, '--port', '0'], { cwd: dir, env: PERSON });
   let output = '';
   child.stdout.on('data', (chunk) => (output += chunk));
   child.stderr.on('data', (chunk) => (output += chunk));

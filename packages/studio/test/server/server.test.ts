@@ -159,11 +159,19 @@ describe('what keeps the panel and an agent apart', () => {
     expect(es()).toContain('Hola');
   });
 
-  it('says there is no git for the changes of a project outside one', async () => {
+  // the first request comes after: what an agent wrote in between is a change since the start
+  it('compares a project outside git with the texts it had when it started', async () => {
+    agent('Buenas noches');
     const res = await call(withToken('/api/changes'));
-    expect(await res.json()).toEqual({ git: false, changes: [], files: [] });
+    expect(await res.json()).toMatchObject({
+      git: false,
+      since: 'start',
+      changes: [{ locale: 'es', key: 'hello', before: 'Hola', now: 'Buenas noches' }],
+      files: [],
+    });
     const back = await call(withToken('/api/restore'), body({ locale: 'es', key: 'hello' }));
-    expect(back.status).toBe(400);
+    expect(await back.json()).toMatchObject({ text: 'Hola' });
+    expect(es()).toContain('Hola');
   });
 
   it('marks as read only the texts that were on screen', async () => {

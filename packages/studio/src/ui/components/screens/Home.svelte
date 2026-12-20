@@ -133,9 +133,9 @@
 
   <div class="foot">
     <section>
-      <h2>{HOME.commit}</h2>
+      <h2>{HOME.since[studio.changes?.since ?? 'commit']}</h2>
       {#if studio.changes}
-        <p>{studio.changes.git ? HOME.changed(changed, studio.unreadChanges) : HOME.noGit}</p>
+        <p>{HOME.changed(changed, studio.unreadChanges)}</p>
         {#if changed}
           <button class="btn sm" onclick={() => studio.go('changes')}>{HOME.seeChanges}</button>
         {/if}
