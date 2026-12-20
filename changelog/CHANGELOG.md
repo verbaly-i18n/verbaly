@@ -8,6 +8,65 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.98.0] · 2026-12-20
+
+**Studio opens in any project with one command.** There is nothing to install or write first, it shows what changed in a project with no git, and your coding agent can open it for you. Breaking: `startStudio` and `createStudioApp` are no longer exported by `@verbaly/studio`, and an agent you let approve now decides on the doubtful translations too.
+
+### Highlights
+
+- **Nothing to add first.** If your project does not have Studio yet, the command asks to download it and leaves your files as they were.
+- **Changes works without git.** It compares your texts with the ones you had when Studio opened.
+- **Ask your agent to open it.** It opens in your browser, and your agent never sees the key that marks a text as read by you.
+- **Your agent can approve for you.** Ask it to, and it says so, decides on the doubtful translations too and tells you which ones.
+- **Before you update:** `startStudio` and `createStudioApp` are gone from `@verbaly/studio`. Start Studio with `npx verbaly studio`, or read what it knows with `npx verbaly studio --json`.
+
+### Added
+
+- **`verbaly studio` without the package (`@verbaly/compiler`)**: it runs the same version of `@verbaly/studio` through `npx`, which asks before it downloads anything, and the project stays as it is. Only where a person can answer: in CI, in a pipe or for a coding agent it says how to install it, as before.
+- **A coding agent can open Studio (`@verbaly/studio`)**: it opens in the browser of the person the agent works with, and what the agent reads has the address with no key. Where no browser can open, Studio does not start and says who can start it. `isAgent` (`@verbaly/compiler`) is how both packages tell.
+- **`--dir`, `--source` and `--locales` on the bin of `@verbaly/studio`**, as on every other command.
+- **`since` in `GET /api/changes` (`@verbaly/studio`)**: `commit`, or `start` in a project with no commit, where the changes and **Put it back** use the texts Studio started with.
+- **`overDoubts` in what an agent's approval answers (`@verbaly/compiler`, `@verbaly/mcp`)**: the translations it approved although something looked wrong, each with what, so the agent tells the person.
+- **`DRAFTS_WAIT` (`@verbaly/compiler`)**: the one sentence that says where a translation waiting for review is read.
+
+### Changed
+
+- **Breaking: `@verbaly/studio` exports `runStudio` alone.** `startStudio` and `createStudioApp` were used by nothing of ours, and the second could not be mounted in another server, since the `Host` guard only accepts this machine. A script reads `--json` or the local API.
+- **Breaking for projects with `review: 'agent'` (`@verbaly/compiler`, `@verbaly/mcp`)**: the agent decides on what a signal points at and on a translation written for an older source text, where before both waited for a person. It can keep one a person read for the old text too, and then it counts as approved by an agent. One that cannot render is never approved: it is written again.
+- **Asking an agent to approve, in any words, is asking for `review: 'agent'`**: the skill, `verbaly_approve` and the section `init` adds to `AGENTS.md` say so, and the agent adds the line and says it did. Being asked to translate is still not being asked to approve.
+- **Every command and tool that saves translations waiting for review says where they are read (`@verbaly/compiler`, `@verbaly/mcp`)**: `translate`, `import --draft`, `verbaly_translate` and `verbaly_write_drafts` end with it.
+- **"Hand to your agent" never asks for a hand edit (`@verbaly/studio`)**: without the MCP tools, the agent writes a CSV file and runs `npx verbaly import <file> --draft --overwrite`, or `export --missing` first for a new language.
+- **Dependencies, for development:** `@babel/parser` 8.1.9, `@anthropic-ai/sdk` 1.23.0, `svelte` 5.62.0, `tsdown` 0.23.11 and `webpack` 5.114.1. `@verbaly/studio` stays on `svelte` 5.61.1 (see Notes).
+
+### Fixed
+
+- **What an agent wrote with no MCP tools looked read by a person (`@verbaly/studio`)**: the request of "Hand to your agent" told it to edit the catalog, so the text was not a draft and nobody was asked to read it.
+- **An agent that started Studio could approve as the person (`@verbaly/studio`)**: the address it printed had the key, and with it the approval counted as a person's.
+- **In a repository with no commit, "Put it back" emptied a translation (`@verbaly/studio`)**, and "Changes" listed every text as new. Without git, "Changes" had nothing to show.
+- **The row menu said "no git" for a key in a repository with no commit yet (`@verbaly/studio`)**: it says it was never committed.
+
+### Notes
+
+- **Measured before a line was written**, on the demo ferry app: following "Hand to your agent" with no MCP left the text as ready, with no draft; an agent that started Studio approved 16 drafts as a person with the key it read; a `git init` with no commit listed 212 texts as changed and put back an empty translation; and `npx @verbaly/studio` took 6 s the first time and 2 s after it.
+- **Why the agent decides on the doubtful ones.** Some people will not read their texts and want their agent to write, edit and approve them (Aron). The project gives that permission in its config, and the agent says which ones it approved over a doubt. On this site's catalogs, 1 draft in 100 has a signal.
+- **Why Studio stays on Svelte 5.61.** Svelte 5.62.0 marks `class:` and `{@const}` as deprecated in runes mode: 29 warnings in 12 files of the panel, which `svelte-check --fail-on-warnings` makes an error. The adapter and SvelteKit move to 5.62.0. Svelte 5.63.0 came out on the day of this release, and pnpm holds back a version that new.
+- **The review** (`/code-review` at high) found that the sentence the MCP server says about drafts named `npx verbaly studio`, which a project with no direct `@verbaly/compiler` lacks: it names `npx @verbaly/studio` now.
+- **The eval of the skill** (`pnpm eval:skill`, Sonnet, three runs per arm, 54 runs, 3.93 USD at list price): eight of the nine cases score 1.00 with the plugin. `approve` is one of them, now that being asked is the permission (0.80 in 0.97.0, 0.42 without the plugin). `switch-language`, whose text did not change, missed the switch once in three runs (0.83); three more runs with the plugin, 0.28 USD, scored 1.00.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 26.
+- **The differential** (0.97.0 from npm against this build): nothing differs on verbaly-web (6 900 renders), the portfolio (638) and the fixture (35).
+- **Sizes** (`pnpm --filter verbaly size`): as in 0.97.0, `createVerbaly` alone 3.49 KB, a real app 6.39 KB, devtools 1.60 KB and every export 8.26 KB.
+- **Tests:** 2 655 under `pnpm test` and 1 skipped on Windows, 21 more than 0.97.0 (2 634), and the same suite green on Linux with Node 22. **2 659 under `pnpm coverage`** and 1 skipped, on Windows with Node 24, with 97.16% of lines covered (0.97.0: 97.09%).
+- **Bench:** 11.8x, 11.4x, 4.5x and 4.1x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 10.5 million lookups a second (0.97.0: 15.1x, 9.7x, 4.0x and 3.6x at 11.6 million). The build receipt at 200 modules +136 ms, at 1 500 modules +1 059 ms with the scan at 557 ms (0.97.0: +161 and +1 000 ms, scan 510 ms).
+
+### Docs impact
+
+- **`docs/guide/studio`:** take out "From your code" (`docs_studio.h_code`, `docs_studio.p_code` and the `studio.mjs` block). "Open it" needs no install step: `npx verbaly studio` asks to download Studio when the project lacks it. In "What you see", Changes compares with the texts Studio started with in a project with no git or no commit. In "Next to your agent", a line: ask your agent to open Studio, and it opens in your browser without the agent seeing the key. "Only you can open it": the key is never printed to an agent. In the API table, `GET /api/changes` answers `since`, and `POST /api/restore` puts back what Changes calls "before".
+- **`docs/guide/agents`, the part on an agent that approves (`#agent-approves`):** asking the agent to approve, in any words, is asking for `review: 'agent'`, and it says it added the line. With the line, the agent decides on the doubtful ones and on translations of an older text too, and tells you which it approved over a doubt; one that cannot render is written again. The same in `llms.txt`.
+- **`src/data/tools.ts`:** `verbaly_approve` answers `overDoubts`, and `held` is only what cannot render.
+- **The CLI reference:** `verbaly studio` no longer needs `@verbaly/studio` installed, and the bin takes `--dir`, `--source` and `--locales`.
+- **The skill copy in `public/.well-known/agent-skills/verbaly/`**, from the tagged `skills/verbaly/`.
+- **Studio's words** (`words.ts`): "Since you started Studio" and "N texts changed since you started Studio" are new, for a project with no commit, and the page without its key says "or start Studio again". The home agents scene and `/studio` use none of them, so nothing to redraw.
+
 ## [0.97.0] · 2026-12-19
 
 **One line changes the language of your app, in every framework.** You write to `useLocale()`, and Verbaly remembers the choice and opens the right address. Before, Nuxt, SvelteKit and Next.js each asked for something different, and forgetting it left the page half translated. Breaking: `useLocale()` goes to another address when yours carry the language, see "Before you update".
