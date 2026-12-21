@@ -33,6 +33,7 @@ const OPTIONS = {
   port: { type: 'string' },
   'no-open': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
+  version: { type: 'boolean', short: 'v' },
 } as const;
 
 // one generated key in 64 opens with a dash; --aprove, with two, is a flag written wrong

@@ -124,6 +124,8 @@ export function gateViews(
   return { flat, source, shipped, sourceText: shipped[cfg.sourceLocale]! };
 }
 
+const said = (issue: StructureIssue): string => issue.message;
+
 // what one translation gets wrong: on its own, then against the source text when there is one
 export function translationIssues(
   locale: string,
@@ -131,7 +133,11 @@ export function translationIssues(
   text: string | undefined,
 ): StructureIssue[] {
   const issues = validateMessage(translated, locale);
-  return text ? [...issues, ...validatePair(text, translated)] : issues;
+  if (!text) return issues;
+  // a format the source has wrong is said once, there, and never again in every language
+  const copied = issues.length > 0 ? new Set(validateMessage(text).map(said)) : undefined;
+  const own = issues.filter((issue) => issue.severity === 'error' || !copied!.has(said(issue)));
+  return [...own, ...validatePair(text, translated)];
 }
 
 function checkPass(

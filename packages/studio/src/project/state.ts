@@ -9,6 +9,7 @@ import {
   readCatalog,
   readState,
   relativeCheck,
+  shippedCatalogs,
   STATE_FILE,
   status,
   targetLocales,
@@ -80,8 +81,10 @@ function readAll(cfg: ResolvedConfig): { catalogs: Catalogs; problems: StudioPro
 
 // One shot and unpaginated: the biggest catalog we know is past 1600 messages, instant locally.
 export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
-  const { catalogs, problems } = readAll(cfg);
+  const { catalogs: files, problems } = readAll(cfg);
   const registry = await extractProject(cfg);
+  // what a person reads is the text that ships, the one a save is checked and stamped against
+  const catalogs = shippedCatalogs(cfg, files, registry, { newKeys: false });
   // a lock nobody can parse is the other file Studio is there to fix: it degrades like a catalog
   const { state: sidecar, problem } = readState(cfg);
   if (problem) problems.push({ scope: STATE_FILE, message: scrub(problem, cfg.root) });

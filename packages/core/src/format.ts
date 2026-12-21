@@ -51,29 +51,22 @@ function formatParam(node: ParamNode, ctx: FormatContext): string {
 
 // the door a value passes before anything coerces it: a param, or a tagged template's ${…}
 export function usable(value: unknown, ctx?: FormatContext): unknown {
-  if (coercible(value)) return value;
-  // the suffix is built here and not by the caller: every param of every call passes this door
-  warnOnce(`cannot format ${describe(value)}${where(ctx)}`);
-  return '';
-}
-
-// String() and Number() both throw on an object with no callable toString, and a param can be one
-function coercible(value: unknown): boolean {
   try {
-    return typeof `${value}` === 'string';
+    // String() and Number() both throw on an object with no callable toString, as a param can be
+    if (typeof `${value}` === 'string') return value;
   } catch {
-    return false;
+    // the suffix is built here and not by the caller: every param of every call passes this door
+    warnOnce(`cannot format ${describe(value)}${where(ctx)}`);
   }
+  return '';
 }
 
 // the type of the offending value, never the value: the dedupe set must stay bounded
 function describe(value: unknown): string {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'an invalid Date' : 'a Date';
-  // NaN is typeof number, and "cannot format a number as a number" names nothing
-  if (typeof value === 'number' && Number.isNaN(value)) return 'NaN';
+  // each is its own name: NaN is typeof number, and "a number as a number" would say nothing
+  if (value === null || value === undefined || Number.isNaN(value)) return String(value);
   if (Array.isArray(value)) return 'an array';
-  if (value === null) return 'null';
-  if (value === undefined) return 'undefined';
   const type = typeof value;
   return type === 'object' ? 'an object' : `a ${type}`;
 }
@@ -184,7 +177,11 @@ export function autoFormat(value: unknown, locale: string, ctx?: FormatContext):
   }
   if (typeof value === 'number') return numberFormat(locale).format(value);
   if (value instanceof Date) return dateTimeFormat(locale).format(value);
-  return String(value);
+  const text = String(value);
+  // an element, a promise or any object with no text of its own: nobody meant to show that
+  if (typeof value === 'object' && /^\[object /.test(text))
+    warnOnce(`${describe(value)}${where(ctx)} renders as plain text`);
+  return text;
 }
 
 function toDate(value: unknown): Date {

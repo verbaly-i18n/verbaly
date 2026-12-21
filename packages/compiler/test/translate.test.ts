@@ -12,7 +12,7 @@ import {
   type TranslateProgress,
   type TranslateProvider,
 } from '../src/exchange/translate';
-import { structureMatches } from '../src/gate/validate';
+import { rejection } from '../src/gate/validate';
 
 function cfg(locales: string[] = ['en', 'es']) {
   return resolveConfig({
@@ -113,45 +113,42 @@ describe('translateCatalogs', () => {
   });
 });
 
-describe('structureMatches', () => {
+describe('rejection', () => {
   it('accepts preserved params, variants and tags', () => {
-    expect(structureMatches('Hola {name}', 'Hello {name}')).toBe(true);
+    expect(rejection('Hola {name}', 'Hello {name}')).toBeUndefined();
     expect(
-      structureMatches(
+      rejection(
         '{n | one: un <em>ítem</em> | other: # ítems}',
         '{n | one: one <em>item</em> | other: # items}',
       ),
-    ).toBe(true);
+    ).toBeUndefined();
   });
 
   it('rejects renamed params and missing tags', () => {
-    expect(structureMatches('Hola {name}', 'Hello {nombre}')).toBe(false);
-    expect(structureMatches('<em>a</em>', 'a')).toBe(false);
+    expect(rejection('Hola {name}', 'Hello {nombre}')).toBeDefined();
+    expect(rejection('<em>a</em>', 'a')).toBeDefined();
   });
 
   it('rejects a flattened plural block and one that would render empty', () => {
     const source = '{n | one: un ítem | other: # ítems}';
-    expect(structureMatches(source, '{n} ítems')).toBe(false);
-    expect(structureMatches(source, '{n | one: one item}')).toBe(false);
+    expect(rejection(source, '{n} ítems')).toBeDefined();
+    expect(rejection(source, '{n | one: one item}')).toBeDefined();
   });
 
   it('accepts a translation that adds the plural forms its language needs', () => {
     expect(
-      structureMatches(
+      rejection(
         '{n | one: un ítem | other: # ítems}',
         '{n | one: 1 element | few: # elementy | many: # elementów | other: # elementu}',
       ),
-    ).toBe(true);
+    ).toBeUndefined();
   });
 
   it('never rejects for a locale-specific plural gap: that is a check warning', () => {
     // pl wants few and many, but one/other still renders, so the file is not dropped
     expect(
-      structureMatches(
-        '{n | one: un ítem | other: # ítems}',
-        '{n | one: 1 element | other: # elementów}',
-      ),
-    ).toBe(true);
+      rejection('{n | one: un ítem | other: # ítems}', '{n | one: 1 element | other: # elementów}'),
+    ).toBeUndefined();
   });
 });
 

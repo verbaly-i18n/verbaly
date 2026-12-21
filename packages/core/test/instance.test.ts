@@ -530,6 +530,14 @@ describe('lazy loaders', () => {
     expect(v.t('a')).toBe('La A');
   });
 
+  // Proved able to fail by asking only whether the key is there: the whole language was one word.
+  it('reads a catalog with a message called default as the catalog it is', async () => {
+    const es = { title: 'Hola', default: 'Por defecto' };
+    const v = createVerbaly({ locale: 'es', loaders: { es: () => Promise.resolve(es) } });
+    await v.loadLocale('es');
+    expect([v.t('title'), v.t('default')]).toEqual(['Hola', 'Por defecto']);
+  });
+
   it('narrows BCP-47 to the loadable subtag', async () => {
     const v = createVerbaly({
       locale: 'en',

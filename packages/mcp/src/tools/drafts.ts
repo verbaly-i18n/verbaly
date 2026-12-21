@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import {
   draftDoubts,
   extractProject,
@@ -9,7 +9,15 @@ import {
   unreadDrafts,
 } from '@verbaly/compiler';
 import { z } from 'zod';
-import { READS, reply, rootInput, type ToolContext } from './shared';
+import {
+  localesInput,
+  pageInput,
+  pager,
+  READS,
+  reply,
+  rootInput,
+  type ToolContext,
+} from './shared';
 
 export function registerDrafts(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -18,15 +26,13 @@ export function registerDrafts(server: McpServer, ctx: ToolContext): void {
       title: 'Machine translations awaiting review',
       description:
         "Every machine translation still waiting for review, each with the source text, what the machine wrote and what looks doubtful in it, so whoever decides can read both. Read-only. A person approves them, with `verbaly review --approve` or in Verbaly Studio. Only in a project whose config says review: 'agent' do you approve them yourself, with verbaly_approve, after reading them here. For how many drafts each locale has, verbaly_status is enough; verbaly_missing lists them next to the gate.",
-      inputSchema: {
+      inputSchema: z.object({
         root: rootInput,
-        locales: z
-          .array(z.string())
-          .optional()
-          .describe('Target locales (default: all). One the project does not have is an error'),
-      },
-      outputSchema: {
-        total: z.number(),
+        locales: localesInput,
+        ...pageInput,
+      }),
+      outputSchema: z.object({
+        total: z.number().describe('How many wait in all, on this page or not'),
         entries: z.array(
           z.object({
             locale: z.string(),
@@ -40,10 +46,10 @@ export function registerDrafts(server: McpServer, ctx: ToolContext): void {
               ),
           }),
         ),
-      },
+      }),
       annotations: READS,
     },
-    ctx.guarded(async ({ root, locales }) => {
+    ctx.guarded(async ({ root, locales, ...page }) => {
       const cfg = await ctx.config(root);
       const catalogs = loadCatalogs(cfg);
       // the text that ships is the one a draft has to say again
@@ -54,27 +60,28 @@ export function registerDrafts(server: McpServer, ctx: ToolContext): void {
       // a name the project lacks is an error, never a language with nothing awaiting review
       const wanted = targetLocales(cfg, locales);
       const doubts = draftDoubts(cfg, shipped, state, wanted);
-      const entries = Object.entries(pending)
+      const all = Object.entries(pending)
         .filter(([locale]) => wanted.includes(locale))
-        .flatMap(([locale, keys]) =>
-          keys.map((key) => ({
-            locale,
-            key,
-            source: source[key] ?? '',
-            translated: catalogs[locale]?.[key] ?? '',
-            doubts: doubts[locale]?.[key] ?? [],
-          })),
-        );
-      const body = entries.length
+        .flatMap(([locale, keys]) => keys.map((key) => ({ locale, key })));
+      const { cut, rest } = pager(page);
+      const entries = cut(all).map(({ locale, key }) => ({
+        locale,
+        key,
+        source: source[key] ?? '',
+        translated: catalogs[locale]?.[key] ?? '',
+        doubts: doubts[locale]?.[key] ?? [],
+      }));
+      const body = all.length
         ? entries
             .map(
               (e) => `[${e.locale}] ${e.key}
   source: ${e.source}
   draft:  ${e.translated}${e.doubts.map((doubt) => `\n  doubt:  ${doubt}`).join('')}`,
             )
+            .concat(rest('drafts', all.length))
             .join('\n')
         : 'nothing awaiting review';
-      return reply(body, { total: entries.length, entries });
+      return reply(body, { total: all.length, entries });
     }),
   );
 }

@@ -21,7 +21,7 @@ export function englishName(locale: string): string {
 // what happens once they are saved: you read them, or the project lets the agent approve them
 function afterSaving(panel: Panel, locale: string): string {
   if (panel.review !== 'agent') return 'I read them in Studio, so do not approve anything.';
-  return `This project lets you approve: read each one again and approve what holds with the verbaly_approve tool, or with \`npx verbaly review <keys> --locale ${locale} --approve --agent\`. I read what you leave.`;
+  return `This project lets you approve: set approve to true in verbaly_write_drafts, or run \`npx verbaly review --locale ${locale} --approve\` after the import. Tell me which ones you approved over a doubt.`;
 }
 
 export function handTexts(panel: Panel, items: readonly Item[]): Handoff {

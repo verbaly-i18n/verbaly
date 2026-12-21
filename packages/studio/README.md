@@ -140,7 +140,7 @@ keep in step. Every answer is JSON, including the errors, which are `{ "error": 
 | `GET /api/history`              | the last commits that touched your catalogs, with how many texts each one changed in each language                                                                      |
 | `GET /api/history/:sha`         | the texts that commit changed, each with what it said before                                                                                                            |
 | `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                                                                         |
-| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw                                                      |
+| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…", "source": "…" }`: the translation you saw, and the source you read next to it        |
 | `POST /api/restore`             | put a text back: as `/api/changes` says it was before, or as a write answered in `undo`                                                                                 |
 | `POST /api/approve`             | mark drafts as read by a person; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                                                  |
 | `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back                                                        |
@@ -164,6 +164,10 @@ Whitespace is stored as the empty string, because that is what untranslated mean
 another one answers 409 with it in `now`, with nothing written. `approve` and `keep` take `texts`, by
 key, for the same reason: a text that changed after you read it is not called read. Without them, the
 write goes ahead, which is what a script that owns the file wants.
+
+**And which source it was written for.** Send the source text you read in `source` (in `keep`,
+`sources` by key). When your code says another one by then, the save lands and the translation shows
+as outdated, and `keep` leaves it alone.
 
 **A write clears the draft flag** because a human wrote it, the same rule `verbaly import` already
 applies. Without it you would fix a bad machine translation by hand and `verbaly check --drafts`

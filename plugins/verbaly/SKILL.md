@@ -29,15 +29,15 @@ Next to them come two **resources**, which is how you read the project without s
 
 ## Who approves a translation
 
-**A person does, unless the project says otherwise.** What you save waits as a draft until they read it, with `verbaly review --approve` or in Studio. When they want to read, run `verbaly studio` in the background: it opens in their browser, and what you write next shows up there. Never run `verbaly review --approve` yourself, nor open the address of Studio: both say that a person read the text.
+**A person does, unless the project says otherwise.** What you save waits as a draft until they read it, with `verbaly review --approve` or in Studio. When they want to read, run `verbaly studio` in the background: it opens in their browser, and what you write next shows up there. Never open the address of Studio yourself: what is approved there counts as read by a person, and `verbaly review --approve` refuses you for the same reason.
 
-A project can let you approve, with one line in `verbaly.config`: `review: 'agent'`. **Being asked to approve is being asked for that line**, in whatever words: "approve them", "they look right to me", "I will not read them". Do not hand the work back: add the line, tell them you added it, because it holds for everyone on the project until somebody takes it out, and go on. Being asked to translate is not being asked to approve. Where the line is there:
+A project can let you approve, with one line in `verbaly.config`: `review: 'agent'`. **Being asked to approve is being asked for that line**, in whatever words: "approve them", "they look right to me", "I will not read them". Do not hand the work back: add the line, tell them you added it, because it holds for everyone on the project until somebody takes it out, and go on. Being asked to translate is not being asked to approve. Where the line is there, nothing waits for a person:
 
-1. **Save the drafts**, as in step 4.
-2. **Read each one again** against its source, as a second reader would: what it says, how it says it, and the words the project already uses for the same thing. `verbaly_drafts` lists them with whatever looks doubtful.
-3. **Approve the ones you stand behind** with `verbaly_approve`, sending the words you read. Without the MCP tools, `verbaly review <keys> --locale es --approve --agent`.
+- **What you write, save and approve in one step**: `verbaly_write_drafts` with `approve: true`. Without the MCP tools, `verbaly import verbaly-export/es.csv --agent`.
+- **What was waiting already**: `verbaly_approve` with a locale approves all of it, and `verbaly review --approve` does the same in every language. When another machine wrote it, read it first against its source, as a second reader would: `verbaly_drafts` lists each text with whatever looks doubtful.
+- **Tell the person which ones you approved over a doubt, and why.** The answer names them: a number or a link that changed, one source text translated two ways. A doubtful one is your decision: write it again if it is wrong, approve it if it holds.
 
-A draft with something doubtful in it, such as a number that changed, is your decision too: write it again if it is wrong, approve it if it holds, and tell the person which ones you approved over a doubt and why. A translation written for an older source text is kept the same way. One that cannot render is never approved: write it again. Never rewrite a translation a person approved only to approve your own. `verbaly.lock` records that an agent approved the rest, so `verbaly status` and Studio show them apart and a person can still read them.
+One that cannot render is never approved: write it again. Never rewrite a translation a person approved only to approve your own. Every approval of yours is signed as an agent's in `verbaly.lock`, so `verbaly status` and Studio show those texts apart and a person can still read them.
 
 ## Rules that keep the cycle safe
 

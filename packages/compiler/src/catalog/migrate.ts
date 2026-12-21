@@ -41,7 +41,8 @@ export interface MigrateOptions {
 }
 
 // The libraries whose catalogs this understands; the name is what the report shows.
-const KNOWN = ['i18next', 'react-i18next', 'vue-i18n', 'react-intl', 'next-intl', 'svelte-i18n'];
+const VUE = ['vue-i18n', '@nuxtjs/i18n'];
+const KNOWN = ['i18next', 'react-i18next', ...VUE, 'react-intl', 'next-intl', 'svelte-i18n'];
 
 export function detectLibraries(root: string): string[] {
   const deps = readDependencies(root);
@@ -75,6 +76,35 @@ function i18nextProblem(text: string): string | undefined {
   return undefined;
 }
 
+const VUE_LITERAL = /\{\s*(?:'[^']*'|"[^"]*"|`[^`]*`)\s*\}/;
+const VUE_LINK = /@(?:\.\w+)?:[\w({]/;
+const VUE_LIST = /\{\s*\d+\s*\}/;
+
+// vue-i18n writes these outside any block, so Verbaly would show them as they are
+function vueProblem(text: string): string | undefined {
+  if (VUE_LITERAL.test(text)) return "uses {'…'}, so write the character itself";
+  if (text.includes('|')) return 'separates plural forms with |: {count | one: … | other: …}';
+  if (VUE_LINK.test(text)) return 'links another message with @:, so write its text here';
+  if (VUE_LIST.test(text)) return 'names a value by its place, like {0}, so give it a name';
+  return undefined;
+}
+
+// the styles the runtime reads; any other renders the plain value
+const ICU_STYLE = /\{\s*\w+\s*,\s*(number|date|time)\s*,([^{}]*)\}/g;
+const STYLES: Record<string, RegExp> = {
+  number: /^(?:integer|percent)$/,
+  date: /^(?:full|long|medium|short)$/,
+  time: /^(?:full|long|medium|short)$/,
+};
+
+function icuProblem(text: string): string | undefined {
+  for (const [block, type, style] of text.matchAll(ICU_STYLE)) {
+    if (!STYLES[type!]!.test(style!.trim()))
+      return `uses the style of ${block}, which Verbaly has not`;
+  }
+  return undefined;
+}
+
 // i18next reads {{name}} as a param and a lone brace as text; Verbaly reads both the other way
 function convertBraces(text: string): string {
   let out = '';
@@ -90,28 +120,50 @@ function escapeBraces(text: string): string {
   return text.replace(/[{}]/g, (brace) => brace + brace);
 }
 
-// a form becomes a case of a block, where # prints the count and a lone | or } would end it
-function toVariant(text: string): string | undefined {
+// a form becomes a case of a block, where # prints the count and some characters would end it
+const inPlural = (text: string): string => text.replace(/[{}#|]/g, (ch) => ch + ch);
+// an ordinal is ICU, the one syntax with its rules: a quoted run is text there
+const inOrdinal = (text: string): string =>
+  text.replace(/'/g, "''").replace(/[{}#]+/g, (run) => `'${run}'`);
+
+function toVariant(text: string, literal: (text: string) => string): string | undefined {
   let out = '';
+  let plain = '';
   let i = 0;
+  const flush = (): void => {
+    out += literal(plain);
+    plain = '';
+  };
   while (i < text.length) {
     const ch = text[i]!;
     if ((ch === '{' || ch === '}') && text[i + 1] === ch) {
-      out += ch + ch;
+      plain += ch;
       i += 2;
     } else if (ch === '{') {
       const close = text.indexOf('}', i);
       const name = close < 0 ? undefined : NAME.exec(text.slice(i + 1, close))?.[1];
       // a block inside a form would nest blind: that one is merged by hand
       if (name === undefined) return undefined;
+      flush();
       out += name === 'count' ? '#' : `{${name}}`;
       i = close + 1;
     } else {
-      out += ch === '#' || ch === '|' || ch === '}' ? ch + ch : ch;
+      plain += ch;
       i += 1;
     }
   }
+  flush();
   return out;
+}
+
+// i18next takes _zero for a count of 0 in every language, and a plural rule has it only in some
+function zeroOf(locale: string): string {
+  try {
+    const { pluralCategories } = new Intl.PluralRules(locale).resolvedOptions();
+    return pluralCategories.includes('zero') ? 'zero' : '=0';
+  } catch {
+    return '=0';
+  }
 }
 
 function order(a: string, b: string): number {
@@ -140,6 +192,8 @@ function mergePlurals(
   }
 
   for (const [base, forms] of groups) {
+    // key_ordinal_one is what i18next reads for { ordinal: true }: 1st, 2nd, 3rd
+    const ordinal = base.endsWith('_ordinal');
     const bare = catalog[base];
     // i18next before v21 spelled the pair `key` + `key_plural`, so the bare key is the singular
     if (legacy.has(base) && typeof bare === 'string' && !forms.has('one')) {
@@ -161,7 +215,7 @@ function mergePlurals(
       continue;
     }
     // one form is not a plural: merging it would render the plural wording for a count of one
-    if (forms.size === 1) {
+    if (forms.size === 1 && !ordinal) {
       skipped.push({
         locale,
         key: base,
@@ -176,18 +230,24 @@ function mergePlurals(
       problem = fromI18next ? i18nextProblem(form.value) : undefined;
       const body = problem
         ? undefined
-        : toVariant(fromI18next ? convertBraces(form.value) : form.value);
+        : toVariant(
+            fromI18next ? convertBraces(form.value) : form.value,
+            ordinal ? inOrdinal : inPlural,
+          );
       if (body === undefined) {
         problem ??= 'a form holds more than a name in braces, so merge it by hand';
         break;
       }
-      cases.push(`${category}: ${body}`);
+      if (ordinal) cases.push(`${category} {${body}}`);
+      else cases.push(`${category === 'zero' ? zeroOf(locale) : category}: ${body}`);
     }
     if (problem) {
       skipped.push({ locale, key: base, reason: problem });
       continue;
     }
-    const merged = `{count | ${cases.join(' | ')}}`;
+    const merged = ordinal
+      ? `{count, selectordinal, ${cases.join(' ')}}`
+      : `{count | ${cases.join(' | ')}}`;
     for (const [, form] of sorted) delete out[form.key];
     out[base] = merged;
     plurals.push({ locale, key: base, from: sorted.map(([, form]) => form.key), after: merged });
@@ -204,6 +264,8 @@ export function migrateCatalogs(cfg: ResolvedConfig, options: MigrateOptions = {
   const done = new Set(state.migrated ?? []);
   const catalogs = new Map(cfg.locales.map((locale) => [locale, readCatalog(cfg, locale)]));
   const pending = cfg.locales.filter((locale) => !done.has(locale));
+  const detected = detectLibraries(cfg.root);
+  const fromVue = detected.some((name) => VUE.includes(name));
   // a lone brace is text to i18next and a param to Verbaly: only i18next's {{…}} says whose it is
   const fromI18next = pending.some((locale) =>
     Object.values(catalogs.get(locale)!).some(
@@ -219,7 +281,9 @@ export function migrateCatalogs(cfg: ResolvedConfig, options: MigrateOptions = {
     const reported = convert || done.has(locale);
 
     for (const [key, value] of Object.entries(catalog)) {
-      if (!reported || typeof value !== 'string') continue;
+      const foreign = (fromVue ? vueProblem(value) : undefined) ?? icuProblem(value);
+      if (foreign) skipped.push({ locale, key, reason: foreign });
+      if (!reported || foreign) continue;
       const problem = i18nextProblem(value);
       if (problem) {
         skipped.push({ locale, key, reason: problem });
@@ -258,5 +322,5 @@ export function migrateCatalogs(cfg: ResolvedConfig, options: MigrateOptions = {
   }
 
   const remembered = cfg.locales.filter((locale) => done.has(locale));
-  return { detected: detectLibraries(cfg.root), braces, plurals, skipped, written, remembered };
+  return { detected, braces, plurals, skipped, written, remembered };
 }

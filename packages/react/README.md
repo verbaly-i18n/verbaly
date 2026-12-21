@@ -86,7 +86,7 @@ import { Trans } from '@verbaly/react';
 <Trans id="x7Ka9q2f" components={{ "a": <a href="/terms" /> }} />
 ```
 
-Both forms type-check: children in your source, `id` at runtime. A `<Trans>` the compiler never saw (no plugin, or a file outside `include`) renders its children as written, like an uncompiled `` t`…` ``. Runtime-first still works: pass `id` (+ `values`/`components`) yourself and nothing is touched. Whitelisted phrasing tags in a message (`<em>`, `<code>`…) render as real elements, same whitelist as `data-verbaly-rich` (`richTags` overrides it); unknown tags unwrap to inert text. JSX whitespace rules apply: a line break between an element and text renders no space (use `{' '}`).
+Both forms type-check: children in your source, `id` at runtime. A `<Trans>` the compiler never saw (no plugin, or a file outside `include`) renders its children as written, like an uncompiled `` t`…` ``. Any component works inside, `<UI.Link>` included, and a fragment reads as what is in it. An element in braces (`{<b>x</b>}`) is a value and not text, so a message shows it as `[object Object]`: write its tags in the text. `extract` names that one with its line, and also a text it can never take out, such as a `<Trans>` inside another. Runtime-first still works: pass `id` (+ `values`/`components`) yourself and nothing is touched. Whitelisted phrasing tags in a message (`<em>`, `<code>`…) render as real elements, same whitelist as `data-verbaly-rich` (`richTags` overrides it); unknown tags unwrap to inert text. JSX whitespace rules apply: a line break between an element and text renders no space (use `{' '}`).
 
 Named links without custom components; hrefs come from your code, never from messages (`javascript:` blocked):
 

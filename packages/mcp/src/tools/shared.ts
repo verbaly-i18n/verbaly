@@ -1,4 +1,4 @@
-import type { CallToolResult } from '@modelcontextprotocol/sdk/types.js';
+import type { CallToolResult } from '@modelcontextprotocol/server';
 import { DRAFTS_WAIT, formatFinding } from '@verbaly/compiler';
 import type { Finding, ResolvedConfig } from '@verbaly/compiler';
 import { relative } from 'node:path';
@@ -28,6 +28,45 @@ export const rootInput = z
   .string()
   .optional()
   .describe('Project root holding verbaly.config (defaults to the server working directory)');
+
+// a client cuts an answer that is too long and the agent reads half of it: a page says what is left
+const PAGE = 100;
+export const pageInput = {
+  limit: z
+    .number()
+    .int()
+    .min(1)
+    .optional()
+    .describe(`The most entries of each list to answer with (default ${PAGE})`),
+  offset: z
+    .number()
+    .int()
+    .min(0)
+    .optional()
+    .describe('How many entries of each list to skip: the answer says when there are more'),
+};
+
+export function pager({ limit = PAGE, offset = 0 }: { limit?: number; offset?: number }): {
+  cut: <T>(list: T[]) => T[];
+  // what a list has beyond this page, in the words that get the rest of it
+  rest: (what: string, total: number) => string[];
+} {
+  const end = offset + limit;
+  return {
+    cut: (list) => list.slice(offset, end),
+    rest: (what, total) =>
+      total > end || offset > 0
+        ? [
+            `${what}: ${total} in all, ${Math.min(offset, total)} to ${Math.min(end, total)} shown${total > end ? `, and offset ${end} brings the next ones` : ''}`,
+          ]
+        : [],
+  };
+}
+
+export const localesInput = z
+  .array(z.string())
+  .optional()
+  .describe('Target locales (default: all). One the project does not have is an error');
 
 export const perLocale = z.array(z.object({ locale: z.string(), keys: z.array(z.string()) }));
 
@@ -81,11 +120,13 @@ export function lockOf(findings: Finding[], rel: (file: string) => string): { lo
   );
 }
 
-// what happens to a draft next depends on who reviews in this project
-export const afterSaving = (cfg: ResolvedConfig): string =>
-  cfg.review === 'agent'
-    ? 'read each one again (verbaly_drafts), then approve what holds with verbaly_approve'
-    : DRAFTS_WAIT;
+// what happens to a draft next depends on who reviews in this project, and on who wrote it
+export const afterSaving = (cfg: ResolvedConfig, own: boolean): string => {
+  if (cfg.review !== 'agent') return DRAFTS_WAIT;
+  return own
+    ? 'approve the ones you stand behind with verbaly_approve, or set approve to save and approve at once'
+    : 'read them (verbaly_drafts), then approve the ones that hold with verbaly_approve';
+};
 
 // the line a person reads about it, the one the CLI prints
 export function lockLine(news: LockNews | undefined, root: string): string[] {

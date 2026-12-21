@@ -180,6 +180,41 @@ describe('the panel on the real server', () => {
     expect(studio.panel.targets).toEqual(['es', 'it']);
   });
 
+  // the code says something else and nobody has run extract: what ships is the code's text
+  async function codeSays(text: string): Promise<void> {
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'a.ts'), `export const a = t.id('nav.home')\`${text}\`;\n`);
+    config(['en', 'es'], { include: ['src/**/*.ts'] });
+  }
+  const home = () => studio.language('es')!.items.find((item) => item.row.key === 'nav.home')!;
+
+  it('shows the text the code says before anybody extracts it', async () => {
+    await codeSays('Leave the site');
+    await studio.refresh();
+    expect(home().row.source).toBe('Leave the site');
+    expect(home().kind).toBe('outdated');
+    expect(await studio.save('es', 'nav.home', 'Salir del sitio', 'Inicio')).toBeNull();
+    await vi.waitFor(() => expect(home().kind).toBe('ready'));
+  });
+
+  it('never calls up to date a text written next to an older source', async () => {
+    await codeSays('Home');
+    await studio.refresh();
+    await codeSays('Leave the site');
+    expect(await studio.save('es', 'nav.home', 'Portada', 'Inicio')).toBeNull();
+    await vi.waitFor(() => expect(home().row.source).toBe('Leave the site'));
+    expect(home().kind).toBe('outdated');
+  });
+
+  it('never keeps for a new source a text nobody read next to it', async () => {
+    await codeSays('Leave the site');
+    await studio.refresh();
+    await codeSays('Close the page');
+    await studio.keep('es', 'nav.home');
+    await vi.waitFor(() => expect(home().row.source).toBe('Close the page'));
+    expect(home().kind).toBe('outdated');
+  });
+
   it('says it stopped when the server goes away', async () => {
     await server.close();
     await studio.pulse();

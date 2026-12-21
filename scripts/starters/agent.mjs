@@ -9,8 +9,8 @@ import { ENV, Failure, launch, open, stop } from './read.mjs';
 const readJson = (file) => JSON.parse(readFileSync(file, 'utf8'));
 const writeJson = (file, value) => writeFileSync(file, `${JSON.stringify(value, null, 2)}\n`);
 
-function cli(dir, ...args) {
-  const result = tryRun('npx', ['--no', 'verbaly', ...args], dir, { env: ENV, timeout: 60_000 });
+function cli(dir, args, env = ENV) {
+  const result = tryRun('npx', ['--no', 'verbaly', ...args], dir, { env, timeout: 60_000 });
   if (!result.ok) throw new Failure(`verbaly ${args.join(' ')}`, result.out);
   return result.out;
 }
@@ -48,7 +48,7 @@ function exchange(dir) {
   const done = readJson(es);
   for (const [format, fill] of Object.entries(FILLED)) {
     writeJson(es, {});
-    cli(dir, 'export', '--format', format, '--missing');
+    cli(dir, ['export', '--format', format, '--missing']);
     const folder = join(dir, 'verbaly-export');
     const file = readdirSync(folder).find((name) => name.startsWith('es.'));
     const path = join(folder, file);
@@ -56,13 +56,13 @@ function exchange(dir) {
       path,
       fill(readFileSync(path, 'utf8'), (key) => done[key]),
     );
-    cli(dir, 'import', `verbaly-export/${file}`);
+    cli(dir, ['import', `verbaly-export/${file}`]);
     const lost = Object.keys(done).filter((key) => readJson(es)[key] !== done[key]);
     if (lost.length > 0) {
       const says = lost.map((key) => `${key}: "${readJson(es)[key]}", not "${done[key]}"`);
       throw new Failure(`import ${format}`, says.join('\n'));
     }
-    cli(dir, 'check');
+    cli(dir, ['check']);
     writeJson(es, done);
   }
 }
@@ -132,7 +132,7 @@ async function mcp(dir) {
   }
 }
 
-// this reads the page as the person would, and Studio keeps its address from an agent
+// the person's half: Studio keeps its address from an agent, and only a person approves here
 const PERSON = Object.fromEntries(
   Object.entries(ENV).filter(
     ([key]) => !/^(AI_AGENT|CLAUDECODE|CODEX_|GEMINI_CLI)|_AGENT$/.test(key),
@@ -175,7 +175,7 @@ export async function agent(dir) {
   exchange(dir);
   const drafts = await mcp(dir);
   await studio(dir, drafts);
-  cli(dir, 'review', '--approve', '--locale', 'es');
-  cli(dir, 'check');
+  cli(dir, ['review', '--approve', '--locale', 'es'], PERSON);
+  cli(dir, ['check']);
   return `xliff, csv and po there and back, ${drafts} drafts by the MCP server, read in Studio, approved`;
 }

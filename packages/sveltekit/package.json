@@ -48,7 +48,7 @@
   },
   "devDependencies": {
     "@sveltejs/kit": "^3.5.3",
-    "svelte": "^5.62.0",
+    "svelte": "^5.63.0",
     "verbaly": "workspace:^"
   },
   "scripts": {

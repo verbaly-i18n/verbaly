@@ -1,4 +1,4 @@
-import type { Analysis, MissedCall, StrayImport, TaggedMessage } from './analyze';
+import type { Analysis, MissedCall, SkippedText, StrayImport, TaggedMessage } from './analyze';
 import type { Scope } from './scopes';
 
 // one key, several texts: the earliest one wins everywhere, so the others render its words
@@ -107,6 +107,11 @@ export class MessageRegistry {
   // a t under another name: its texts are neither extracted nor rewritten, so they never translate
   missed(): MissedCall[] {
     return this.inOrder().flatMap((analysis) => analysis.missed);
+  }
+
+  // texts written with t or <Trans> that no catalog will ever hold
+  skipped(): SkippedText[] {
+    return this.inOrder().flatMap((analysis) => analysis.skipped ?? []);
   }
 
   // files the parser could not read: they contributed no messages and nothing else can tell

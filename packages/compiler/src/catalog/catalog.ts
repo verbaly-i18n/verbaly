@@ -4,6 +4,7 @@ import { flatten, type MessageTree } from 'verbaly';
 import { byCodeUnit, stripBom } from '../util/text';
 import type { ResolvedConfig } from '../config/config';
 import { withLineEndings } from '../util/eol';
+import { ICU_ARG } from '../util/icu';
 import { writeAtomic } from '../util/write';
 
 export type Catalog = Record<string, string>;
@@ -239,15 +240,6 @@ function shapeFor(
   const blank = previous !== undefined && Object.keys(previous).length === 0;
   if (existing !== undefined && !blank) return previous;
   return locale === cfg.sourceLocale ? undefined : readTree(cfg, cfg.sourceLocale);
-}
-
-// the same test the runtime uses, asked of the catalogs so the parser ships only where it is read
-const ICU_ARG =
-  /(^|[^{])\{\s*[a-zA-Z0-9_]+\s*,\s*(?:plural|selectordinal|select|number|date|time)\b/;
-
-// one message, for whoever has to read its braces the way the runtime will
-export function isIcu(message: string): boolean {
-  return ICU_ARG.test(message);
 }
 
 export function needsIcu(catalogs: Catalogs): boolean {

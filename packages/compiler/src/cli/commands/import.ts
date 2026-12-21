@@ -3,6 +3,8 @@ import { recordTranslations, type TranslationWrite } from '../../catalog/state';
 import { loadState, stateFile } from '../../catalog/lock';
 import type { ResolvedConfig } from '../../config/config';
 import { importCatalogs } from '../../exchange/exchange';
+import { formatRejected } from '../../gate/validate';
+import { approveAsAgent, formatAgentApproval } from '../../project/approve';
 import { extractProject } from '../../scan/extract';
 import { shippedCatalogs } from '../../scan/sync';
 import { counted } from '../../util/text';
@@ -49,13 +51,14 @@ export async function importCommand(
     process.exitCode = 1;
   }
   // a person's file clears the draft flag unless --draft, stamped with the source it carried
+  const draft = values.draft === true || values.agent === true;
   const writes: TranslationWrite[] = [];
   if (!values['dry-run']) {
     for (const [locale, keys] of Object.entries(result.imported)) {
       const catalog = catalogs[locale] ?? {};
       const seen = result.sources[locale] ?? {};
       const entries = keys.map((key) => ({ key, text: catalog[key]!, source: seen[key] }));
-      writes.push({ locale, entries, draft: values.draft === true });
+      writes.push({ locale, entries, draft });
     }
   }
   const lockBefore = stateFile(cfg);
@@ -63,20 +66,27 @@ export async function importCommand(
     if (writes.length > 0) recordTranslations(cfg, catalogs[cfg.sourceLocale] ?? {}, writes);
   };
   // a mark goes in before its text and comes off after it: cut between, nothing passes as read
-  if (values.draft) record();
+  if (draft) record();
   for (const { locale } of writes) writeCatalog(cfg, locale, catalogs[locale] ?? {});
-  if (!values.draft) record();
+  if (!draft) record();
   // said once it is on disk: a save that throws leaves no line claiming an import
   const verb = values['dry-run'] ? 'would import' : 'imported';
   for (const [locale, keys] of Object.entries(result.imported)) {
-    say(`  ${locale}: +${keys.length} ${verb}${values.draft ? ' (draft)' : ''}`);
+    say(`  ${locale}: +${keys.length} ${verb}${draft ? ' (draft)' : ''}`);
   }
   sayLockNews(cfg, lockBefore);
   for (const [locale, keys] of Object.entries(result.skipped)) {
     say(`  ${locale}: ${keys.length} already translated, kept (use --overwrite to replace)`);
   }
-  for (const [locale, keys] of Object.entries(result.rejected)) {
-    warn(`  ${locale}: ${keys.length} rejected (params/tags not preserved): ${keys.join(', ')}`);
+  for (const [locale, keys] of Object.entries(result.unfinished)) {
+    warn(
+      `  ${locale}: ${keys.length} left out, the file marks them as not translated yet: ${keys.join(', ')}`,
+    );
+  }
+  for (const [locale, reasons] of Object.entries(result.rejected)) {
+    for (const line of formatRejected(locale, reasons)) warn(`  ${line}`);
+    // what was fine is saved, and a script still has to hear that some of it was not
+    process.exitCode = 1;
   }
   for (const [locale, keys] of Object.entries(result.unknown)) {
     warn(
@@ -84,8 +94,18 @@ export async function importCommand(
     );
   }
   if (Object.keys(result.imported).length === 0) {
-    if (result.unmatched.length === 0) say('[verbaly] nothing to import ✓');
-  } else if (values.draft && !values['dry-run']) {
+    const refused = [result.rejected, result.unfinished].some((left) => Object.keys(left).length);
+    if (refused) fail('[verbaly] nothing was imported');
+    else if (result.unmatched.length === 0) say('[verbaly] nothing to import ✓');
+  } else if (values['dry-run']) {
+    return;
+  } else if (values.agent && cfg.review === 'agent') {
+    // saved and approved in one step: the project gave that permission in its config
+    for (const { locale, entries } of writes) {
+      const approval = approveAsAgent(cfg, locale, entries, registry);
+      for (const line of formatAgentApproval(locale, approval)) say(`  ${line}`);
+    }
+  } else if (draft) {
     sayDraftsNext(cfg);
   }
 }

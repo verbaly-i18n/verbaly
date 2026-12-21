@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { counted, formatWrapResult, wrapProject } from '@verbaly/compiler';
 import { z } from 'zod';
 import { reply, rootInput, writes, type ToolContext } from './shared';
@@ -10,11 +10,11 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
       title: 'Wrap hardcoded JSX text',
       description:
         'Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. Text it cannot wrap safely (a sentence split across markup, an expression rendering JSX) is listed as needing a human. A file that does not bind t is never written, because the rewrite would not compile. It comes back in blocked, with the binding this project needs there, so you can add it and run again.',
-      inputSchema: {
+      inputSchema: z.object({
         root: rootInput,
         write: z.boolean().optional().describe('Apply the rewrites instead of only reporting'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         files: z.number().describe('JSX/TSX files scanned'),
         write: z.boolean(),
         changed: z.array(z.string()).describe('Files the rewrite touched, or would touch'),
@@ -38,7 +38,7 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
             binding: z.string().describe('What to add so t is in scope, for this framework'),
           }),
         ),
-      },
+      }),
       annotations: writes(true),
     },
     ctx.guarded(async ({ root, write }) => {

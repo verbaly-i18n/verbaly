@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, renameSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -714,6 +714,21 @@ describe('doctor: what 0.67.0 learned to say, as warnings that never fail it', (
     ).toBe(true);
     // the mirror of the gate: a collision fails doctor as it fails check
     expect(result.ok).toBe(false);
+  });
+
+  it('names a text nobody can extract, and a value that is an element', async () => {
+    const code = 'export const a = t`A ${t`b`}`;\nexport const c = t`See ${<b>x</b>}`;\n';
+    const cfg = makeProject({ code, dts: false });
+    renameSync(join(cfg.root, 'src', 'app.ts'), join(cfg.root, 'src', 'app.tsx'));
+    const { entries } = await doctor(cfg);
+    const sources = entry(entries, 'sources');
+    expect(sources?.message).toContain('1 text written with t or <Trans> can never be extracted');
+    expect(sources?.message).toContain('src/app.tsx:1');
+    const messages = entries.filter((e) => e.check === 'messages');
+    expect(messages.map((e) => e.message)).toEqual([
+      expect.stringContaining('shows it as [object Object] (src/app.tsx:2'),
+    ]);
+    expect([sources, ...messages].every((e) => e?.level === 'warn')).toBe(true);
   });
 
   it('names a nameless value a translator would read as {_0}', async () => {

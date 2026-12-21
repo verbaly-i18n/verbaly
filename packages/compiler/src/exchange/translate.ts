@@ -12,7 +12,7 @@ import type { MessageRegistry } from '../scan/registry';
 import { recordTranslations } from '../catalog/state';
 import { loadState, lockNews, stateFile, type LockEntry } from '../catalog/lock';
 import { byCodeUnit, counted } from '../util/text';
-import { structureMatches } from '../gate/validate';
+import { rejection } from '../gate/validate';
 
 export interface TranslateRequest {
   sourceLocale: string;
@@ -55,6 +55,8 @@ export interface TranslateFailure {
 export interface TranslateResult {
   translated: Record<string, string[]>;
   invalid: Record<string, string[]>;
+  // by language and key, what each invalid one lost
+  reasons: Record<string, Record<string, string>>;
   pending: Record<string, string[]>;
   failed: TranslateFailure[];
 }
@@ -125,6 +127,7 @@ export async function translateCatalogs(
   const result: TranslateResult = {
     translated: emptyCatalog(),
     invalid: emptyCatalog(),
+    reasons: emptyCatalog(),
     pending: emptyCatalog(),
     failed: [],
   };
@@ -198,11 +201,14 @@ export async function translateCatalogs(
 
     for (const key of keys) {
       const text = out[key];
-      if (typeof text === 'string' && text.trim() && structureMatches(source[key]!, text)) {
-        catalog[key] = text;
+      const reason =
+        typeof text === 'string' ? rejection(source[key]!, text) : 'the provider sent no text';
+      if (reason === undefined) {
+        catalog[key] = text!;
         (result.translated[locale] ??= []).push(key);
       } else {
         (result.invalid[locale] ??= []).push(key);
+        (result.reasons[locale] ??= emptyCatalog())[key] = reason;
       }
     }
     settle(locale);
@@ -249,6 +255,8 @@ export interface WriteDraftsResult {
   written: string[];
   kept: string[];
   invalid: string[];
+  // by key, what each invalid one lost
+  reasons: Record<string, string>;
   unknown: string[];
   // this save brought verbaly.lock into being, and the file belongs in git
   lock?: LockEntry;
@@ -276,12 +284,21 @@ export function writeDrafts(
     ? shippedCatalogs(cfg, catalogs, options.registry, { newKeys: false })[cfg.sourceLocale]!
     : catalogs[cfg.sourceLocale]!;
   const current = readCatalog(cfg, locale);
-  const result: WriteDraftsResult = { written: [], kept: [], invalid: [], unknown: [] };
+  const result: WriteDraftsResult = {
+    written: [],
+    kept: [],
+    invalid: [],
+    reasons: emptyCatalog(),
+    unknown: [],
+  };
   for (const { key, text } of entries) {
     const from = own(source, key);
+    const reason = from && rejection(from, text);
     if (!from) result.unknown.push(key);
-    else if (!text.trim() || !structureMatches(from, text)) result.invalid.push(key);
-    else if (own(current, key) && !options.overwrite) result.kept.push(key);
+    else if (reason) {
+      result.invalid.push(key);
+      result.reasons[key] = reason;
+    } else if (own(current, key) && !options.overwrite) result.kept.push(key);
     else {
       current[key] = text;
       result.written.push(key);

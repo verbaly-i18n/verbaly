@@ -1,8 +1,10 @@
-import { createVerbaly } from 'verbaly';
+import { createVerbaly, parseTags } from 'verbaly';
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/scan/analyze';
+import { analyzeFile } from '../src/scan/sfc';
 import { stableKey } from '../src/util/key';
 import { transformCode } from '../src/scan/transform';
+import { wrapCode } from '../src/scan/wrap';
 
 describe('analyze', () => {
   it('extracts tagged templates', () => {
@@ -384,13 +386,59 @@ describe('analyze <Trans>', () => {
     expect(usedKeys.map((u) => u.key)).toEqual(['home.title']);
   });
 
-  it('bails on fragments and nested Trans', () => {
-    const { tagged } = analyze(
-      'const A = () => <Trans>a<></>b</Trans>; const B = () => <Trans>x<Trans>y</Trans></Trans>;',
+  it('bails on a nested Trans, and says where', () => {
+    const { tagged, skipped } = analyze(
+      'const A = 1;\nconst B = () => <Trans>x<Trans>y</Trans></Trans>;',
       'App.tsx',
     );
     expect(tagged.filter((m) => m.jsx)).toHaveLength(1); // only the inner y
     expect(tagged[0]?.message).toBe('y');
+    expect(skipped).toEqual([expect.objectContaining({ file: 'App.tsx', line: 2, why: 'trans' })]);
+  });
+
+  it('reads a fragment as what is inside it', () => {
+    const code =
+      'const A = () => <Trans>Read <>the <b>docs</b></> and <React.Fragment>go</React.Fragment></Trans>;';
+    const { tagged } = analyze(code, 'App.tsx');
+    expect(tagged[0]?.message).toBe('Read the <b>docs</b> and go');
+  });
+
+  it('names a component of a namespace by its last word, and hands the whole one over', () => {
+    const code =
+      'const A = () => <Trans>Read <UI.Link to="/a">docs</UI.Link> or <Link to="/b">more</Link><UI.Icon /></Trans>;';
+    const { tagged } = analyze(code, 'App.tsx');
+    expect(tagged[0]?.message).toBe('Read <link>docs</link> or <link2>more</link2><icon/>');
+    expect(transformCode(code, 'App.tsx')?.code).toContain(
+      'components={{ "link": <UI.Link to="/a" />, "link2": <Link to="/b" />, "icon": <UI.Icon /> }}',
+    );
+  });
+
+  it('keeps the key of a list on the element it writes', () => {
+    const code = 'const A = () => items.map((it) => <Trans key={it.id}>Hello {it.name}</Trans>);';
+    expect(analyze(code, 'App.tsx').tagged[0]?.message).toBe('Hello {name}');
+    expect(transformCode(code, 'App.tsx')?.code).toMatch(
+      /<Trans key=\{it\.id\} id="[\w-]{8}" values=\{\{ "name": it\.name \}\} \/>/,
+    );
+  });
+
+  // Proved able to fail by leaving the text as babel hands it over: <b> became bold on the page.
+  it('keeps a tag and an entity somebody wrote as text', () => {
+    const shown = (body: string): string => {
+      const { tagged } = analyze(`const A = () => <Trans>${body}</Trans>;`, 'App.tsx');
+      const v = createVerbaly({ locale: 'en', messages: { en: { m: tagged[0]!.message } } });
+      const text = v.t('m' as never, { tag: 'i', n: 3 } as never);
+      return parseTags(text)
+        .map((node) => (typeof node === 'string' ? node : `[${node.name}]`))
+        .join('');
+    };
+    expect(shown('Write &lt;b&gt;bold&lt;/b&gt; please')).toBe('Write <b>bold</b> please');
+    expect(shown('Close with &lt;br/&gt;')).toBe('Close with <br/>');
+    expect(shown('Write &lt;{tag}&gt; and &lt;/{tag}&gt;')).toBe('Write <i> and </i>');
+    expect(shown('Write &amp;lt; for it')).toBe('Write &lt; for it');
+    expect(shown("Type {'<b>'} here")).toBe('Type <b> here');
+    // what the core never reads as markup keeps the text, and with it the key, it had
+    const plain = analyze('const A = () => <Trans>{n} &lt; 5 &amp; a&lt;5</Trans>;', 'App.tsx');
+    expect(plain.tagged[0]?.message).toBe('{n} < 5 & a<5');
   });
 
   it('ignores other jsx elements', () => {
@@ -431,15 +479,20 @@ describe('analyze <Trans>', () => {
   });
 
   it('skips <Trans> with hand-written props and no id', () => {
-    const { tagged, usedKeys } = analyze('const A = () => <Trans count={n}>Hi</Trans>;', 'App.tsx');
+    const code = 'const A = () => <Trans count={n}>Hi</Trans>;';
+    const { tagged, usedKeys, skipped } = analyze(code, 'App.tsx');
     expect(tagged).toHaveLength(0);
     expect(usedKeys).toHaveLength(0);
+    expect(skipped).toEqual([expect.objectContaining({ line: 1, why: 'props' })]);
   });
 
-  it('skips <Trans> without children', () => {
-    const { tagged, usedKeys } = analyze('const A = () => <Trans></Trans>;', 'App.tsx');
-    expect(tagged).toHaveLength(0);
-    expect(usedKeys).toHaveLength(0);
+  it('skips <Trans> without children, which has no text to lose', () => {
+    for (const body of ['<Trans></Trans>', '<Trans {...rest} />', '<Trans a={1}> </Trans>']) {
+      const { tagged, usedKeys, skipped } = analyze(`const A = () => ${body};`, 'App.tsx');
+      expect(tagged).toHaveLength(0);
+      expect(usedKeys).toHaveLength(0);
+      expect(skipped).toBeUndefined();
+    }
   });
 
   it('drops empty jsx expressions', () => {
@@ -456,9 +509,15 @@ describe('analyze <Trans>', () => {
     expect(tagged[0]?.jsx?.components).toEqual([{ name: 'b', source: '<b />' }]);
   });
 
-  it('bails when a nested element contains a fragment', () => {
-    const { tagged } = analyze('const A = () => <Trans><b>x<></></b></Trans>;', 'App.tsx');
-    expect(tagged).toHaveLength(0);
+  it('marks a value that is an element, which a message cannot show', () => {
+    const marks = (code: string) =>
+      analyze(code, 'App.tsx').tagged[0]?.params.map((param) => param.element === true);
+    expect(marks('const A = () => <Trans>Read {<b>x</b>} now, {name}</Trans>;')).toEqual([
+      true,
+      false,
+    ]);
+    expect(marks('const a = t`Hi ${ok ? <b>x</b> : null}`;')).toEqual([true]);
+    expect(marks('const a = t`Hi ${name}`;')).toEqual([false]);
   });
 
   it('drops blank lines between a param and following text', () => {
@@ -684,5 +743,52 @@ describe('a t or a Trans another i18n library owns', () => {
     `import { t } from 'ttag';\nimport { useT } from '@verbaly/react';\nexport const old = () => t\`Old text\`;\nexport function New({ name }) {\n  const t = useT();\n  return <p>{t\`Hello \${name}\`}</p>;\n}\n`,
   ])('judges each t by the component it is in when one file holds both: %#', (code) => {
     expect(analyze(code, 'a.tsx').tagged.map((entry) => entry.message)).toEqual(['Hello {name}']);
+  });
+});
+
+describe('syntax a source file may hold', () => {
+  const texts = (code: string, file = 'a.ts') => analyze(code, file).tagged.map((m) => m.message);
+
+  it('reads the decorators of every library, and an accessor', () => {
+    expect(texts('@customElement("a") class A { @property() m = t`Hi`; }')).toEqual(['Hi']);
+    expect(texts('class A { constructor(@Inject() b: B) { t`Hi`; } }')).toEqual(['Hi']);
+    expect(texts('class A { @state() accessor x = t`Hi`; }')).toEqual(['Hi']);
+    expect(texts('export @dec class A { m = t`Hi`; }')).toEqual(['Hi']);
+    expect(texts('@Component({}) export class A { m = t`Hi`; }')).toEqual(['Hi']);
+  });
+
+  it('reads an import that waits, and one of a phase', () => {
+    expect(texts('import defer * as ns from "x"; const m = t`Hi`;')).toEqual(['Hi']);
+    expect(texts('import source mod from "x.wasm"; const m = t`Hi`;')).toEqual(['Hi']);
+  });
+
+  it('says what the first reading could not take, not what the second one said', () => {
+    expect(() => analyze('@dec class { t`Hi`', 'a.ts')).toThrow();
+    const { parseError } = analyzeFile('const a = ;', 'a.ts');
+    expect(parseError).toMatch(/Unexpected token/);
+  });
+
+  it('wrap reads the same files', () => {
+    const code = '@dec class A { render() { return <p>Hello there</p>; } }';
+    expect(wrapCode(code, 'a.tsx').wrapped.map((entry) => entry.text)).toEqual(['Hello there']);
+  });
+});
+
+describe('a text that cannot be extracted', () => {
+  it('is named with its line when another t is inside it', () => {
+    const code = 'const a = 1;\nconst b = t`Hello ${ok ? t`Ana` : t`Bob`}, bye`;';
+    const { tagged, skipped } = analyze(code, 'a.ts');
+    expect(tagged.map((m) => m.message)).toEqual(['Ana', 'Bob']);
+    expect(skipped).toEqual([expect.objectContaining({ file: 'a.ts', line: 2, why: 'nested' })]);
+    const inTrans = analyze('const A = () => <Trans>Hi {t`you`}</Trans>;', 'a.tsx');
+    expect(inTrans.skipped).toEqual([expect.objectContaining({ why: 'nested' })]);
+  });
+
+  it('is reported by a component of one file at its own line', () => {
+    const vue =
+      '<script setup>\nconst a = 1;\n</script>\n<template>\n  <p>{{ t`A ${t`b`}` }}</p>\n</template>\n';
+    expect(analyzeFile(vue, 'a.vue').skipped).toEqual([
+      expect.objectContaining({ line: 5, why: 'nested' }),
+    ]);
   });
 });

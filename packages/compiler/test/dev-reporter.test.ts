@@ -48,17 +48,21 @@ describe('DevReporter.sync: everything one dev write-back says', () => {
     expect(first.lines[0]).not.toBe(edit.lines[0]);
   });
 
-  it('says a collision, a t under another name and the lock, each once', () => {
+  it('says what is wrong in the code and the lock, each once', () => {
     const { lines, dev } = reporter();
     const findings: Finding[] = [
       { kind: 'collision', key: 'k', sites: [site, { ...site, line: 9, message: 'Other' }] },
       { kind: 'renamed', name: 'tr', file: site.file, line: 4 },
+      { kind: 'skipped', file: site.file, line: 6, why: 'nested' },
+      { kind: 'element', params: ['_0'], site },
       { kind: 'lock', file: join(cfg.root, 'verbaly.lock') },
     ];
     dev.sync(cfg, result({ findings }), () => undefined);
     dev.sync(cfg, result({ findings }), () => undefined);
-    expect(lines).toHaveLength(3);
+    expect(lines).toHaveLength(5);
     expect(lines.join('\n')).toContain('verbaly.lock');
+    expect(lines.join('\n')).toContain('src/app.ts:6: a text that has another t inside is never');
+    expect(lines.join('\n')).toContain('{_0} in "Hello" is JSX, which a message shows as');
   });
 
   it('says the translations written for an older source text, from the state the run saved', () => {

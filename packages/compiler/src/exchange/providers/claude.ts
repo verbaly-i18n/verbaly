@@ -9,10 +9,12 @@ export interface ClaudeProviderOptions {
 }
 
 // balanced default for translation: the current Sonnet, at the price of the one before it
-const DEFAULT_MODEL = 'claude-sonnet-5-5';
+const DEFAULT_MODEL = 'claude-sonnet-5-6';
 
 // the models that take fallbacks "default": a batch one declines is answered by another model
 const FALLBACK_MODELS = new Set([
+  'claude-sonnet-5-6',
+  'claude-opus-5-6',
   'claude-sonnet-5-5',
   'claude-opus-5-5',
   'claude-opus-5',
@@ -21,11 +23,19 @@ const FALLBACK_MODELS = new Set([
 ]);
 const FALLBACK_BETA = 'server-side-fallback-2026-07-01';
 
-// the least thinking each model takes: disabled is a 400 on the newest, and the oldest never think
-export function thinkingFor(model: string): { type: 'between_tools' | 'disabled' } | undefined {
-  if (model === 'claude-sonnet-5-5') return { type: 'between_tools' };
-  if (model === 'claude-sonnet-5' || model === 'claude-opus-5') return { type: 'disabled' };
-  return undefined;
+interface LeastThinking {
+  thinking?: { type: 'between_tools' | 'disabled' };
+  effort?: 'low';
+}
+
+const OFF = new Set(['claude-sonnet-5', 'claude-opus-5', 'claude-haiku-5-5']);
+const ALWAYS_THINKS = new Set(['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-opus-5-5']);
+
+// the least thinking each model takes: a setting one of them does not know is a 400
+export function leastThinking(model: string): LeastThinking {
+  if (model === 'claude-sonnet-5-5') return { thinking: { type: 'between_tools' } };
+  if (OFF.has(model)) return { thinking: { type: 'disabled' } };
+  return ALWAYS_THINKS.has(model) ? { effort: 'low' } : {};
 }
 
 const SYSTEM = `You translate UI strings for the Verbaly i18n library.
@@ -47,7 +57,7 @@ export function claudeProvider(options: ClaudeProviderOptions = {}): TranslatePr
       (Anthropic) => new Anthropic(options.apiKey ? { apiKey: options.apiKey } : {}),
     );
     const model = options.model ?? DEFAULT_MODEL;
-    const thinking = thinkingFor(model);
+    const { thinking, effort } = leastThinking(model);
     const response = await (
       await client
     ).beta.messages.create({
@@ -57,7 +67,7 @@ export function claudeProvider(options: ClaudeProviderOptions = {}): TranslatePr
       ...(FALLBACK_MODELS.has(model) && { betas: [FALLBACK_BETA], fallbacks: 'default' as const }),
       system: systemPrompt(request.instructions),
       messages: [{ role: 'user', content: buildPrompt(request) }],
-      output_config: { format: batchFormat(request) },
+      output_config: { format: batchFormat(request), ...(effort && { effort }) },
     });
     const batch = counted(Object.keys(request.messages).length, 'message');
     if (response.stop_reason === 'max_tokens') {
@@ -77,6 +87,8 @@ export function claudeProvider(options: ClaudeProviderOptions = {}): TranslatePr
     }
     const text = response.content.find((block) => block.type === 'text')?.text ?? '{}';
     try {
+      // half of the keys can still parse: the API says so in a stop reason its older types lack
+      if ((response.stop_reason as string) === 'schema_enforcement_failed') throw new Error(text);
       return JSON.parse(text) as Record<string, string>;
     } catch (error) {
       throw new Error('[verbaly] the model did not answer with the JSON object it was asked for', {

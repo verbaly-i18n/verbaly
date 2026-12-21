@@ -273,7 +273,8 @@ describe('init: what it tells a coding agent', () => {
     const text = read(root, 'AGENTS.md');
     expect(text.startsWith('# My app\n\nUse tabs.\n\n## Translations (Verbaly)\n\n- ')).toBe(true);
     expect(text).toContain('`i18n/es.json`');
-    expect(text).toContain('Never run `verbaly review --approve`');
+    expect(text).toContain('A person approves drafts');
+    expect(text).toContain('`npx verbaly import <file> --agent`');
     expect(text.endsWith('https://verbaly.dev/llms.txt\n')).toBe(true);
     // the file already says it, so the skill is not offered on top
     expect(result.next.join(' ')).not.toContain(SKILL);

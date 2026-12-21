@@ -39,14 +39,15 @@ npx verbaly translate      # fill missing translations via Claude (or your provi
 npx verbaly review [keys]  # drafts and outdated translations with their texts, --approve accepts them
 npx verbaly studio         # review the same catalogs in your browser
 npx verbaly export         # translator files (XLIFF 2.0, CSV, gettext PO) or mobile resources (Android, iOS)
-npx verbaly import <files> # fill catalogs back from translated XLIFF/CSV/PO files
+npx verbaly import <files> # fill catalogs back from translated XLIFF/CSV/PO files, --agent when an agent wrote them
 npx verbaly pseudo         # generate a pseudo-locale catalog for i18n QA (en-XA)
 npx verbaly render         # pre-fill data-verbaly HTML per locale (SSG, kills the FOUC)
+npx verbaly --version      # the version of this command, for a bug report
 ```
 
 Reads `verbaly.config.{js,mjs,ts,mts,json}` (a TypeScript config is read as written, including imports without an extension, and needs nothing installed for it). Generates `locales/<locale>.json` (portable JSON, flat or nested, whichever the file already is) and the TypeScript types of your messages, [where your framework looks for them](#-typed-keys-and-where-the-types-live).
 
-`--locales es,pt` narrows a command to those languages. It picks among the ones the project has: a language it does not have is an error that lists them and says how to start a new one, so a typo never reads as a language with nothing to do.
+`--locales es,pt` narrows a command to those languages. It picks among the ones the project has: a language it does not have is an error that lists them and says how to start a new one, so a typo never reads as a language with nothing to do. A list with none in it, which is what an empty variable in a script gives, is an error too.
 
 ## 🚦 The gate: `check` in CI, a report in every build
 
@@ -60,16 +61,17 @@ Reads `verbaly.config.{js,mjs,ts,mts,json}` (a TypeScript config is read as writ
 
 **Can the translation render what the source renders?** Presence is not correctness. These fail too, each with the reason in plain words:
 
-| The translation…                        | Why it fails                                   |
-| --------------------------------------- | ---------------------------------------------- |
-| lost a `{param}`, or renamed it         | the value never reaches the text               |
-| lost an `<em>` (or gained one)          | the emphasis, code or link marker is gone      |
-| turned a plural block into plain text   | one form for every count                       |
-| has a plural block with no `other` case | every count it does not list renders **empty** |
+| The translation…                        | Why it fails                                         |
+| --------------------------------------- | ---------------------------------------------------- |
+| lost a `{param}`, or renamed it         | the value never reaches the text                     |
+| lost an `<em>` (or gained one)          | the emphasis, code or link marker is gone            |
+| turned a plural block into plain text   | one form for every count                             |
+| has a plural block with no `other` case | every count it does not list renders **empty**       |
+| shows an amount in another currency     | nobody converted it, so the page shows another price |
 
-Two more are reported as **warnings** and keep the exit code at 0, because the text still renders: a plural set missing forms the target language needs (Polish or Arabic want more than English), and a dropped `=0` style case that now falls back to `other`.
+Three more are reported as **warnings** and keep the exit code at 0, because the text still renders: a plural set missing forms the target language needs (Polish or Arabic want more than English), a dropped `=0` style case that now falls back to `other`, and a format the translation lost or changed (`date/long` against `date/short`). A format Verbaly does not know (`{d:date/shrt}`, `{n:curency/EUR}`) is a warning too, said once, where it was written.
 
-A third warning is a key that **only a translation has**. It never fails the build either, and the report says which case it is: your code reads it, so the source language shows the raw key there, or nothing reads it and it is dead weight in that language's download (`extract --prune` drops it).
+Another warning is a key that **only a translation has**. It never fails the build either, and the report says which case it is: your code reads it, so the source language shows the raw key there, or nothing reads it and it is dead weight in that language's download (`extract --prune` drops it).
 
 Two more warnings name things that used to happen in silence, each with the file and line to go to:
 
@@ -183,13 +185,13 @@ In CI, write the types before you check them, since a fresh clone has none: `npx
 
 ## 🚚 Coming from i18next
 
-`npx verbaly init` keeps the catalogs a project already has: it points the config at `src/locales`, or wherever they are, instead of starting a second set, and its next steps name `migrate` when your dependencies have i18next. `npx verbaly migrate` reports what it would change in those catalogs, and `--write` applies it: `{{name}}` becomes `{name}`, and a brace i18next showed as text is doubled, so it stays text. A format, an unescape or a nesting is left to you, each with its reason, and every run lists the ones still waiting. `verbaly.lock` remembers which languages were converted, so a later run, like `--plurals` to merge `_one` and `_other` into one message, never reads them as i18next again.
+`npx verbaly init` keeps the catalogs a project already has: it points the config at `src/locales`, or wherever they are, instead of starting a second set, and its next steps name `migrate` when your dependencies have i18next. `npx verbaly migrate` reports what it would change in those catalogs, and `--write` applies it: `{{name}}` becomes `{name}`, and a brace i18next showed as text is doubled, so it stays text. With `--plurals`, `_one` and `_other` become one message, the forms of an ordinal (`key_ordinal_one`) become an ICU ordinal under `key_ordinal`, and `_zero` stays the text of a count of 0. A format, an unescape or a nesting is left to you, each with its reason, and so is what vue-i18n writes outside a block (`one car | {count} cars`, `@:key`, `{0}`) or an ICU style Verbaly does not have (`::currency/EUR`): every run lists the ones still waiting. `verbaly.lock` remembers which languages were converted, so a later run, like `--plurals` to merge `_one` and `_other` into one message, never reads them as i18next again.
 
 While i18next still serves some screens, give it `interpolation: { prefix: '{', suffix: '}' }` and both libraries read the converted files. A `t` or a `Trans` a component still takes from react-i18next, next-i18next, next-translate, ttag or Lingui is left exactly as written, so you can move one component at a time.
 
 ## 🤖 Machine translation
 
-`verbaly translate` fills the `""` holes `check` reports. The default provider uses Claude via the official SDK; install it as a dev dependency (translation is a build-time step, not an app runtime dependency): `pnpm add -D @anthropic-ai/sdk` (or `npm i -D`), plus `ANTHROPIC_API_KEY`. Default model is `claude-sonnet-5-5` (balanced quality/cost); override with `translate.model` in config or `--model <id>`. Each model is asked for the least thinking it accepts, so any current Claude model works there, and on the models that support it a batch the model declines is answered by Anthropic's recommended fallback model instead of coming back untranslated. Placeholders, variants and tags are validated after translation: anything not preserved verbatim stays `""` so `check` keeps failing.
+`verbaly translate` fills the `""` holes `check` reports. The default provider uses Claude via the official SDK; install it as a dev dependency (translation is a build-time step, not an app runtime dependency): `pnpm add -D @anthropic-ai/sdk` (or `npm i -D`), plus `ANTHROPIC_API_KEY`. Default model is `claude-sonnet-5-6` (balanced quality/cost); override with `translate.model` in config or `--model <id>`. Each model is asked for the least thinking it accepts, so any current Claude model works there, and on the models that support it a batch the model declines is answered by Anthropic's recommended fallback model instead of coming back untranslated. Placeholders, variants and tags are validated after translation: anything not preserved verbatim stays `""` so `check` keeps failing.
 
 Long runs survive the network. Batches go out in parallel (`translate.concurrency`, default 4), a transient failure is retried (`translate.retries`, default 2), and a batch that still does not answer is reported with its keys while every batch that did answer is written: re-running asks only for what is left.
 
@@ -220,7 +222,7 @@ export default {
 };
 ```
 
-Your agent then reads each draft again and approves the ones it stands behind, with the MCP tool `verbaly_approve` or with `npx verbaly review <keys> --locale es --approve --agent`. It always names the keys. The doubtful ones are its decision too: a number, a link or a `<code>` that changed, one source text translated two ways, or a translation written for an older text. It approves what holds, writes again what does not, and tells you which it approved over a doubt and why. A translation that cannot render is never approved: it writes it again. An approved text is still marked in `verbaly.lock` as one no person has read, with a fingerprint of the words that were approved, so writing it again or editing the catalog by hand asks for a new approval. `status` and Studio count those apart, `check --drafts` accepts them, and taking the line out sends every one of them back to wait for a person.
+You say it once, and from then on nothing waits for you. Your agent saves and approves what it writes in one step (`approve: true` in the MCP tool `verbaly_write_drafts`, or `npx verbaly import es.csv --agent`), and `npx verbaly review --approve` approves what was already waiting. Verbaly knows when a coding agent runs that command and signs as an agent; in a project without the line, it refuses and says how to give the permission. The doubtful ones are its decision too: a number, a link or a `<code>` that changed, one source text translated two ways, or a translation written for an older text. It approves what holds, writes again what does not, and tells you which it approved over a doubt and why. A translation that cannot render is never approved: it writes it again. An approved text is still marked in `verbaly.lock` as one no person has read, with a fingerprint of the words that were approved, so writing it again or editing the catalog by hand asks for a new approval. `status` and Studio count those apart, `check --drafts` accepts them, and taking the line out sends every one of them back to wait for a person.
 
 Plug your own provider in `verbaly.config.ts`. In TypeScript, `TranslateProvider` types it for you:
 
@@ -301,7 +303,9 @@ npx verbaly export --format po        # gettext PO (msgctxt = key, works with an
 npx verbaly import verbaly-export/es.xlf   # fill the catalog back
 ```
 
-`export` writes one file per target locale with the source text alongside the current translation (`--missing` exports only the untranslated entries). Every entry carries **where the text lives in your source** (XLIFF `location` notes, a `location` column in CSV, `#:` comments in PO), so translators and TMS tools see the context instead of guessing it. In XLIFF, `{params}` and rich tags travel as **protected inline codes with semantic ids** (`<ph id="name"/>`, `<pc id="em">`), so TMS editors show them as untouchable chips instead of editable raw syntax. `import` reads XLIFF 2.0/1.2, CSV or PO back (PO entries flagged `fuzzy` count as untranslated, and a CSV a spreadsheet saved with semicolons or tabs reads like one with commas) and **validates every entry like `translate` does**: a translation that drops a `{param}`, a variant block or an `<em>` tag is rejected and reported, so a translator's typo can't break your UI. Existing translations are kept unless `--overwrite`; `--dry-run` previews everything.
+`export` writes one file per target locale with the source text alongside the current translation (`--missing` exports only the untranslated entries). Every entry carries **where the text lives in your source** (XLIFF `location` notes, a `location` column in CSV, `#:` comments in PO), so translators and TMS tools see the context instead of guessing it. In XLIFF, `{params}` and rich tags travel as **protected inline codes with semantic ids** (`<ph id="name"/>`, `<pc id="em">`), so TMS editors show them as untouchable chips instead of editable raw syntax. `import` reads XLIFF 2.0/1.2, CSV or PO back (PO entries flagged `fuzzy` count as untranslated, and a CSV a spreadsheet saved with semicolons or tabs reads like one with commas) and **validates every entry like `translate` does**: a translation that drops a `{param}`, a variant block or an `<em>` tag is rejected, with what it lost, so a translator's typo can't break your UI. What was fine is saved, and the command exits 1 so a script hears about the rest. Existing translations are kept unless `--overwrite`; `--dry-run` previews everything.
+
+**A file comes back changed, and `import` reads it as it means.** A tool may split a text into segments, which are joined again in their order; its translation memory suggestions are never taken for the translation; and a text the file marks as not translated yet, with the source copied into it, is left out and named. A file that is not UTF-8 stops the import instead of losing its accents. The CSV `export` writes opens with its accents in Excel, which keeps them if you save it in place.
 
 A file names its language the way its tool writes it, so `import` reads that name as one of your locales: gettext's `pt_BR` (or a `PT-br`) fills the `pt-BR` you have. A file for a new language starts its catalog, under the tag's proper spelling, unless your config lists its `locales`: then a language outside that list is skipped with a warning and exit code 1, because the app would never load it. Add the locale to the list first, or pass `--locale`.
 
@@ -368,7 +372,7 @@ verbaly.addMessages(locale, extra.default);
 
 ## 🔍 Pseudo-localization
 
-`verbaly pseudo` fills a QA catalog (`en-XA` by default, `--locale <id>` to change) from the source: accented letters, `⟦…⟧` markers and ~33% length padding reveal hardcoded strings, clipped layouts and concatenation bugs. Params, variant blocks and tags survive verbatim, with the same structural validation as `translate`.
+`verbaly pseudo` fills a QA catalog (`en-XA` by default, `--locale <id>` to change, never a language with translations in it) from the source: accented letters, `⟦…⟧` markers and ~33% length padding reveal hardcoded strings, clipped layouts and concatenation bugs. Params, variant blocks and tags survive verbatim, with the same structural validation as `translate`.
 
 📖 Docs: **https://verbaly.dev/docs/reference/cli**
 
@@ -397,7 +401,7 @@ The package exports two layers, and **nothing else is public**. Anything you can
 | Coverage            | `status` `formatStatusResult` `counted` · types `StatusResult` `LocaleStatus`                                                                                                                                                                                                                                                                               |
 | Review state        | `loadDrafts` `saveDrafts` `markDrafts` `clearDrafts` `effectiveDrafts` `unreadDrafts` `loadState` `saveState` `readState` `parseState` `updateState` `recordTranslations` `outdatedTranslations` `STATE_FILE` · types `Drafts` `UnreadDrafts` `AgentApprovals` `State` `Fingerprints` `TranslationWrite`                                                    |
 | An agent's approval | `approveAsAgent` `formatAgentApproval` `draftDoubts` `triageLocale` · types `AgentApproval` `AgentRead` `HeldDraft` `TriageResult` `TriageReason` `TriageSignal`                                                                                                                                                                                            |
-| Translation         | `translateProject` `writeDrafts` `resolveProvider` `formatTranslateFailures` · types `TranslateProjectOptions` `TranslateProjectResult` `DraftEntry` `WriteDraftsResult`                                                                                                                                                                                    |
+| Translation         | `translateProject` `writeDrafts` `resolveProvider` `formatTranslateFailures` `formatRejected` · types `TranslateProjectOptions` `TranslateProjectResult` `DraftEntry` `WriteDraftsResult`                                                                                                                                                                   |
 | Diagnosis           | `doctor` `formatDoctorEntry` `formatDoctorHealth` · types `DoctorResult` `DoctorEntry`                                                                                                                                                                                                                                                                      |
 | Onboarding          | `wrapProject` `formatWrapResult` · types `WrapResult` `WrapEntry` `WrapSkip` `WrapBlocked` `WrapOptions`                                                                                                                                                                                                                                                    |
 | Static rendering    | `renderSite` `formatRenderWarnings` · types `RenderSiteOptions` `RenderSiteResult`                                                                                                                                                                                                                                                                          |

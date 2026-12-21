@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import {
   extractProject,
   formatStatusResult,
@@ -16,8 +16,8 @@ export function registerStatus(server: McpServer, ctx: ToolContext): void {
       title: 'Translation coverage',
       description:
         'Translation coverage of the Verbaly project as numbers per locale: total messages, translated, machine translations awaiting review (drafts), the ones an agent approved (approvedByAgent), broken, and translations written for an older source text (outdated). It scans the source like verbaly_extract but writes nothing. Read-only. For the entries behind the numbers, use verbaly_missing (what is missing or broken) or verbaly_drafts (each draft with its source text).',
-      inputSchema: { root: rootInput },
-      outputSchema: {
+      inputSchema: z.object({ root: rootInput }),
+      outputSchema: z.object({
         messages: z.number().describe('Messages the project has, source catalog plus code'),
         source: z.string().describe('Source locale'),
         locales: z.array(
@@ -41,7 +41,7 @@ export function registerStatus(server: McpServer, ctx: ToolContext): void {
           .string()
           .optional()
           .describe('The state file could not be read, so drafts and outdated are counted as zero'),
-      },
+      }),
       annotations: READS,
     },
     ctx.guarded(async ({ root }) => {

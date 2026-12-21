@@ -7,7 +7,7 @@ import { parseCsv, toCsv } from './csv';
 import { parsePo, toPo } from './po';
 import { parseXliff, toXliff } from './xliff';
 import { isLocaleTag, projectLocale, suggestTag } from '../util/tag';
-import { isPlainText, structureMatches } from '../gate/validate';
+import { isPlainText, rejection } from '../gate/validate';
 
 export type ExchangeFormat = 'xliff' | 'csv' | 'po';
 export type MobileFormat = 'android-xml' | 'ios-strings';
@@ -48,9 +48,12 @@ export interface ImportOptions {
 
 export interface ImportResult {
   imported: Record<string, string[]>;
-  rejected: Record<string, string[]>;
+  // by language and key, what each one lost
+  rejected: Record<string, Record<string, string>>;
   skipped: Record<string, string[]>;
   unknown: Record<string, string[]>;
+  // the file has some text and says itself that it is not a finished translation
+  unfinished: Record<string, string[]>;
   unmatched: { file: string; locale: string; reason: 'undeclared' | 'invalid' }[];
   mapped: { file: string; from: string; to: string }[];
   sources: Record<string, Record<string, string>>;
@@ -159,6 +162,7 @@ export function importCatalogs(
     rejected: emptyCatalog(),
     skipped: emptyCatalog(),
     unknown: emptyCatalog(),
+    unfinished: emptyCatalog(),
     unmatched: [],
     mapped: [],
     sources: emptyCatalog(),
@@ -190,6 +194,7 @@ export function importCatalogs(
     }
     if (locale !== detected) result.mapped.push({ file, from: detected, to: locale });
     const catalog = (catalogs[locale] ??= emptyCatalog());
+    for (const key of parsed.unfinished ?? []) (result.unfinished[locale] ??= []).push(key);
     for (const [key, text] of Object.entries(parsed.entries)) {
       if (!text.trim()) continue;
       const from = own(source, key);
@@ -201,8 +206,9 @@ export function importCatalogs(
         (result.skipped[locale] ??= []).push(key);
         continue;
       }
-      if (!structureMatches(from, text)) {
-        (result.rejected[locale] ??= []).push(key);
+      const reason = rejection(from, text);
+      if (reason) {
+        (result.rejected[locale] ??= emptyCatalog())[key] = reason;
         continue;
       }
       if (!options.dryRun) catalog[key] = text;
@@ -226,17 +232,31 @@ interface ParsedFile {
   entries: Record<string, string>;
   // the source text the translator saw, when the format carries one
   sources: Record<string, string>;
+  unfinished?: string[];
+}
+
+// bytes read as the wrong encoding are lost for good in the catalog, so this stops instead
+function decode(bytes: Uint8Array, file: string): string {
+  const utf16 = bytes[0] === 0xff && bytes[1] === 0xfe;
+  try {
+    return new TextDecoder(utf16 ? 'utf-16le' : 'utf-8', { fatal: true }).decode(bytes);
+  } catch {
+    const how = /\.csv$/i.test(file) ? 'in Excel, save it as "CSV UTF-8"; elsewhere, ' : '';
+    throw new Error(
+      `[verbaly] ${file} is not UTF-8, so its accents would be lost and nothing was imported\n    fix: ${how}save it again with the encoding UTF-8`,
+    );
+  }
 }
 
 export function parseExchangeFile(file: string, localeOverride?: string): ParsedFile {
-  const content = readFileSync(file, 'utf8');
+  const content = decode(readFileSync(file), file);
   if (/\.(xlf|xliff)$/i.test(file)) {
     const parsed = parseXliff(content);
     const locale = localeOverride ?? parsed.locale;
     if (!locale) {
       throw new Error(`[verbaly] ${file} has no trgLang/target-language, pass --locale <id>`);
     }
-    return { locale, entries: parsed.entries, sources: parsed.sources };
+    return { ...parsed, locale };
   }
   if (/\.csv$/i.test(file)) {
     const locale = localeOverride ?? basename(file).replace(/\.csv$/i, '');

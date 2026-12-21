@@ -401,7 +401,8 @@ export class Studio {
 
   // null is saved; `clash` is a text somebody else wrote first, and the row now shows it
   async save(locale: string, key: string, text: string, was: string): Promise<string | null> {
-    const answer = await this.#write(() => this.#api.save(locale, key, text, was));
+    const source = this.item(key, locale)?.row.source;
+    const answer = await this.#write(() => this.#api.save(locale, key, text, was, source));
     const cell = this.cell(locale, key);
     if (!answer.value) {
       if (answer.now !== undefined && cell) {
@@ -438,11 +439,12 @@ export class Studio {
     const texts = (kind: (item: Item) => boolean) =>
       Object.fromEntries(items.filter(kind).map(({ row, cell }) => [row.key, cell.text]));
     const old = texts((item) => item.kind === 'outdated');
+    const sources = Object.fromEntries(items.map(({ row }) => [row.key, row.source]));
     const read = texts(({ kind }) => kind === 'look' || kind === 'unread' || kind === 'agent');
     for (const { cell } of items) keptCell(cell);
 
     const [kept, approved] = await this.#write(async () => [
-      Object.keys(old).length ? await this.#api.keep(locale, old) : undefined,
+      Object.keys(old).length ? await this.#api.keep(locale, old, sources) : undefined,
       Object.keys(read).length ? await this.#api.approve(locale, read) : undefined,
     ]);
     const done = [...(kept?.value?.keys ?? []), ...(approved?.value?.keys ?? [])];
@@ -465,7 +467,8 @@ export class Studio {
     const item = this.item(key, locale);
     if (!item) return;
     const texts = { [key]: item.cell.text };
-    const { value, error } = await this.#write(() => this.#api.keep(locale, texts));
+    const sources = { [key]: item.row.source };
+    const { value, error } = await this.#write(() => this.#api.keep(locale, texts, sources));
     if (!value) return this.fail(error ?? '');
     if (!value.keys.length) return this.fail(EDIT.moved);
     keptCell(item.cell);

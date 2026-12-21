@@ -76,6 +76,8 @@ export async function writeMessage(
   key: string,
   text: string,
   was?: string,
+  // the source text it was written next to: the code may say another one by now
+  from?: string,
 ): Promise<WriteMessageResult> {
   targetOf(cfg, locale);
   // the review state is written after the catalog: an unreadable one stops the save before it
@@ -103,7 +105,8 @@ export async function writeMessage(
   sameAsRead(catalog, locale, key, was);
   const undo = held(cfg, catalog, locale, key);
   writeCatalog(cfg, locale, { ...catalog, [key]: value });
-  recordTranslations(cfg, source, [{ locale, entries: [{ key, text: value }], draft: false }]);
+  const read = { ...source, [key]: from ?? source[key]! };
+  recordTranslations(cfg, read, [{ locale, entries: [{ key, text: value }], draft: false }]);
   return { locale, key, text: value, clearedDraft: undo.draft, undo };
 }
 
@@ -183,6 +186,8 @@ export async function keepOutdated(
   locale: string,
   keys: string[],
   texts?: Record<string, string>,
+  // the source texts they were read next to, by key
+  sources?: Record<string, string>,
 ): Promise<KeepResult> {
   targetOf(cfg, locale);
   const catalogs = {
@@ -194,15 +199,17 @@ export async function keepOutdated(
   // asked again here: the panel may be older than the last extract or the last save
   const state = loadState(cfg);
   const asked = new Set(stillRead(cfg, locale, keys, texts));
+  const source = shipped[cfg.sourceLocale]!;
+  const moved = (key: string): boolean => (own(sources, key) ?? source[key]) !== source[key];
   const kept = outdatedTranslations(cfg, shipped, state.fingerprints)
-    .filter((entry) => entry.locale === locale && asked.has(entry.key))
+    .filter((entry) => entry.locale === locale && asked.has(entry.key) && !moved(entry.key))
     .map((entry) => entry.key);
   const stamps: Record<string, string> = Object.create(null);
   for (const key of kept) stamps[key] = state.fingerprints[locale]![key]!;
   const drafts = (state.drafts[locale] ?? []).filter((key) => Object.hasOwn(stamps, key));
   const approved = approvalsOf(state, locale, drafts);
   const entries = kept.map((key) => ({ key, text: shipped[locale]![key]! }));
-  recordTranslations(cfg, shipped[cfg.sourceLocale]!, [{ locale, entries, draft: false }]);
+  recordTranslations(cfg, source, [{ locale, entries, draft: false }]);
   return { locale, keys: kept, undo: { stamps, drafts, approved } };
 }
 

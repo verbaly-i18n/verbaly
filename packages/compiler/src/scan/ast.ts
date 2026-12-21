@@ -1,3 +1,4 @@
+import { parse, type ParserPlugin } from '@babel/parser';
 import type * as babel from '@babel/types';
 
 // the parser sets start and end on every node: babel's types leave them optional for built ones
@@ -11,6 +12,36 @@ export type AstNode = Parsed<babel.Node>;
 
 // the node of one type, which is what a check of node.type leaves
 export type NodeOf<T extends AstNode['type']> = Extract<AstNode, { type: T }>;
+
+// what a source file may hold beyond TypeScript, whatever library or proposal it comes from
+const SYNTAX: ParserPlugin[] = [
+  'typescript',
+  'decoratorAutoAccessors',
+  'deferredImportEvaluation',
+  'sourcePhaseImports',
+];
+
+// the one way a script is read; it throws what babel says of a file it cannot read
+export function parseModule(code: string, jsx: boolean): NodeOf<'File'> {
+  const read = (decorators: ParserPlugin): NodeOf<'File'> =>
+    parse(code, {
+      sourceType: 'module',
+      errorRecovery: true,
+      plugins: [...SYNTAX, decorators, ...(jsx ? (['jsx'] as const) : [])],
+    }) as NodeOf<'File'>;
+  try {
+    // the decorators Angular, Nest, Lit and MobX write, on a parameter too
+    return read('decorators-legacy');
+  } catch (error) {
+    // export @dec class exists only in the newer ones, which have no decorator on a parameter
+    if (!code.includes('@')) throw error;
+    try {
+      return read('decorators');
+    } catch {
+      throw error;
+    }
+  }
+}
 
 const SKIP_KEYS = new Set(['loc', 'leadingComments', 'trailingComments', 'innerComments', 'extra']);
 

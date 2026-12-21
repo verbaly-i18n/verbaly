@@ -176,7 +176,7 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
       .then((mod) => {
         loaded.add(loc);
         inFlight.delete(loc);
-        addMessages(loc, 'default' in mod ? (mod.default as MessageTree) : (mod as MessageTree));
+        addMessages(loc, (typeof mod.default === 'object' ? mod.default : mod) as MessageTree);
       })
       .catch((error: unknown) => {
         inFlight.delete(loc);

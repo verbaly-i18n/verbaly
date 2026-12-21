@@ -125,6 +125,8 @@ function choose(instance: Verbaly, locale: string): void {
 
 function trackVersion<D extends DictionaryInput>(instance: Verbaly<D>): ShallowRef<number> {
   const version = shallowRef(instance.version);
+  // a server renders once and Vue never closes its scopes: the shared instance would keep them all
+  if (typeof document === 'undefined') return version;
   onScopeDispose(
     instance.subscribe(() => {
       version.value = instance.version;

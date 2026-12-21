@@ -334,3 +334,93 @@ describe('inlineBlock', () => {
     );
   });
 });
+
+describe('the formats of a translation', () => {
+  const pair = (source: string, translated: string) => validatePair(source, translated);
+
+  it('errors when it shows the amount in another currency', () => {
+    expect(errors(pair('Total: {n:currency/EUR}', 'Total: {n:currency/USD}'))).toEqual([
+      'the translation shows {n} in USD, and the source in EUR',
+    ]);
+    // inside a variant too, where the page reads it just the same
+    const source = '{c | one: # item, {n:currency/EUR} | other: # items, {n:currency/EUR}}';
+    expect(errors(pair(source, source.replace(/EUR\}\}$/, 'USD}}')))).toEqual([
+      'the translation shows {n} in USD, and the source in EUR',
+    ]);
+    expect(pair('{n:currency/EUR}', '{n:currency/eur}')).toEqual([]);
+  });
+
+  it('takes each currency of a message that shows more than one', () => {
+    const source = '{r | us: {n:currency/USD} | other: {n:currency/EUR}}';
+    expect(pair(source, source)).toEqual([]);
+    expect(errors(pair(source, source.replace('USD', 'MXN')))).toEqual([
+      'the translation shows {n} in MXN, and the source in USD and EUR',
+    ]);
+  });
+
+  it('warns when it loses or changes a format, which still renders', () => {
+    expect(pair('Total: {n:currency/EUR}', 'Total: {n}')).toEqual([
+      {
+        severity: 'warning',
+        message: 'the translation shows {n} without the format of the source (currency/EUR)',
+      },
+    ]);
+    expect(pair('{d:date/long}', '{d:date/short}')).toEqual([
+      {
+        severity: 'warning',
+        message: 'the translation shows {d} as date/short, and the source as date/long',
+      },
+    ]);
+    expect(warnings(pair('{n} to pay', '{n:currency/USD} a pagar'))).toEqual([
+      'the translation shows {n} in USD, and the source names no currency',
+    ]);
+  });
+
+  it('says nothing about two ways to write one format, or one the translation adds', () => {
+    expect(pair('{n:number} {t:time}', '{n} {t:time/short}')).toEqual([]);
+    expect(pair('On {d}', 'El {d:date/long}')).toEqual([]);
+    expect(pair('{n, number, percent} done', '{n:percent} hecho')).toEqual([]);
+    // a lost param is said once, and not again for the format that went with it
+    expect(pair('Total: {n:currency/EUR}', 'Total')).toHaveLength(1);
+  });
+
+  it('warns about a format or an argument the runtime does not know', () => {
+    const said = (message: string) => validateMessage(message).map((issue) => issue.message);
+    const plain = 'so the value shows as it is unless your app has its own';
+    expect(said('{n:curency/EUR}')).toEqual([
+      `{n:curency/EUR} is not a format of Verbaly (did you mean currency?), ${plain} "curency" formatter`,
+    ]);
+    expect(said('{n:currency}')).toEqual([
+      `{n:currency} needs an argument, like currency/USD, ${plain} "currency" formatter`,
+    ]);
+    expect(said('{d:date/shrt}')).toEqual([
+      `{d:date/shrt} does not know "shrt", ${plain} "date" formatter`,
+    ]);
+    expect(said('{n, number, ::currency/EUR}')).toEqual([
+      `{n, number, ::currency/EUR} does not know "::currency/EUR", ${plain} "number" formatter`,
+    ]);
+    for (const wrong of ['{t:time/shrt}', '{n:unit}', '{n:unit/kilometr}', '{l:list/nor}']) {
+      expect(validateMessage(wrong)).toEqual([expect.objectContaining({ severity: 'warning' })]);
+    }
+    for (const wrong of ['{n:Currency/EUR}', '{n:numbre}', '{d:relative/dya}', '{n:currency/EURO}'])
+      expect(validateMessage(wrong)).toHaveLength(1);
+  });
+
+  it('takes every format the runtime has, and one only the project can know', () => {
+    const fine = [
+      '{n} {n:number} {n:integer} {n:percent} {n:currency/EUR} {n:currency/usd}',
+      '{n:unit/kilometer} {n:unit/kilometer-per-hour} {d:date} {d:date/full} {t:time/medium}',
+      '{l:list} {l:list/and} {l:list/or} {l:list/unit} {d:relative} {n:relative/day}',
+      '{phone:phone/es} {v:name} {x:datetime}',
+      '{n, number} {n, number, integer} {d, date, long} {t, time, short}',
+    ];
+    for (const message of fine) expect(validateMessage(message)).toEqual([]);
+  });
+
+  it('warns about a format of ours inside an ICU message, which reads past it', () => {
+    const mixed = '{c, plural, one {# item} other {# items}} for {n:currency/EUR}';
+    expect(warnings(validateMessage(mixed))).toEqual([
+      '{n:currency/EUR} is written in the syntax of Verbaly inside an ICU message, so its format is ignored',
+    ]);
+  });
+});

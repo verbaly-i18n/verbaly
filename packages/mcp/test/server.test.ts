@@ -1,5 +1,4 @@
-import { Client } from '@modelcontextprotocol/sdk/client/index.js';
-import { InMemoryTransport } from '@modelcontextprotocol/sdk/inMemory.js';
+import { Client, InMemoryTransport } from '@modelcontextprotocol/client';
 import {
   existsSync,
   mkdirSync,
@@ -765,7 +764,10 @@ describe('createVerbalyMcp: an agent never edits a catalog or the state by hand 
       written: ['greet'],
       kept: ['bye'],
       invalid: [],
+      rejected: [],
       unknown: ['ghost'],
+      approved: [],
+      overDoubts: [],
       lock: { file: 'verbaly.lock' },
     });
     expect(resultText(result)).toContain('verbaly.lock');
@@ -777,7 +779,8 @@ describe('createVerbalyMcp: an agent never edits a catalog or the state by hand 
         overwrite: true,
       },
     });
-    expect(structured(again)).toEqual({ written: ['greet'], kept: [], invalid: [], unknown: [] });
+    expect(structured(again)).toMatchObject({ written: ['greet'], kept: [], unknown: [] });
+    expect(structured(again)).not.toHaveProperty('lock');
     const es = JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8')) as object;
     expect(es).toEqual({ bye: 'Adiós', greet: 'Hola {name}' });
     const state = JSON.parse(readFileSync(join(root, 'verbaly.lock'), 'utf8'));
@@ -794,7 +797,12 @@ describe('createVerbalyMcp: an agent never edits a catalog or the state by hand 
       name: 'verbaly_write_drafts',
       arguments: { locale: 'es', entries: [{ key: 'greet', text: 'Hola' }] },
     });
-    expect((structured(lost) as { invalid: string[] }).invalid).toEqual(['greet']);
+    const reason = 'the translation lost {name}, so the value never reaches the text';
+    expect(structured(lost)).toMatchObject({
+      invalid: ['greet'],
+      rejected: [{ key: 'greet', reason }],
+    });
+    expect(resultText(lost)).toContain(`es: 1 rejected (${reason}): greet`);
     const redo = await client.callTool({
       name: 'verbaly_write_drafts',
       arguments: { locale: 'es', entries: [{ key: 'bye', text: 'Chao' }], overwrite: true },
@@ -890,6 +898,22 @@ describe('createVerbalyMcp: the same pipeline and the same answers as the CLI (0
   });
 
   // Proved able to fail by validating against the catalog: the agent's draft passed, check failed.
+  it('extract names a text it can never take out, and a value that is an element', async () => {
+    const root = makeProject();
+    writeFileSync(
+      join(root, 'src', 'b.tsx'),
+      'export const a = t`A ${t`b`}`;\nexport const c = t`See ${<b>x</b>}`;\n',
+    );
+    const client = await connect(root);
+    const result = await client.callTool({ name: 'verbaly_extract', arguments: {} });
+    expect(structured(result)).toMatchObject({
+      skipped: [{ file: 'src/b.tsx', line: 1, why: 'nested' }],
+      elements: [{ params: ['_0'], code: { file: 'src/b.tsx', line: 2 } }],
+      positional: [],
+    });
+    expect(resultText(result)).toContain('src/b.tsx:1: a text that has another t inside');
+  });
+
   it('write_drafts checks an agent against the text that ships, the one missing reads', async () => {
     const client = await connect(owned());
     const lost = await client.callTool({
@@ -984,7 +1008,7 @@ describe('createVerbalyMcp: an agent approves only where the project says so', (
     const client = await connect(root);
     const call = (name: string, args = {}) => client.callTool({ name, arguments: args });
     const saved = await call('verbaly_write_drafts', { locale: 'es', entries });
-    expect(resultText(saved)).toContain('then approve what holds with verbaly_approve');
+    expect(resultText(saved)).toContain('approve the ones you stand behind with verbaly_approve');
 
     const listed = await call('verbaly_drafts');
     const doubt = 'the source says "30", this one says "60"';
@@ -1022,7 +1046,51 @@ describe('createVerbalyMcp: an agent approves only where the project says so', (
     const client = await connect(root);
     await client.callTool({ name: 'verbaly_extract', arguments: {} });
     const result = await client.callTool({ name: 'verbaly_translate', arguments: {} });
-    expect(resultText(result)).toContain('drafts: read each one again (verbaly_drafts)');
+    expect(resultText(result)).toContain('drafts: read them (verbaly_drafts), then approve');
+  });
+
+  it('saves and approves in one step, and names what it approved over a doubt', async () => {
+    const root = reviewed('agent');
+    const client = await connect(root);
+    const result = await client.callTool({
+      name: 'verbaly_write_drafts',
+      arguments: { locale: 'es', approve: true, entries: [...entries, { key: 'no', text: 'No' }] },
+    });
+    expect(structured(result)).toMatchObject({
+      written: ['pay', 'bye'],
+      unknown: ['no'],
+      approved: ['pay', 'bye'],
+      overDoubts: [{ key: 'pay' }],
+    });
+    expect(resultText(result)).toContain('es: 2 approved by an agent, and no person has read them');
+    expect(resultText(result)).not.toContain('saved as drafts');
+    const status = structured(await client.callTool({ name: 'verbaly_status', arguments: {} }));
+    expect(status).toMatchObject({ locales: [{ drafts: 0, approvedByAgent: 2 }] });
+  });
+
+  it('saves them as drafts where a person approves, and says why it signed nothing', async () => {
+    const root = reviewed();
+    const client = await connect(root);
+    const result = await client.callTool({
+      name: 'verbaly_write_drafts',
+      arguments: { locale: 'es', entries, approve: true },
+    });
+    expect(result.isError).toBeFalsy();
+    expect(structured(result)).toMatchObject({ written: ['pay', 'bye'], approved: [] });
+    expect((structured(result) as { notApproved: string }).notApproved).toContain(
+      "review: 'agent'",
+    );
+    const status = structured(await client.callTool({ name: 'verbaly_status', arguments: {} }));
+    expect(status).toMatchObject({ locales: [{ drafts: 2, approvedByAgent: 0 }] });
+  });
+
+  it('approves all that wait when no text is named', async () => {
+    const root = reviewed('agent');
+    const client = await connect(root);
+    await client.callTool({ name: 'verbaly_write_drafts', arguments: { locale: 'es', entries } });
+    const call = () => client.callTool({ name: 'verbaly_approve', arguments: { locale: 'es' } });
+    expect(structured(await call())).toMatchObject({ approved: ['bye', 'pay'] });
+    expect(resultText(await call())).toBe('nothing awaiting review');
   });
 
   it('does not approve words that are no longer there', async () => {
@@ -1049,6 +1117,94 @@ describe('createVerbalyMcp: an agent approves only where the project says so', (
     };
     expect((await shape(reviewed())).review).toBe('person');
     expect((await shape(reviewed('agent'))).review).toBe('agent');
+  });
+});
+
+// a client cuts a long answer, so an agent in a big project used to read half of it
+describe('createVerbalyMcp: a big project', () => {
+  const COUNT = 250;
+  const name = (i: number): string => `k${String(i).padStart(3, '0')}`;
+  const numbers = Array.from({ length: COUNT }, (_, i) => i);
+  function big(): string {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-mcp-'));
+    tempDirs.push(root);
+    mkdirSync(join(root, 'locales'));
+    const config = { locales: ['es', 'pt'], include: [] };
+    writeFileSync(join(root, 'verbaly.config.json'), JSON.stringify(config));
+    const en = Object.fromEntries(numbers.map((i) => [name(i), `Text ${i}`]));
+    writeFileSync(join(root, 'locales', 'en.json'), JSON.stringify(en));
+    for (const id of ['es', 'pt']) writeFileSync(join(root, 'locales', `${id}.json`), '{}');
+    return root;
+  }
+  type Missing = {
+    ok: boolean;
+    missing: { locale: string; key: string }[];
+    totals: Record<string, number>;
+  };
+
+  it('missing answers a page, says how many there are and how to read the rest', async () => {
+    const client = await connect(big());
+    const ask = async (args: Record<string, unknown>) => {
+      const result = await client.callTool({ name: 'verbaly_missing', arguments: args });
+      return { data: structured(result) as Missing, text: resultText(result) };
+    };
+    const first = await ask({});
+    expect(first.data.missing).toHaveLength(100);
+    expect(first.data.totals.missing).toBe(2 * COUNT);
+    expect(first.text).toContain('missing: 500 in all, 0 to 100 shown, and offset 100 brings');
+    expect(first.text.match(/\[(es|pt)\]/g)).toHaveLength(100);
+
+    // one language, and the last page of it: the gate still answers for the whole project
+    const last = await ask({ locales: ['pt'], limit: 60, offset: 240 });
+    expect(last.data.missing.map((entry) => entry.key)).toEqual(numbers.slice(240).map(name));
+    expect(last.data.missing.every((entry) => entry.locale === 'pt')).toBe(true);
+    expect(last.data.ok).toBe(false);
+    expect(last.text).toContain('missing: 250 in all, 240 to 250 shown');
+    expect(last.text).not.toContain('brings the next ones');
+
+    const typo = await client.callTool({ name: 'verbaly_missing', arguments: { locales: ['xx'] } });
+    expect(typo.isError).toBe(true);
+    expect(resultText(typo)).toContain('this project has en, es, pt');
+  });
+
+  it('drafts answers a page too, with the total of all of them', async () => {
+    const root = big();
+    const client = await connect(root);
+    const entries = numbers.map((i) => ({ key: name(i), text: `Texto ${i}` }));
+    await client.callTool({ name: 'verbaly_write_drafts', arguments: { locale: 'es', entries } });
+    const result = await client.callTool({ name: 'verbaly_drafts', arguments: { offset: 200 } });
+    const data = structured(result) as { total: number; entries: { key: string }[] };
+    expect(data.total).toBe(COUNT);
+    expect(data.entries.map((entry) => entry.key)).toEqual(numbers.slice(200).map(name));
+    expect(resultText(result)).toContain('drafts: 250 in all, 200 to 250 shown');
+    // what waits is listed with the gate as well, cut the same way
+    const missing = await client.callTool({
+      name: 'verbaly_missing',
+      arguments: { drafts: true, locales: ['es'], limit: 5 },
+    });
+    expect(structured(missing)).toMatchObject({
+      unreviewed: [{ locale: 'es', keys: numbers.slice(0, 5).map(name) }],
+    });
+    expect(resultText(missing)).toContain('[es] 250 unreviewed');
+  });
+
+  it('never calls the project complete for one language that is', async () => {
+    const root = big();
+    const en = readFileSync(join(root, 'locales', 'en.json'), 'utf8');
+    writeFileSync(join(root, 'locales', 'pt.json'), en);
+    const client = await connect(root);
+    const args = { locales: ['pt'] };
+    const result = await client.callTool({ name: 'verbaly_missing', arguments: args });
+    expect(structured(result)).toMatchObject({ ok: false, totals: { missing: 0 } });
+    expect(resultText(result)).toBe(
+      'pt: complete, and `verbaly check` still fails for the rest of the project',
+    );
+  });
+
+  it('says nothing about pages when all of it fits', async () => {
+    const client = await connect(makeProject());
+    const result = await client.callTool({ name: 'verbaly_missing', arguments: {} });
+    expect(resultText(result)).not.toContain('in all');
   });
 });
 

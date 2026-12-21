@@ -1,5 +1,6 @@
 import type { ResolvedConfig } from '../../config/config';
 import { formatFinding } from '../../gate/findings';
+import { formatRejected } from '../../gate/validate';
 import { formatTranslateFailures, type TranslateProgress } from '../../exchange/translate';
 import { translateProject } from '../../project/translate';
 import { counted } from '../../util/text';
@@ -35,8 +36,8 @@ export async function translateCommand(cfg: ResolvedConfig, values: CliValues): 
   }
   // a write that brought the lock into being is said once, where it happened
   if (result.lock) say(`  ${formatFinding({ kind: 'lock', ...result.lock }, cfg.root)}`);
-  for (const [locale, keys] of Object.entries(result.invalid)) {
-    warn(`  ${locale}: ${keys.length} rejected (params/tags not preserved): ${keys.join(', ')}`);
+  for (const [locale, reasons] of Object.entries(result.reasons)) {
+    for (const line of formatRejected(locale, reasons)) warn(`  ${line}`);
   }
   for (const line of formatTranslateFailures(result.failed)) fail(line);
   if (result.failed.length > 0) process.exitCode = 1;

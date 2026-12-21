@@ -47,7 +47,8 @@ export function transformCode(
       // a quoted jsx attribute has no escapes: a key with a quote or a backslash goes in braces
       const quoted = JSON.stringify(msg.key);
       const id = quoted === `"${msg.key}"` ? quoted : `{${quoted}}`;
-      s.overwrite(msg.start, msg.end, `<${msg.jsx.name} id=${id}${values}${components} />`);
+      const keep = msg.jsx.keep ? `${msg.jsx.keep} ` : '';
+      s.overwrite(msg.start, msg.end, `<${msg.jsx.name} ${keep}id=${id}${values}${components} />`);
       continue;
     }
 

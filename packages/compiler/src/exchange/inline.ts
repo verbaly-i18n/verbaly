@@ -1,5 +1,5 @@
 // XLIFF 2.0 inline codes: {params} as <ph>, paired tags as <pc>, disp carries the source slice
-import { isIcu } from '../catalog/catalog';
+import { isIcu } from '../util/icu';
 import { decodeEntities, readAttributes, TAG_REST, type Attribute } from '../util/markup';
 
 type Part =
@@ -11,6 +11,14 @@ const OPEN_TAG = /^<([a-zA-Z][a-zA-Z0-9-]*)\s*(\/?)>/;
 // a TMS that turns our 2.0 file into 1.2 writes <x/> for a <ph> and <g> for a <pc>
 const PH_EMPTY = new RegExp(`^<(?:ph|x)\\b(${TAG_REST}?)/\\s*>`);
 const PH_PAIRED = new RegExp(`^<ph\\b(${TAG_REST})>\\s*</ph\\s*>`);
+// 1.2 also writes a code as an element that holds it: <bpt id="1">&lt;b&gt;</bpt>
+const HELD = new RegExp(`^<(ph|bpt|ept|it)\\b${TAG_REST}>([^<]+)</\\1\\s*>`);
+// a tool that splits a sentence writes a pair as its two ends: <sc/> and <ec/>, <bx/> and <ex/>
+const END = new RegExp(`^<(sc|ec|bx|ex)\\b(${TAG_REST}?)/\\s*>`);
+// an annotation marks a stretch and adds no text; <em> is one only when it closes an <sm>
+const NOTE = new RegExp(
+  `^(?:<mrk\\b${TAG_REST}>|</mrk\\s*>|<sm\\b${TAG_REST}/>|<em\\s+startRef\\b${TAG_REST}/>)`,
+);
 // a self-closing <g/> has no body to pair, and <g-x> is another element
 const PC_OPEN = new RegExp(`^<(pc|g)(?=[\\s>])(${TAG_REST})(?<!/)>`);
 // the breaks core's parseTags reads whole however they are written: keep the two lists equal
@@ -70,6 +78,28 @@ export function inlineToMessage(xml: string): string {
         const attrs = readAttributes(ph[1]!);
         out += attr(attrs, 'disp') ?? attr(attrs, 'equiv-text') ?? `{${attr(attrs, 'id') ?? 'ph'}}`;
         i += ph[0].length;
+        continue;
+      }
+      const held = HELD.exec(slice);
+      if (held) {
+        flush();
+        out += decodeEntities(held[2]!);
+        i += held[0].length;
+        continue;
+      }
+      const end = END.exec(slice);
+      if (end) {
+        flush();
+        const attrs = readAttributes(end[2]!);
+        const closes = end[1] === 'ec' || end[1] === 'ex';
+        const id = attr(attrs, 'startRef') ?? attr(attrs, 'id') ?? 'pc';
+        out += attr(attrs, 'disp') ?? attr(attrs, 'equiv-text') ?? `<${closes ? '/' : ''}${id}>`;
+        i += end[0].length;
+        continue;
+      }
+      const note = NOTE.exec(slice);
+      if (note) {
+        i += note[0].length;
         continue;
       }
       const pc = PC_OPEN.exec(slice);

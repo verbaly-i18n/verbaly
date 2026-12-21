@@ -64,7 +64,7 @@ describe('exportCatalogs', () => {
     };
     const result = exportCatalogs(config, catalogs, { format: 'csv', missing: true });
     const es = readFileSync(result.files[0]!.path, 'utf8');
-    expect(es.startsWith('key,source,target,location\r\n')).toBe(true);
+    expect(es.startsWith('\uFEFFkey,source,target,location\r\n')).toBe(true);
     expect(es).toContain('a,"Hello, ""world""",,');
     expect(es).not.toContain('Done');
   });
@@ -439,7 +439,9 @@ describe('importCatalogs', () => {
     const catalogs: Catalogs = { en: { greet: 'Hello {name}' }, es: { greet: '' } };
     const file = scratch('es.csv', 'key,source,target\r\ngreet,Hello {name},Hola {nombre}\r\n');
     const result = importCatalogs(config, catalogs, [file]);
-    expect(result.rejected).toEqual({ es: ['greet'] });
+    expect(result.rejected).toEqual({
+      es: { greet: expect.stringContaining('the translation lost {name}') },
+    });
     expect(catalogs.es!.greet).toBe('');
   });
 
@@ -774,5 +776,144 @@ describe('parseExchangeFile: a CSV saved by a spreadsheet', () => {
   it('never counts a separator inside a quoted header cell', () => {
     const file = scratch('es.csv', 'key;"source, note";target\r\ngreet;Hello;Hola, tú\r\n');
     expect(parseExchangeFile(file).entries).toEqual({ greet: 'Hola, tú' });
+  });
+});
+
+// what a translation tool hands back is not the file we wrote: the standard lets it split a unit
+describe('XLIFF as a translation tool returns it', () => {
+  const EN = { save: 'Save', two: 'First. Second.', bold: 'Read <b>this</b> now' };
+  const v2 = (unit: string) =>
+    `<xliff xmlns="urn:oasis:names:tc:xliff:document:2.0" version="2.0" srcLang="en" trgLang="es"><file id="f">${unit}</file></xliff>`;
+  const v1 = (unit: string) =>
+    `<xliff version="1.2"><file source-language="en" target-language="es"><body>${unit}</body></file></xliff>`;
+  function read(xml: string) {
+    const catalogs: Catalogs = { en: { ...EN }, es: {} };
+    const result = importCatalogs(cfg(), catalogs, [scratch('es.xlf', xml)]);
+    return { es: { ...catalogs.es }, result };
+  }
+  const segment = (source: string, target: string, more = '') =>
+    `<segment${more}><source>${source}</source>${target}</segment>`;
+
+  it('joins the segments a tool split a unit into, with what sits between them', () => {
+    const between = '<ignorable><source> </source></ignorable>';
+    const unit = `<unit id="two">${segment('First.', '<target>Primera.</target>')}${between}${segment('Second.', '<target>Segunda.</target>')}</unit>`;
+    const { es, result } = read(v2(unit));
+    expect(es).toEqual({ two: 'Primera. Segunda.' });
+    expect(result.sources.es!.two).toBe('First. Second.');
+  });
+
+  it('puts the segments in the order the target asks for', () => {
+    const unit = `<unit id="two">${segment('First. ', '<target order="2">Primera.</target>')}${segment('Second.', '<target order="1">Segunda. </target>')}</unit>`;
+    expect(read(v2(unit)).es).toEqual({ two: 'Segunda. Primera.' });
+  });
+
+  it('leaves out a unit with a segment nobody translated, and names it', () => {
+    const unit = `<unit id="two">${segment('First. ', '<target>Primera. </target>')}${segment('Second.', '<target/>')}</unit>`;
+    const { es, result } = read(v2(unit));
+    expect(es).toEqual({});
+    expect(result.unfinished.es).toEqual(['two']);
+  });
+
+  it('never takes a suggestion of a translation memory for the translation', () => {
+    const matches =
+      '<mtc:matches xmlns:mtc="urn:oasis:names:tc:xliff:matches:2.0"><mtc:match ref="#1"><source>Save as</source><target>Guardar como</target></mtc:match></mtc:matches>';
+    const good = `<unit id="save">${matches}${segment('Save', '<target>Guardar</target>')}</unit>`;
+    expect(read(v2(good)).es).toEqual({ save: 'Guardar' });
+    const empty = `<unit id="save">${matches}${segment('Save', '')}</unit>`;
+    expect(read(v2(empty)).es).toEqual({});
+    const old =
+      '<trans-unit id="save"><source>Save</source><target/><alt-trans match-quality="80%"><source>Save as</source><target>Guardar como</target></alt-trans></trans-unit>';
+    expect(read(v1(old)).es).toEqual({});
+  });
+
+  it('reads a marked segment as its text', () => {
+    const mrk = (id: number, text: string) => `<mrk mid="${id}" mtype="seg">${text}</mrk>`;
+    const unit = `<trans-unit id="two"><source>First. Second.</source><seg-source>${mrk(1, 'First.')} ${mrk(2, 'Second.')}</seg-source><target>${mrk(1, 'Primera.')} ${mrk(2, 'Segunda.')}</target></trans-unit>`;
+    expect(read(v1(unit)).es).toEqual({ two: 'Primera. Segunda.' });
+    const term = `<unit id="save">${segment('Save', '<target><mrk id="m1" type="term">Guardar</mrk></target>')}</unit>`;
+    expect(read(v2(term)).es).toEqual({ save: 'Guardar' });
+    const spans = `<unit id="save">${segment('Save', '<target><sm id="m1" type="term"/>Guardar<em startRef="m1"/></target>')}</unit>`;
+    expect(read(v2(spans)).es).toEqual({ save: 'Guardar' });
+  });
+
+  it('leaves out the copy of the source a tool says is not translated yet', () => {
+    const unit = (state: string, target: string) =>
+      `<trans-unit id="save"><source>Save</source><target${state}>${target}</target></trans-unit>`;
+    for (const state of ['new', 'needs-translation']) {
+      const { es, result } = read(v1(unit(` state="${state}"`, 'Save')));
+      expect(es).toEqual({});
+      expect(result.unfinished.es).toEqual(['save']);
+    }
+    // the same word in both languages is a translation when nothing says otherwise
+    expect(read(v1(unit('', 'Save'))).es).toEqual({ save: 'Save' });
+    expect(read(v1(unit(' state="translated"', 'Save'))).es).toEqual({ save: 'Save' });
+    expect(read(v1(unit(' state="needs-translation"', 'Guardar'))).es).toEqual({ save: 'Guardar' });
+  });
+
+  // the matrix caught it: "Total" is a word of both languages, and nobody edits a state by hand
+  it('takes the same words in both languages from a file we exported', () => {
+    const config = cfg();
+    const catalogs: Catalogs = { en: { sum: 'Total: {n:currency/EUR}' }, es: {} };
+    const { path } = exportCatalogs(config, catalogs).files[0]!;
+    const xlf = readFileSync(path, 'utf8');
+    expect(xlf).toContain('state="initial"');
+    const source = /<source>([\s\S]*?)<\/source>/.exec(xlf)![1]!;
+    writeFileSync(path, xlf.replace('<target></target>', `<target>${source}</target>`));
+    expect(importCatalogs(config, catalogs, [path]).unfinished).toEqual({});
+    expect(catalogs.es).toEqual({ sum: 'Total: {n:currency/EUR}' });
+  });
+
+  it('reads a tag written as two codes, the way a tool splits one', () => {
+    const split = 'Lee <sc id="1" disp="&lt;b&gt;"/>esto<ec startRef="1" disp="&lt;/b&gt;"/> ya';
+    expect(
+      read(v2(`<unit id="bold">${segment('x', `<target>${split}</target>`)}</unit>`)).es,
+    ).toEqual({ bold: 'Lee <b>esto</b> ya' });
+    const named = 'Lee <sc id="b"/>esto<ec startRef="b"/> ya';
+    expect(
+      read(v2(`<unit id="bold">${segment('x', `<target>${named}</target>`)}</unit>`)).es,
+    ).toEqual({ bold: 'Lee <b>esto</b> ya' });
+    const old = [
+      'Lee <bx id="b"/>esto<ex id="b"/> ya',
+      'Lee <bpt id="1">&lt;b&gt;</bpt>esto<ept id="1">&lt;/b&gt;</ept> ya',
+    ];
+    for (const target of old) {
+      const unit = `<trans-unit id="bold"><source>x</source><target>${target}</target></trans-unit>`;
+      expect(read(v1(unit)).es).toEqual({ bold: 'Lee <b>esto</b> ya' });
+    }
+  });
+
+  it('asks the tool not to split what it exports', () => {
+    const result = exportCatalogs(cfg(), { en: EN, es: {} });
+    expect(readFileSync(result.files[0]!.path, 'utf8')).toMatch(/<file [^>]*canResegment="no"/);
+  });
+});
+
+describe('a file saved by a spreadsheet', () => {
+  const EN = { save: 'Save', menu: 'Menu' };
+  const read = (bytes: Buffer, name = 'es.csv') => {
+    const file = join(mkdtempSync(join(tmpdir(), 'verbaly-')), name);
+    writeFileSync(file, bytes);
+    const catalogs: Catalogs = { en: { ...EN }, es: {} };
+    importCatalogs(cfg(), catalogs, [file]);
+    return { ...catalogs.es };
+  };
+  const CSV = 'key,source,target\r\nsave,Save,Guardar café\r\nmenu,Menu,Menú\r\n';
+
+  it('stops on a file that is not UTF-8, and says how to save it', () => {
+    expect(() => read(Buffer.from(CSV, 'latin1'))).toThrow(/es\.csv is not UTF-8[\s\S]*CSV UTF-8/);
+    expect(() => read(Buffer.from('msgid ""\nmsgstr "é"\n', 'latin1'), 'es.po')).toThrow(/UTF-8/);
+  });
+
+  it('reads UTF-8 with its mark, and the UTF-16 of "Unicode text"', () => {
+    const both = { save: 'Guardar café', menu: 'Menú' };
+    expect(read(Buffer.from(`\uFEFF${CSV}`, 'utf8'))).toEqual(both);
+    expect(read(Buffer.from(`\uFEFF${CSV.replaceAll(',', '\t')}`, 'utf16le'))).toEqual(both);
+  });
+
+  it('exports a CSV a spreadsheet opens as UTF-8', () => {
+    const result = exportCatalogs(cfg(), { en: EN, es: { menu: 'Menú' } }, { format: 'csv' });
+    const written = readFileSync(result.files[0]!.path);
+    expect([...written.subarray(0, 3)]).toEqual([0xef, 0xbb, 0xbf]);
+    expect(read(written)).toEqual({ menu: 'Menú' });
   });
 });

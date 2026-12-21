@@ -1,13 +1,16 @@
 import { emptyCatalog } from '../catalog/catalog';
 import type { ExchangeEntry } from './exchange';
 
+// without this mark Excel reads the file as ANSI, and every accent comes out as two letters
+const BOM = '\uFEFF';
+
 // CSV (RFC 4180); import reads columns by header name, so location round-trips inert
 export function toCsv(entries: ExchangeEntry[]): string {
   const rows = entries.map(
     ({ key, source, target, location }) =>
       `${csvField(key)},${csvField(source)},${csvField(target)},${csvField(location?.join('; ') ?? '')}`,
   );
-  return ['key,source,target,location', ...rows, ''].join('\r\n');
+  return `${BOM}${['key,source,target,location', ...rows, ''].join('\r\n')}`;
 }
 
 function csvField(text: string): string {

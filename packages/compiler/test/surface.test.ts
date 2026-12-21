@@ -33,6 +33,7 @@ const VALUES = [
   'formatDoctorEntry',
   'formatDoctorHealth',
   'formatFinding',
+  'formatRejected',
   'formatRenderWarnings',
   'formatStatusResult',
   'formatTranslateFailures',

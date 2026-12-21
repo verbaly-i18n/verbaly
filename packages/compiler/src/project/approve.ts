@@ -9,7 +9,12 @@ import {
   type State,
 } from '../catalog/lock';
 import { markDrafts } from '../catalog/drafts';
-import { acceptOutdated, effectiveDrafts, outdatedTranslations } from '../catalog/state';
+import {
+  acceptOutdated,
+  effectiveDrafts,
+  outdatedTranslations,
+  unreadDrafts,
+} from '../catalog/state';
 import { findConfigFile, oneTarget, targetLocales, type ResolvedConfig } from '../config/config';
 import { translationIssues } from '../gate/check';
 import { triageLocale } from '../gate/triage';
@@ -44,12 +49,12 @@ export interface AgentApproval {
 }
 
 // the person gives this permission in a file everyone on the project sees, never in a chat
-function refuseWithoutPermission(cfg: ResolvedConfig): void {
+export function refuseWithoutPermission(cfg: ResolvedConfig): void {
   if (cfg.review === 'agent') return;
   const file = findConfigFile(cfg.root) ?? 'verbaly.config.json';
   const line = file.endsWith('.json') ? '"review": "agent"' : "review: 'agent'";
   throw new Error(
-    `[verbaly] in this project a person approves translations, not an agent\n    fix: if the person asked you to approve them yourself, add ${line} to ${file}, tell them, and try again; otherwise leave the drafts to them`,
+    `[verbaly] in this project a person approves translations, not an agent\n    fix: if the person asked you to approve them yourself, add ${line} to ${file}, tell them, and try again; otherwise leave the drafts to them, in \`npx verbaly studio\` or in their own terminal`,
   );
 }
 
@@ -85,11 +90,11 @@ export function draftDoubts(
   return out;
 }
 
-// An approval says these words were read again: the agent decides, and only what breaks waits.
+// The agent decides on the texts it names, or on all that wait: only one that breaks is held.
 export function approveAsAgent(
   cfg: ResolvedConfig,
   locale: string,
-  reads: AgentRead[],
+  reads: AgentRead[] | undefined,
   registry: MessageRegistry,
 ): AgentApproval {
   refuseWithoutPermission(cfg);
@@ -115,7 +120,9 @@ export function approveAsAgent(
   };
   const prints = ((state.approvedByAgent ??= emptyCatalog())[locale] ??= emptyCatalog());
   const kept: typeof older = [];
-  for (const { key, text } of new Map(reads.map((read) => [read.key, read])).values()) {
+  const waiting = own(unreadDrafts(cfg, catalogs, state).waiting, locale) ?? [];
+  const asked: AgentRead[] = reads ?? [...waiting, ...old].map((key) => ({ key }));
+  for (const { key, text } of new Map(asked.map((read) => [read.key, read])).values()) {
     const now = own(catalogs[locale] ?? {}, key);
     // one a person read for an older source is the agent's to keep, as it would be a person's
     if (!now || !(drafts.has(key) || old.has(key))) {

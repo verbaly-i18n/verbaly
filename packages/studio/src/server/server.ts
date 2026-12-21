@@ -228,7 +228,8 @@ function createStudioApp(
         const body = await readJson(req);
         if (typeof body.text !== 'string') throw badRequest('body needs a "text" string');
         const was = typeof body.was === 'string' ? body.was : undefined;
-        send(res, 200, await writeMessage(cfg, locale, key, body.text, was));
+        const from = typeof body.source === 'string' ? body.source : undefined;
+        send(res, 200, await writeMessage(cfg, locale, key, body.text, was, from));
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/restore') {
@@ -269,7 +270,8 @@ function createStudioApp(
         }
         const keys = strings(body.keys);
         if (!keys.length) throw badRequest('keeping needs the "keys" somebody read');
-        send(res, 200, await keepOutdated(cfg, body.locale, keys, textsOf(body.texts)));
+        const [texts, sources] = [textsOf(body.texts), textsOf(body.sources)];
+        send(res, 200, await keepOutdated(cfg, body.locale, keys, texts, sources));
         return;
       }
       if (req.method === 'POST' && url.pathname === '/api/extract') {

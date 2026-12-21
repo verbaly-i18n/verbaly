@@ -1,4 +1,5 @@
-import { loadConfig, strangerLocales, type ResolvedConfig } from '../config/config';
+import { loadConfig, NO_LANGUAGE, strangerLocales, type ResolvedConfig } from '../config/config';
+import { ownVersion } from '../config/host';
 import { csv, parseCli, type CliValues } from './args';
 import { checkCommand } from './commands/check';
 import { doctorCommand } from './commands/doctor';
@@ -51,7 +52,7 @@ Options:
   --drafts           also fail on unreviewed machine translations (check)
   --outdated         also fail on translations written for an older source text (check)
   --approve          accept what review lists, drafts and outdated, or only the keys given (review)
-  --agent            with --approve and the keys, an agent approves them itself (needs review: 'agent')
+  --agent            sign as an agent where the config says review: 'agent' (review --approve, import)
   --reporter <name>  failure format: text (default) or github annotations (check)
   --model <id>       model override for the claude provider (translate)
   --dry-run          list what would happen, write nothing (translate, import, extract)
@@ -68,6 +69,7 @@ Options:
   --sitemap          emit sitemap-i18n.xml with per-locale alternates (render)
   --redirect         send a visitor on the root to their mirror, pre-paint (render)
   --clean            remove existing locale dirs before mirroring (render)
+  --version          print the version of the verbaly command
 
 Config file: verbaly.config.{js,mjs,ts,mts,json} at root (flags win).
 The claude provider needs @anthropic-ai/sdk installed and ANTHROPIC_API_KEY set.
@@ -96,6 +98,11 @@ const COMMANDS: Record<string, Command> = {
 export async function runCli(args: string[] = process.argv.slice(2)): Promise<void> {
   const { positionals, values } = parseCli(args);
 
+  if (values.version) {
+    console.log(ownVersion());
+    return;
+  }
+
   const command = positionals[0];
   // asking for help is not a usage error, even with no command: only bare `verbaly` is
   if (values.help || !command) {
@@ -105,6 +112,18 @@ export async function runCli(args: string[] = process.argv.slice(2)): Promise<vo
   }
 
   if (rejectStrayFlags(command, values)) return;
+
+  const named = csv(values.locales);
+  if (named?.length === 0) {
+    fail(NO_LANGUAGE);
+    process.exitCode = 1;
+    return;
+  }
+  if (values.locale !== undefined && !values.locale.trim()) {
+    fail('[verbaly] --locale is empty\n    fix: name one language, like --locale es');
+    process.exitCode = 1;
+    return;
+  }
 
   if (command === 'init') return initCommand(values);
 
@@ -118,12 +137,11 @@ export async function runCli(args: string[] = process.argv.slice(2)): Promise<vo
 
   const root = values.root ?? process.cwd();
   const project = { dir: values.dir, sourceLocale: values.source };
-  const narrowed = csv(values.locales);
-  if (narrowed || (command === 'review' && values.locale)) {
+  if (named || (command === 'review' && values.locale)) {
     // the languages before the flag narrows them: a typo is not a language with nothing to do
     const whole = await loadConfig(root, project);
-    const typo = narrowed
-      ? strangerLocales(whole, '--locales', narrowed)
+    const typo = named
+      ? strangerLocales(whole, '--locales', named)
       : strangerLocales(whole, '--locale', [values.locale!]);
     if (typo) {
       fail(typo);
@@ -132,7 +150,7 @@ export async function runCli(args: string[] = process.argv.slice(2)): Promise<vo
     }
   }
 
-  const cfg = await loadConfig(root, { ...project, locales: narrowed });
+  const cfg = await loadConfig(root, { ...project, locales: named });
   return COMMANDS[command]!(cfg, values, positionals);
 }
 
@@ -143,7 +161,7 @@ export function formatCliError(error: unknown): string {
 }
 
 // flags shared by every command (config overrides)
-const COMMON_FLAGS = new Set(['root', 'dir', 'source', 'locales', 'help']);
+const COMMON_FLAGS = new Set(['root', 'dir', 'source', 'locales', 'help', 'version']);
 export const COMMAND_FLAGS: Record<string, string[]> = {
   init: [],
   doctor: [],
@@ -156,7 +174,7 @@ export const COMMAND_FLAGS: Record<string, string[]> = {
   translate: ['model', 'dry-run'],
   review: ['approve', 'agent', 'locale'],
   export: ['format', 'out', 'missing'],
-  import: ['locale', 'overwrite', 'dry-run', 'draft'],
+  import: ['locale', 'overwrite', 'dry-run', 'draft', 'agent'],
   pseudo: ['locale'],
   studio: ['port', 'no-open', 'json'],
   render: ['site', 'attribute', 'base', 'base-url', 'sitemap', 'redirect', 'clean'],

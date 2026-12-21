@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { counted, formatFinding, syncProject } from '@verbaly/compiler';
 import { z } from 'zod';
 import {
@@ -14,6 +14,8 @@ import {
   type ToolContext,
 } from './shared';
 
+const why = z.enum(['nested', 'trans', 'props']);
+
 export function registerExtract(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
     'verbaly_extract',
@@ -21,15 +23,15 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
       title: 'Extract messages',
       description:
         'Scan the source files, add new messages to the locale catalogs and refresh the generated types (what `verbaly extract` does). It writes the catalogs unless dryRun is set, and with the same code a second run changes nothing. prune also drops keys the code no longer references, translations included, and waits while any source file fails to parse. In a project without Verbaly, run verbaly_init first; for text still hardcoded in JSX, verbaly_wrap.',
-      inputSchema: {
+      inputSchema: z.object({
         root: rootInput,
         prune: z
           .boolean()
           .optional()
           .describe('Drop keys no longer referenced (deletes their translations)'),
         dryRun: z.boolean().optional().describe('Report what would change, write nothing'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         messages: z.number().describe('Messages the source catalog holds after this run'),
         inCode: z
           .number()
@@ -55,6 +57,16 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
           .describe(
             'Tagged templates on t under another name (const tr = useT()): never extracted, so they stay in the source language until the binding is named t',
           ),
+        skipped: z
+          .array(z.object({ file: z.string(), line: z.number(), why }))
+          .describe(
+            'Texts written with t or <Trans> that can never be extracted, so they stay in the source language: another t is inside (nested), a <Trans> or a spread is (trans), or the <Trans> has props of its own (props)',
+          ),
+        elements: z
+          .array(z.object({ params: z.array(z.string()), code: sourceSite }))
+          .describe(
+            'Messages with a value that is JSX, which they show as [object Object]: write its tags in the text of a <Trans>',
+          ),
         replaced: z
           .array(z.object({ key: z.string(), before: z.string(), code: sourceSite }))
           .describe(
@@ -77,7 +89,7 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
             'The state file could not be read or written: the catalogs were written, drafts and outdated tracking were not',
           ),
         lock: lockOutput,
-      },
+      }),
       annotations: writes(true),
     },
     ctx.guarded(async ({ root, prune, dryRun }) => {
@@ -99,6 +111,8 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
         unparsed: [] as { file: string; message: string }[],
         collisions: [] as { key: string; sites: ReturnType<typeof at>[] }[],
         renamed: [] as { file: string; line?: number; name: string }[],
+        skipped: [] as { file: string; line: number; why: z.infer<typeof why> }[],
+        elements: [] as { params: string[]; code: ReturnType<typeof at> }[],
         replaced: [] as { key: string; before: string; code: ReturnType<typeof at> }[],
         positional: [] as { params: string[]; code: ReturnType<typeof at> }[],
         escaped: [] as { slice: string; code: ReturnType<typeof at> }[],
@@ -112,6 +126,10 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
           data.collisions.push({ key: finding.key, sites: finding.sites.map(at) });
         else if (finding.kind === 'renamed')
           data.renamed.push({ ...finding, file: rel(finding.file) });
+        else if (finding.kind === 'skipped')
+          data.skipped.push({ file: rel(finding.file), line: finding.line, why: finding.why });
+        else if (finding.kind === 'element')
+          data.elements.push({ params: finding.params, code: at(finding.site) });
         else if (finding.kind === 'replaced')
           data.replaced.push({ key: finding.key, before: finding.before, code: at(finding.site) });
         else if (finding.kind === 'positional')

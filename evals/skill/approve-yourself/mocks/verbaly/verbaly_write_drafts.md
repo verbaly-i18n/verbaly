@@ -10,6 +10,12 @@ expect:
     "rp-pMlHR"
   ],
   "kept": [],
+  "invalid": [],
   "rejected": [],
-  "unknown": []
+  "unknown": [],
+  "approved": [
+    "DpQINTxy",
+    "rp-pMlHR"
+  ],
+  "overDoubts": []
 }

@@ -1,5 +1,3 @@
-import { parse } from '@babel/parser';
-import type * as babel from '@babel/types';
 import { isAppModule } from '../util/ids';
 import { stableKey } from '../util/key';
 import {
@@ -8,11 +6,11 @@ import {
   identifierName,
   importedName,
   lineOf,
+  parseModule,
   staticString,
   walk,
   type AstNode,
   type NodeOf,
-  type Parsed,
 } from './ast';
 import { readScopes, SCOPED, type NamedScope, type Scope } from './scopes';
 
@@ -20,6 +18,8 @@ export interface TaggedParam {
   name: string;
   start: number;
   end: number;
+  // the value is JSX, and a message shows an element as [object Object]
+  element?: true;
 }
 
 export interface TransComponent {
@@ -37,7 +37,8 @@ export interface TaggedMessage {
   tagStart: number;
   tagEnd: number;
   file: string;
-  jsx?: { name: string; components: TransComponent[] };
+  // keep: the key of a list, written back as it was
+  jsx?: { name: string; components: TransComponent[]; keep?: string };
   singleQuote?: boolean;
 }
 
@@ -63,11 +64,21 @@ export interface MissedCall {
   line: number;
 }
 
+// a text the scan understands and cannot take out: it shows in the source language everywhere
+export interface SkippedText {
+  file: string;
+  start: number;
+  line: number;
+  // another t inside it, a <Trans> inside it, or props that say how to render it
+  why: 'nested' | 'trans' | 'props';
+}
+
 export interface Analysis {
   tagged: TaggedMessage[];
   usedKeys: UsedKey[];
   strayImports: StrayImport[];
   missed: MissedCall[];
+  skipped?: SkippedText[];
   parseError?: string;
   // where the first adapter import starts: its hooks read verbaly/app's instance with no provider
   adapterImport?: number;
@@ -119,15 +130,15 @@ export function analyzeScript(
   options: AnalyzeOptions = {},
 ): { analysis: Analysis; renamed: string[]; scoped: NamedScope[] } {
   const names = new Set(options.tNames ?? DEFAULT_T_NAMES);
-  const ast = parse(code, {
-    sourceType: 'module',
-    errorRecovery: true,
-    plugins: JSX_FILE_RE.test(file) ? ['typescript', 'jsx'] : ['typescript'],
-  }) as Parsed<babel.File>;
+  const ast = parseModule(code, JSX_FILE_RE.test(file));
 
   const tagged: TaggedMessage[] = [];
   const usedKeys: UsedKey[] = [];
   const strayImports: StrayImport[] = [];
+  const skipped: SkippedText[] = [];
+  const skip = (node: AstNode, why: SkippedText['why']): void => {
+    skipped.push({ file, start: node.start, line: lineOf(node), why });
+  };
   const bindings = new Bindings(names);
   const candidates: Candidate[] = [];
   let adapterImport: number | undefined;
@@ -177,7 +188,7 @@ export function analyzeScript(
       }
       const quasi = node.quasi;
       const message = buildMessage(code, quasi, names);
-      if (!message) return;
+      if (!message) return skip(node, 'nested');
       tagged.push({
         key: explicit ? explicit.key : stableKey(message.text),
         message: message.text,
@@ -206,16 +217,19 @@ export function analyzeScript(
       const key = staticString(args[0]);
       if (key !== undefined) usedKeys.push({ key, file });
     } else if (ownTrans && node.type === 'JSXElement') {
-      handleTrans(code, node, file, tagged, usedKeys, names);
+      handleTrans(code, node, file, tagged, usedKeys, names, (why) => skip(node, why));
     }
   });
 
   // a tagged t of Lingui or ttag is theirs to compile: rewriting it breaks a page that worked
+  const foreignAt = (at: number): boolean =>
+    [...names].some((name) => code.startsWith(name, at) && bindings.foreign(name, at));
   const kept = tagged.filter((entry) => {
     const name = code.slice(entry.tagStart, entry.tagEnd);
     return entry.jsx || !names.has(name) || !bindings.foreign(name, entry.tagStart);
   });
   if (kept.length < tagged.length) tagged.splice(0, tagged.length, ...kept);
+  const ours = skipped.filter((entry) => entry.why !== 'nested' || !foreignAt(entry.start));
 
   const renamed = bindings.renamed(options.renamed);
   const missed: MissedCall[] = [];
@@ -237,6 +251,7 @@ export function analyzeScript(
   for (const key of scoped.keys) usedKeys.push({ key, file });
 
   const analysis: Analysis = { tagged, usedKeys, strayImports, missed };
+  if (ours.length > 0) analysis.skipped = ours;
   if (scoped.scopes.length > 0) analysis.scopes = scoped.scopes;
   if (adapterImport !== undefined) analysis.adapterImport = adapterImport;
   if (appImported) analysis.appImported = true;
@@ -468,12 +483,17 @@ function handleTrans(
   tagged: TaggedMessage[],
   usedKeys: UsedKey[],
   names: ReadonlySet<string>,
+  skip: (why: SkippedText['why']) => void,
 ): void {
   const opening = node.openingElement;
   const nameNode = opening.name;
   if (nameNode.type !== 'JSXIdentifier' || nameNode.name !== TRANS) return;
 
-  const attrs = opening.attributes;
+  // the key of a list says nothing about the text, so it stays on the element written back
+  const listKey = opening.attributes.find(
+    (a) => a.type === 'JSXAttribute' && a.name.name === 'key',
+  );
+  const attrs = opening.attributes.filter((a) => a !== listKey);
   const idAttr = attrs.find(
     (a): a is NodeOf<'JSXAttribute'> => a.type === 'JSXAttribute' && a.name.name === 'id',
   );
@@ -489,7 +509,11 @@ function handleTrans(
       tagStart: nameNode.start,
       tagEnd: nameNode.end,
       file,
-      jsx: { name: nameNode.name, components: built.components },
+      jsx: {
+        name: nameNode.name,
+        components: built.components,
+        ...(listKey && { keep: code.slice(listKey.start, listKey.end) }),
+      },
     });
 
   if (idAttr) {
@@ -499,7 +523,7 @@ function handleTrans(
     // a fixed id + children → extract under the explicit key, however the id is spelled
     if (attrs.length === 1 && children?.length) {
       const built = buildTransMessage(code, children, names);
-      if (built?.text.trim()) {
+      if (typeof built !== 'string' && built.text.trim()) {
         push(id, built);
         return;
       }
@@ -507,12 +531,12 @@ function handleTrans(
     usedKeys.push({ key: id, file });
     return; // runtime-first, untouched
   }
-  if (attrs.length > 0) return; // hand-written props → don't guess
-
   if (!children?.length) return;
 
   const built = buildTransMessage(code, children, names);
-  if (!built || !built.text.trim()) return;
+  if (typeof built === 'string') return skip(built);
+  if (!built.text.trim()) return;
+  if (attrs.length > 0) return skip('props'); // hand-written props → don't guess
 
   push(stableKey(built.text), built);
 }
@@ -537,35 +561,52 @@ function buildTransMessage(
   code: string,
   children: AstNode[],
   names: ReadonlySet<string>,
-): BuiltTrans | undefined {
+): BuiltTrans | 'nested' | 'trans' {
   const params: TaggedParam[] = [];
   const components: TransComponent[] = [];
   const takenParams = new Map<string, string>();
   const takenTags = new Map<string, string>();
+  let stop: 'nested' | 'trans' = 'trans';
 
   function walkChildren(nodes: AstNode[]): string | undefined {
     let text = '';
     for (const child of nodes) {
       if (child.type === 'JSXText') {
-        text += escapeText(cleanJsxText(child.value));
+        text += escapeRich(cleanJsxText(child.value));
       } else if (child.type === 'JSXExpressionContainer') {
         const expr = child.expression;
         if (expr.type === 'JSXEmptyExpression') continue;
         if (expr.type === 'StringLiteral') {
-          text += escapeText(expr.value);
+          text += escapeRich(expr.value);
           continue;
         }
-        if (containsTaggedT(expr, names)) return undefined; // overlap hazard
+        if (containsTaggedT(expr, names)) {
+          stop = 'nested';
+          return undefined; // overlap hazard
+        }
         const source = code.slice(expr.start, expr.end);
         const name = uniqueName(deriveName(expr, params.length), source, takenParams);
-        params.push({ name, start: expr.start, end: expr.end });
-        text += `{${name}}`;
+        params.push(paramOf(name, expr));
+        // <{tag}> closes into a tag once the value is in, so its bracket is text from here on
+        text = `${text.replace(/<(?=\/?[\w-]*$)/, '&lt;')}{${name}}`;
+      } else if (child.type === 'JSXFragment') {
+        const inner = walkChildren(child.children);
+        if (inner === undefined) return undefined;
+        text += inner;
       } else if (child.type === 'JSXElement') {
         const opening = child.openingElement;
         const nameNode = opening.name;
-        if (nameNode.type !== 'JSXIdentifier' || nameNode.name === 'Trans') return undefined;
+        // <UI.Link> is named by its last word: the tag is only what the translator sees
+        const last = nameNode.type === 'JSXMemberExpression' ? nameNode.property : nameNode;
+        if (last.type !== 'JSXIdentifier' || last.name === TRANS) return undefined;
+        if (last.name === 'Fragment' && opening.attributes.length === 0) {
+          const inner = walkChildren(child.children);
+          if (inner === undefined) return undefined;
+          text += inner;
+          continue;
+        }
         const source = selfClosedSource(code, opening);
-        const tag = uniqueName(nameNode.name.toLowerCase(), source, takenTags);
+        const tag = uniqueName(last.name.toLowerCase(), source, takenTags);
         if (!components.some((c) => c.name === tag)) components.push({ name: tag, source });
         if (!child.closingElement) {
           text += `<${tag}/>`;
@@ -575,14 +616,14 @@ function buildTransMessage(
           text += `<${tag}>${inner}</${tag}>`;
         }
       } else {
-        return undefined; // fragments / spread children → bail
+        return undefined; // spread children → bail
       }
     }
     return text;
   }
 
   const text = walkChildren(children);
-  if (text === undefined) return undefined;
+  if (text === undefined) return stop;
   return { text, params, components };
 }
 
@@ -659,7 +700,7 @@ function buildMessage(
     if (containsTaggedT(expr, names)) return undefined;
     const source = code.slice(expr.start, expr.end);
     const name = uniqueName(deriveName(expr, i), source, taken);
-    params.push({ name, start: expr.start, end: expr.end });
+    params.push(paramOf(name, expr));
     tokens.push({ name, head });
   }
 
@@ -723,6 +764,22 @@ function blockEnd(tokens: Token[], start: number, pairs: boolean): number | unde
 // literal braces → escaped
 function escapeText(text: string): string {
   return text.replace(/[{}]/g, (m) => m + m);
+}
+
+// a tag or an entity the author wrote as text (&lt;b&gt;): <Trans> would read it as markup
+const TAG_AS_TEXT = /<(?=\/?[a-zA-Z][\w-]*\s*\/?>)/g;
+const ENTITY_AS_TEXT = /&(?=(?:lt|gt|amp|#\d+|#[xX][0-9a-fA-F]+);)/g;
+
+function escapeRich(text: string): string {
+  return escapeText(text.replace(ENTITY_AS_TEXT, '&amp;').replace(TAG_AS_TEXT, '&lt;'));
+}
+
+function paramOf(name: string, expr: AstNode): TaggedParam {
+  const param: TaggedParam = { name, start: expr.start, end: expr.end };
+  walk(expr, (node) => {
+    if (node.type === 'JSXElement' || node.type === 'JSXFragment') param.element = true;
+  });
+  return param;
 }
 
 function deriveName(expr: AstNode, index: number): string {

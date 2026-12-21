@@ -4,7 +4,7 @@ import {
   claudeProvider,
   loadSdk,
   systemPrompt,
-  thinkingFor,
+  leastThinking,
 } from '../src/exchange/providers/claude';
 import type { TranslateRequest } from '../src/exchange/translate';
 
@@ -44,10 +44,11 @@ describe('claudeProvider', () => {
     expect(out).toEqual({ greet: 'Hola {name}', bye: 'Chau' });
     expect(ctor).toHaveBeenCalledWith({});
     const call = create.mock.calls[0]![0];
-    expect(call.model).toBe('claude-sonnet-5-5');
+    expect(call.model).toBe('claude-sonnet-5-6');
     expect(call.max_tokens).toBe(16000);
-    // the current Sonnet refuses thinking disabled with a 400: between_tools is its lowest setting
-    expect(call.thinking).toEqual({ type: 'between_tools' });
+    // the current Sonnet always thinks, and any setting that says otherwise is a 400
+    expect(call).not.toHaveProperty('thinking');
+    expect(call.output_config.effort).toBe('low');
     expect(call.fallbacks).toBe('default');
     expect(call.betas).toEqual(['server-side-fallback-2026-07-01']);
     expect(call.system).toContain('Verbaly');
@@ -67,9 +68,12 @@ describe('claudeProvider', () => {
     expect(call).not.toHaveProperty('thinking');
     expect(call).not.toHaveProperty('fallbacks');
     expect(call).not.toHaveProperty('betas');
+    expect(call.output_config).not.toHaveProperty('effort');
   });
 
   it.each([
+    'claude-sonnet-5-6',
+    'claude-opus-5-6',
     'claude-sonnet-5-5',
     'claude-opus-5-5',
     'claude-opus-5',
@@ -93,13 +97,17 @@ describe('claudeProvider', () => {
 
   // Proved able to fail with thinking disabled sent to every model, which the API answers with 400.
   it('asks each model for the least thinking it accepts', () => {
-    expect(thinkingFor('claude-sonnet-5-5')).toEqual({ type: 'between_tools' });
-    expect(thinkingFor('claude-sonnet-5')).toEqual({ type: 'disabled' });
-    expect(thinkingFor('claude-opus-5')).toEqual({ type: 'disabled' });
-    // these two cannot turn thinking off at all, so the request leaves it to the model
-    expect(thinkingFor('claude-opus-5-5')).toBeUndefined();
-    expect(thinkingFor('claude-fable-5-1')).toBeUndefined();
-    expect(thinkingFor('claude-haiku-4-5')).toBeUndefined();
+    expect(leastThinking('claude-sonnet-5-5')).toEqual({ thinking: { type: 'between_tools' } });
+    for (const model of ['claude-sonnet-5', 'claude-opus-5', 'claude-haiku-5-5']) {
+      expect(leastThinking(model)).toEqual({ thinking: { type: 'disabled' } });
+    }
+    // these cannot turn thinking off at all, so the request asks for little of it
+    for (const model of ['claude-sonnet-5-6', 'claude-opus-5-6', 'claude-opus-5-5']) {
+      expect(leastThinking(model)).toEqual({ effort: 'low' });
+    }
+    // and nothing is said to one that never thinks unasked, or that nobody here knows
+    expect(leastThinking('claude-haiku-4-5')).toEqual({});
+    expect(leastThinking('claude-sonnet-9')).toEqual({});
   });
 
   it('falls back to {} when no text block comes back', async () => {
@@ -131,6 +139,19 @@ describe('claudeProvider: an answer that is not one', () => {
     expect(error).toBeInstanceOf(Error);
     expect((error as Error).message).toContain('the model declined a batch of 2 messages (cyber)');
     expect((error as { status?: number }).status).toBe(400);
+  });
+
+  // Proved able to fail by reading it as an answer: the half of the texts it had was taken as all.
+  it('drops an answer the API says did not fit the schema, and asks again', async () => {
+    mockSdk();
+    create.mockResolvedValue({
+      stop_reason: 'schema_enforcement_failed',
+      content: [{ type: 'text', text: '{"greet": "Hola {name}"}' }],
+    });
+    const error = await claudeProvider()(request).catch((caught: unknown) => caught);
+    expect((error as Error).message).toContain('did not answer with the JSON object');
+    // with no status it reads as a fault that passes, which is what a second try is for
+    expect((error as { status?: number }).status).toBeUndefined();
   });
 
   it('says the answer was not the json it asked for instead of throwing a parse error', async () => {

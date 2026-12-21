@@ -1,7 +1,6 @@
 ---
 expect:
   locale: es
-  entries: array
 ---
 
 {
@@ -9,6 +8,7 @@ expect:
     "DpQINTxy",
     "rp-pMlHR"
   ],
+  "overDoubts": [],
   "held": [],
   "changed": [],
   "notDrafts": []

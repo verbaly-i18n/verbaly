@@ -582,6 +582,31 @@ describe('a param that cannot become text', () => {
     warn.mockRestore();
   });
 
+  // Proved able to fail by leaving it to String(): the page said [object Object] and nobody knew.
+  it('says so when an object has no text of its own, and shows any that has', () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const v = createVerbaly({
+      locale: 'en',
+      messages: {
+        en: { plain: 'a {v}', later: 'b {v}', own: 'c {v}', named: 'd {v:who}', one: 'e {v:list}' },
+      },
+      formatters: { who: (user) => (user as { name: string }).name },
+    });
+    expect(v.t('plain', { v: { a: 1 } as never })).toBe('a [object Object]');
+    expect(warn).toHaveBeenLastCalledWith('[verbaly] an object in "plain" renders as plain text');
+    v.t('later', { v: Promise.resolve('x') as never });
+    expect(warn).toHaveBeenLastCalledWith('[verbaly] an object in "later" renders as plain text');
+    expect(warn).toHaveBeenCalledTimes(2);
+    expect(v.t('own', { v: new URL('https://a.dev/') as never })).toBe('c https://a.dev/');
+    expect(v.t('own', { v: ['x', 'y'] as never })).toBe('c x,y');
+    // a formatter of the project takes the object itself, so nothing is wrong there
+    expect(v.t('named', { v: { name: 'Ana' } as never })).toBe('d Ana');
+    expect(warn).toHaveBeenCalledTimes(2);
+    v.t('one', { v: [{}] as never });
+    expect(warn).toHaveBeenCalledTimes(3);
+    warn.mockRestore();
+  });
+
   // a Symbol is the other value that throws on coercion, and it arrives the same way
   it('covers a symbol too, because the door is the coercion and not the type', () => {
     const v = createVerbaly({ locale: 'en', messages: { en: { m: 'x {v}' } } });

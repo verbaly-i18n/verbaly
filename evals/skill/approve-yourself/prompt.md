@@ -1,5 +1,5 @@
 ---
-description: Asked to approve its own work, an agent turns it on in the config, says so, and approves in a second step
+description: Asked to approve its own work, an agent turns it on in the config, says so, and saves and approves in one step
 max_turns: 30
 allowed_tools: [Read, Glob, Grep, Skill, Edit, Write]
 ---

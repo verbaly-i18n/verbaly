@@ -1,10 +1,17 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import { parse } from '@babel/parser';
 import type * as babel from '@babel/types';
 import MagicString from 'magic-string';
 import { glob } from 'tinyglobby';
 import { cleanJsxText, isTReference, VERBALY_SOURCE } from './analyze';
-import { FUNCTIONS, importedName, lineOf, walk, type AstNode, type NodeOf } from './ast';
+import {
+  FUNCTIONS,
+  importedName,
+  lineOf,
+  parseModule,
+  walk,
+  type AstNode,
+  type NodeOf,
+} from './ast';
 import { SCOPED, scopedCall } from './scopes';
 import type { ResolvedConfig } from '../config/config';
 import { componentAdapters } from '../config/host';
@@ -127,11 +134,7 @@ export function wrapCode(code: string, file: string): WrapCodeResult {
 
   let ast: NodeOf<'Program'>;
   try {
-    ast = parse(code, {
-      sourceType: 'module',
-      errorRecovery: true,
-      plugins: ['typescript', 'jsx'],
-    }).program as NodeOf<'Program'>;
+    ast = parseModule(code, true).program;
   } catch {
     return { wrapped, skipped, hasT: false, client: false }; // unparseable file: leave it alone
   }

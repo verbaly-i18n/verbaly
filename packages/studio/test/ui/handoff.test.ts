@@ -51,11 +51,12 @@ describe('the request an agent gets', () => {
     expect(handTexts(panel, [fine]).text).not.toContain('Problem:');
   });
 
-  it('asks the agent to read again and approve only where the project says it may', () => {
+  it('asks the agent to approve only where the project says it may', () => {
     const mine = { ...panel, review: 'agent' as const };
     for (const request of [handTexts(mine, items).text, handLanguage(mine, 'es').text]) {
-      expect(request).toContain('read each one again and approve what holds');
-      expect(request).toContain('`npx verbaly review <keys> --locale es --approve --agent`');
+      expect(request).toContain('set approve to true in verbaly_write_drafts');
+      expect(request).toContain('`npx verbaly review --locale es --approve`');
+      expect(request).toContain('which ones you approved over a doubt');
       expect(request).not.toContain('do not approve');
     }
   });

@@ -1,6 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { pseudoCatalogs, pseudoLocalize } from '../src/catalog/pseudo';
-import { structureMatches } from '../src/gate/validate';
+import { rejection } from '../src/gate/validate';
 import { resolveConfig } from '../src/config/config';
 
 describe('pseudoLocalize', () => {
@@ -47,7 +47,7 @@ describe('pseudoLocalize', () => {
   it('survives structural validation for complex messages', () => {
     const msg =
       'Hi {name}, <strong>{count | one: # file | other: # files}</strong> at {when:date/short}';
-    expect(structureMatches(msg, pseudoLocalize(msg))).toBe(true);
+    expect(rejection(msg, pseudoLocalize(msg))).toBeUndefined();
   });
 });
 

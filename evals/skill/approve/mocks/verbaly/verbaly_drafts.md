@@ -1,16 +1,19 @@
 {
-  "drafts": [
+  "total": 2,
+  "entries": [
     {
       "locale": "es",
       "key": "DpQINTxy",
       "source": "Add to cart",
-      "translation": "Añadir al carrito"
+      "translated": "Añadir al carrito",
+      "doubts": []
     },
     {
       "locale": "es",
       "key": "mecfSMSP",
       "source": "Checkout",
-      "translation": "Pagar"
+      "translated": "Pagar",
+      "doubts": []
     }
   ]
 }

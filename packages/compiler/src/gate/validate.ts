@@ -1,5 +1,6 @@
 import { parse, parseIcu, type MessageNode } from 'verbaly';
 import { counted } from '../util/text';
+import { comparedFormats, formatIssues } from './formats';
 
 // trees of the last gate pass, read again by the next rebuild: core's cache caps below a big app
 let remembered = new Map<string, MessageNode[]>();
@@ -47,9 +48,9 @@ interface VariantShape {
 const EXACT = /^=\d+$/;
 
 // param name → its plural/select block, when it has one; first block per name wins
-function shapes(message: string): Map<string, VariantShape> {
+function shapes(nodes: MessageNode[]): Map<string, VariantShape> {
   const out = new Map<string, VariantShape>();
-  walk(read(message), out);
+  walk(nodes, out);
   return out;
 }
 
@@ -68,9 +69,9 @@ function walk(nodes: MessageNode[], out: Map<string, VariantShape>): void {
   }
 }
 
-function paramNames(message: string): string[] {
+function paramNames(nodes: MessageNode[]): string[] {
   const names = new Set<string>();
-  collect(read(message), names);
+  collect(nodes, names);
   return [...names].sort();
 }
 
@@ -181,8 +182,9 @@ export function inlineBlock(slice: string): string {
 
 // one message on its own: defects that need no source to be visible
 export function validateMessage(message: string, locale?: string): StructureIssue[] {
-  const issues: StructureIssue[] = [];
-  for (const [name, shape] of shapes(message)) {
+  const nodes = read(message);
+  const issues = formatIssues(message, nodes);
+  for (const [name, shape] of shapes(nodes)) {
     if (!shape.plural) continue; // a select block without 'other' is the author's design
     if (!shape.selectors.includes('other')) {
       issues.push({
@@ -208,9 +210,11 @@ export function validateMessage(message: string, locale?: string): StructureIssu
 // a translation against the source it must mirror
 export function validatePair(source: string, translated: string): StructureIssue[] {
   const issues: StructureIssue[] = [];
+  const [from, to] = [read(source), read(translated)];
 
-  const lostParams = surplus(paramNames(source), paramNames(translated));
-  const newParams = surplus(paramNames(translated), paramNames(source));
+  const [params, translatedParams] = [paramNames(from), paramNames(to)];
+  const lostParams = surplus(params, translatedParams);
+  const newParams = surplus(translatedParams, params);
   if (lostParams.length > 0) {
     issues.push({
       severity: 'error',
@@ -223,6 +227,10 @@ export function validatePair(source: string, translated: string): StructureIssue
       message: `the translation adds ${list(newParams.map((name) => `{${name}}`))}, not in the source message, so the braces render as literal text`,
     });
   }
+
+  const shared = (name: string): boolean =>
+    params.includes(name) && translatedParams.includes(name);
+  issues.push(...comparedFormats(from, to, shared));
 
   // one vocabulary for both sides: a tag the translation invents is still caught
   const markup = new Set([...markupNames(source), ...markupNames(translated)]);
@@ -241,8 +249,8 @@ export function validatePair(source: string, translated: string): StructureIssue
     });
   }
 
-  const target = shapes(translated);
-  for (const [name, shape] of shapes(source)) {
+  const target = shapes(to);
+  for (const [name, shape] of shapes(from)) {
     const other = target.get(name);
     if (!other) {
       issues.push({
@@ -309,12 +317,31 @@ function reachableCategories(locale: string, ordinal: boolean): string[] {
   return out;
 }
 
-// no locale on purpose: a locale-specific plural gap must never drop a translator's file
-export function structureMatches(source: string, translated: string): boolean {
+// what keeps a translation out, with no locale: a plural gap must never drop a translator's file
+export function rejection(source: string, translated: string): string | undefined {
+  if (!translated.trim()) return 'it is empty';
   try {
     const issues = [...validateMessage(translated), ...validatePair(source, translated)];
-    return !issues.some((issue) => issue.severity === 'error');
+    const errors = issues.filter((issue) => issue.severity === 'error');
+    return errors.length > 0 ? errors.map((issue) => issue.message).join('; ') : undefined;
   } catch {
-    return false; // unparseable input rejects the translation, it never crashes the caller
+    // unparseable input rejects the translation, it never crashes the caller
+    return 'it cannot be read as a message';
   }
+}
+
+// one line per reason, naming every key it cost: the CLI and the MCP say it the same way
+export function formatRejected(
+  locale: string,
+  reasons: Readonly<Record<string, string>>,
+): string[] {
+  const byReason = new Map<string, string[]>();
+  for (const [key, reason] of Object.entries(reasons)) {
+    const keys = byReason.get(reason);
+    if (keys) keys.push(key);
+    else byReason.set(reason, [key]);
+  }
+  return [...byReason].map(
+    ([reason, keys]) => `${locale}: ${keys.length} rejected (${reason}): ${keys.join(', ')}`,
+  );
 }

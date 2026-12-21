@@ -1,7 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { createVerbaly } from 'verbaly';
+import { createVerbaly, parseIcu } from 'verbaly';
 import { describe, expect, it } from 'vitest';
 import { resolveConfig, type ResolvedConfig } from '../src/config/config';
 import { migrateCatalogs } from '../src/catalog/migrate';
@@ -255,5 +255,81 @@ describe('a project with nothing to port', () => {
     expect(result.plurals).toEqual([]);
     expect(result.skipped).toEqual([]);
     expect(result.written).toEqual([]);
+  });
+});
+
+describe('ordinals and the zero form of i18next', () => {
+  const say = (cfg: ResolvedConfig, locale: string, key: string, params: Record<string, unknown>) =>
+    createVerbaly({ locale, messages: { [locale]: read(cfg, locale) }, icu: parseIcu }).t(
+      key as never,
+      params as never,
+    );
+
+  it('merges the ordinal forms into an ordinal, never into a plural', () => {
+    const cfg = project({
+      en: {
+        place_ordinal_one: "{{count}}st {it's #1}",
+        place_ordinal_two: '{{count}}nd',
+        place_ordinal_few: '{{count}}rd',
+        place_ordinal_other: '{{count}}th of {{total}}',
+        place_one: '{{count}} place',
+        place_other: '{{count}} places',
+      },
+      es: { place_ordinal_other: '{{count}}º de {{total}}' },
+    });
+    const result = migrateCatalogs(cfg, { write: true, plurals: true });
+    expect(result.skipped).toEqual([]);
+    const en = (count: number) => say(cfg, 'en', 'place_ordinal', { count, total: 9 });
+    expect([1, 2, 3, 4, 22].map(en)).toEqual(["1st {it's #1}", '2nd', '3rd', '4th of 9', '22nd']);
+    expect(say(cfg, 'en', 'place', { count: 2 })).toBe('2 places');
+    expect(say(cfg, 'es', 'place_ordinal', { count: 3, total: 9 })).toBe('3º de 9');
+  });
+
+  // i18next takes _zero for a count of 0 in every language, not only where the plural rules have it
+  it('keeps the text a count of 0 had', () => {
+    const forms = { n_zero: 'Nothing', n_one: '{{count}} thing', n_other: '{{count}} things' };
+    const cfg = project({ en: forms, lv: forms });
+    migrateCatalogs(cfg, { write: true, plurals: true });
+    expect(say(cfg, 'en', 'n', { count: 0 })).toBe('Nothing');
+    expect(say(cfg, 'en', 'n', { count: 1 })).toBe('1 thing');
+    expect(say(cfg, 'lv', 'n', { count: 0 })).toBe('Nothing');
+  });
+});
+
+describe('what another library writes that Verbaly reads as text', () => {
+  const reasons = (catalog: Record<string, string>, library: string) =>
+    Object.fromEntries(
+      migrateCatalogs(project({ en: catalog }, { [library]: '^11.0.0' })).skipped.map(
+        ({ key, reason }) => [key, reason],
+      ),
+    );
+
+  it('lists the forms, the links and the quoted braces of vue-i18n', () => {
+    const catalog = {
+      car: 'one car | {count} cars',
+      at: "mail{'@'}example.com",
+      link: '@:car and @.lower:car',
+      list: 'Hi {0}',
+      pipe: "a {'|'} b",
+      fine: 'Hi {name}, write to us',
+    };
+    for (const library of ['vue-i18n', '@nuxtjs/i18n']) {
+      const said = reasons(catalog, library);
+      expect(Object.keys(said).sort()).toEqual(['at', 'car', 'link', 'list', 'pipe']);
+      expect(said.car).toContain('{count | one: … | other: …}');
+    }
+    // the same texts are prose in a catalog of another library
+    expect(reasons({ car: 'one | two', link: 'Follow @:car' }, 'react-intl')).toEqual({});
+  });
+
+  it('lists the number and date styles of ICU that render plain', () => {
+    const catalog = {
+      price: '{n, number, ::currency/EUR}',
+      day: '{d, date, ::yyyyMMdd}',
+      fine: '{n, number, percent} {d, date, short} {t, time, medium} {n, number}',
+    };
+    const said = reasons(catalog, 'next-intl');
+    expect(Object.keys(said).sort()).toEqual(['day', 'price']);
+    expect(said.price).toContain('::currency/EUR');
   });
 });

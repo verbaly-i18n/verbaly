@@ -1,6 +1,7 @@
 import { existsSync, mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { negotiateLocale } from 'verbaly';
 import { describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../src/config/config';
 import { renderHtml } from '../src/emit/render';
@@ -880,6 +881,32 @@ describe('what the redirect script does when it runs', () => {
   it('sends a visitor whose browser asks for a mirror', () => {
     expect(visit(script, { path: '/', languages: ['es-PE', 'en'] })).toBe('/es/');
     expect(visit(script, { path: '/docs', languages: ['pt-BR'] })).toBe('/pt/docs');
+  });
+
+  // a server answers the same visitor through negotiateLocale: one reader, one language
+  it('reads a language as the server does, a sibling and a script included', () => {
+    const projects = [
+      ['en', 'pt-BR', 'zh-Hant', 'zh-Hans', 'es'],
+      ['en', 'es-419', 'sr-Latn', 'sr', 'zh-TW'],
+      ['en-US', 'pt', 'zh', 'EN-gb'],
+    ];
+    const asked =
+      'pt pt-PT pt-BR zh zh-TW zh-CN zh-HK zh-Hant-HK zh-Hans es es-MX es-419 sr sr-RS sr-Latn-RS en-GB en-us EN de iw _ pt_PT x-1 i-klingon'.split(
+        ' ',
+      );
+    for (const locales of projects) {
+      const [sourceLocale] = locales as [string];
+      const here = scriptFor({ locales, sourceLocale });
+      for (const lang of asked) {
+        const server = negotiateLocale(lang, locales, sourceLocale);
+        const went = visit(here, { path: '/', languages: [lang] });
+        expect(`${lang} ${went}`).toBe(
+          `${lang} ${server === sourceLocale ? undefined : `/${server}/`}`,
+        );
+        // a choice saved before a language was renamed is read the same way
+        expect(visit(here, { path: '/', stored: lang, languages: [] })).toBe(went);
+      }
+    }
   });
 
   it('leaves a visitor whose language is the source tree they already have', () => {

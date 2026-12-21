@@ -20,7 +20,11 @@ export async function migrateCommand(cfg: ResolvedConfig, values: CliValues): Pr
   }
   const verb = values.write ? 'ported' : 'would port';
   const note = values.write ? '' : ' (report only, use --write to apply)';
-  say(`[verbaly] ${verb} ${counted(changes, 'message')} from ${from}${before}${note}`);
+  say(
+    changes === 0
+      ? `[verbaly] nothing in ${from}${before} converts on its own`
+      : `[verbaly] ${verb} ${counted(changes, 'message')} from ${from}${before}${note}`,
+  );
   for (const entry of result.braces) {
     say(`  ${entry.locale} ${entry.key}  ${entry.before} → ${entry.after}`);
   }

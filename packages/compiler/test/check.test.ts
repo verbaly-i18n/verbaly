@@ -32,6 +32,21 @@ function cfg(locales: string[] = ['en', 'es']) {
   });
 }
 
+describe('check: the formats', () => {
+  it('fails on another currency, and says a format the source has wrong once', () => {
+    const catalogs: Catalogs = {
+      en: { pay: 'Pay {n:currency/EUR}', on: 'On {d:date/shrt}' },
+      es: { pay: 'Paga {n:currency/USD}', on: 'El {d:date/shrt}' },
+      pt: { pay: 'Pague {n:currency/EUR}', on: 'Em {d:date/shrt}' },
+    };
+    const result = check(cfg(['en', 'es', 'pt']), catalogs, new MessageRegistry());
+    expect(result.ok).toBe(false);
+    expect(
+      result.broken.map(({ locale, key, severity }) => `${locale} ${key} ${severity}`),
+    ).toEqual(['en on warning', 'es pay error']);
+  });
+});
+
 describe('check', () => {
   it('tolerates a missing source catalog', () => {
     const registry = new MessageRegistry();

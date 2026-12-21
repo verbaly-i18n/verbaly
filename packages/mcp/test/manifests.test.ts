@@ -248,8 +248,11 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     expect(skill).toContain('Being asked to translate is not being asked to approve');
     expect(skill).toContain("`review: 'agent'`");
     expect(config).toContain("ReviewMode = 'person' | 'agent'");
-    expect(skill).toContain('`verbaly review <keys> --locale es --approve --agent`');
+    expect(skill).toContain('`verbaly_write_drafts` with `approve: true`');
+    expect(skill).toContain('`verbaly import verbaly-export/es.csv --agent`');
+    expect(skill).toContain('`verbaly review --approve`');
     expect(run).toMatch(/review: \['approve', 'agent', 'locale'\]/);
+    expect(run).toMatch(/import: \[.*'agent'\]/);
   });
 
   it('names the icon its listing shows: a square PNG from 512 to 2048 px, under 2 MB', () => {

@@ -31,6 +31,8 @@ export interface TranslateProjectResult {
   // written on disk by someone else while the provider worked, so left as they were
   kept: Record<string, string[]>;
   invalid: Record<string, string[]>;
+  // by language and key, what each invalid one lost
+  reasons: Record<string, Record<string, string>>;
   // batches the provider never answered, and languages whose save failed
   failed: TranslateFailure[];
   // this run brought verbaly.lock into being, and the file belongs in git
@@ -96,6 +98,7 @@ export async function translateProject(
     written: emptyCatalog(),
     kept: emptyCatalog(),
     invalid: run.invalid,
+    reasons: run.reasons,
     failed: run.failed,
   };
   if (dryRun) return result;

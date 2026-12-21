@@ -1,4 +1,4 @@
-import type { McpServer } from '@modelcontextprotocol/sdk/server/mcp.js';
+import type { McpServer } from '@modelcontextprotocol/server';
 import { init } from '@verbaly/compiler';
 import { z } from 'zod';
 import { reply, rootInput, writes, type ToolContext } from './shared';
@@ -10,13 +10,13 @@ export function registerInit(server: McpServer, ctx: ToolContext): void {
       title: 'Set up Verbaly in a project',
       description:
         'Create the config file and the locale catalogs, and detect the bundler or meta-framework so the answer names the package to add and the line to wire (what `verbaly init` does). A file already there is kept, never overwritten, so running it again is safe; an AGENTS.md or CLAUDE.md at the root gets a short section on the cycle added at its end, once. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.',
-      inputSchema: {
+      inputSchema: z.object({
         root: rootInput,
         dir: z.string().optional().describe('Directory for the catalogs (default: locales)'),
         sourceLocale: z.string().optional().describe('The language you write in (default: en)'),
         locales: z.array(z.string()).optional().describe('Every locale, source included'),
-      },
-      outputSchema: {
+      }),
+      outputSchema: z.object({
         created: z.array(z.string()).describe('Files written, relative to the project root'),
         skipped: z.array(z.string()).describe('Files already there, left untouched'),
         host: z
@@ -38,7 +38,7 @@ export function registerInit(server: McpServer, ctx: ToolContext): void {
         agents: z
           .array(z.string())
           .describe('AGENTS.md or CLAUDE.md files that got a section on the cycle in this call'),
-      },
+      }),
       annotations: writes(false),
     },
     ctx.guarded(async ({ root, dir, sourceLocale, locales }) => {

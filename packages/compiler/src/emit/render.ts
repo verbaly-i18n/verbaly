@@ -361,13 +361,22 @@ export function normalizeBase(base: string | undefined): string {
 // the narrowing of matchPathSegment, inlined: render == runtime has to hold here too
 const REDIRECT_BODY =
   '(function(){var T=/^[a-z]{2,3}(-[a-z]{4})?(-([a-z]{2}|[0-9]{3}))?$/i;' +
-  'function M(t,g){t=String(t||"");if(S.indexOf(t)>=0)return t;if(g&&!T.test(t))return;' +
+  'function M(t){if(S.indexOf(t)>=0)return t;if(!T.test(t))return;' +
   'while(t){var i=t.lastIndexOf("-");if(i<0)return;t=t.slice(0,i);if(S.indexOf(t)>=0)return t}}' +
+  // what the visitor reads, as matchPreferred in core/locale.ts: change both or neither
+  'function X(t){try{return new Intl.Locale(t.replace(/_/g,"-")).maximize()}catch(e){}}' +
+  'function W(t){t=String(t||"");var m=X(t),c=t.split("-"),l=[],i,j;' +
+  'while(c.length>1){l.push(c.join("-"));c.pop()}' +
+  'if(m)l.push(m.language+"-"+m.script,m.language+"-"+m.region);l.push(c[0]);' +
+  'for(i=0;i<l.length;i++)for(j=0;j<S.length;j++)' +
+  'if(S[j].toLowerCase()===l[i].toLowerCase())return S[j];' +
+  'if(m)for(j=0;j<S.length;j++){var o=X(S[j]);' +
+  'if(o&&o.language===m.language&&o.script===m.script)return S[j]}}' +
   'var p=location.pathname;' +
   'if(B){if(p.indexOf(B)!==0)return;p=p.slice(B.length)||"/";if(p.charAt(0)!=="/")return}' +
-  'if(M(p.split("/")[1],1))return;' +
-  'var w;if(K)try{w=M(localStorage.getItem(K))}catch(e){}' +
-  'if(!w){var l=navigator.languages||[navigator.language];for(var i=0;i<l.length&&!w;i++)w=M(l[i])}' +
+  'if(M(p.split("/")[1]||""))return;' +
+  'var w;if(K)try{w=W(localStorage.getItem(K))}catch(e){}' +
+  'if(!w){var l=navigator.languages||[navigator.language];for(var i=0;i<l.length&&!w;i++)w=W(l[i])}' +
   'if(!w||w===D)return;location.replace(B+"/"+w+(N&&p==="/"?"":p)+location.search+location.hash)})()';
 
 // </script> can never appear in a locale code, but a catalog is untrusted and this costs nothing

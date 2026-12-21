@@ -424,7 +424,8 @@ declare module '${LOCALE_IMPORT}*' {
 
 // the d.ts a project gets: what the config says about it is passed the same way everywhere
 export function projectDtsOptions(cfg: ResolvedConfig): DtsOptions {
-  return { inlineCatalog: cfg.render.inlineCatalog === true, locales: cfg.locales };
+  const locales = cfg.allLocales ?? cfg.locales;
+  return { inlineCatalog: cfg.render.inlineCatalog === true, locales };
 }
 
 export interface DtsWrite {

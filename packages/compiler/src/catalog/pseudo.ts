@@ -1,4 +1,4 @@
-import { emptyCatalog, type Catalogs } from './catalog';
+import { emptyCatalog, type Catalog, type Catalogs } from './catalog';
 import { PSEUDO_LOCALE, type ResolvedConfig } from '../config/config';
 
 const ACCENTS: Record<string, string> = {
@@ -56,6 +56,13 @@ const ACCENTS: Record<string, string> = {
   Z: 'Ž',
 };
 
+// how every pseudo text opens, and no translation does
+const OPEN = '⟦';
+
+// a catalog with one text pseudo did not write is somebody's work: it is never written over
+export const isPseudo = (catalog: Catalog): boolean =>
+  Object.values(catalog).every((text) => !text || text.startsWith(OPEN));
+
 const TAG_AT = /<\/?[a-zA-Z][\w-]*\/?>/y;
 
 // params, variant blocks, tags and escapes survive verbatim
@@ -96,7 +103,7 @@ export function pseudoLocalize(message: string): string {
     i += 1;
   }
   const pad = '~'.repeat(Math.ceil(letters / 3));
-  return `⟦${out}${pad ? ' ' + pad : ''}⟧`;
+  return `${OPEN}${out}${pad ? ' ' + pad : ''}⟧`;
 }
 
 function matchBrace(message: string, start: number): number {

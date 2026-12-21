@@ -5,6 +5,7 @@ import {
   type Analysis,
   type AnalyzeOptions,
   type MissedCall,
+  type SkippedText,
   type StrayImport,
   type TaggedParam,
   type UsedKey,
@@ -53,6 +54,7 @@ export function analyzeSfc(code: string, file: string): Analysis {
   const usedKeys: UsedKey[] = [];
   const strayImports: StrayImport[] = [];
   const missed: MissedCall[] = [];
+  const skipped: SkippedText[] = [];
   const renamed = new Set<string>();
   const scopes: Scope[] = [];
   const scoped: NamedScope[] = [];
@@ -110,6 +112,7 @@ export function analyzeSfc(code: string, file: string): Analysis {
   }
 
   const analysis: Analysis = { tagged, usedKeys, strayImports, missed };
+  if (skipped.length > 0) analysis.skipped = skipped;
   if (scopes.length > 0) analysis.scopes = scopes;
   if (parseError) analysis.parseError = parseError;
   if (adapterImport !== undefined) analysis.adapterImport = adapterImport;
@@ -140,6 +143,9 @@ export function analyzeSfc(code: string, file: string): Analysis {
     }
     for (const call of analysis.missed) {
       missed.push({ ...call, start: call.start + offset, line: call.line + lines });
+    }
+    for (const text of analysis.skipped ?? []) {
+      skipped.push({ ...text, start: text.start + offset, line: text.line + lines });
     }
     usedKeys.push(...analysis.usedKeys);
     strayImports.push(...analysis.strayImports);

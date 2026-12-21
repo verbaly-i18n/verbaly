@@ -38,8 +38,14 @@ export interface StudioApi {
   // the texts one commit changed, before and after it
   past(id: string): Promise<Answer<{ changes: Change[] }>>;
   commit(key: string): Promise<Answer<KeyCommit>>;
-  // `was` is the text the row showed: when the disk holds another one, nothing is written
-  save(locale: string, key: string, text: string, was: string): Promise<Answer<Saved>>;
+  // `was` and `source` are what the row showed: another `was` on disk, and nothing is written
+  save(
+    locale: string,
+    key: string,
+    text: string,
+    was: string,
+    source?: string,
+  ): Promise<Answer<Saved>>;
   // back to what `undo` says, or to the last commit without it
   restore(locale: string, key: string, was: string, undo?: Before): Promise<Answer<PutResult>>;
   approve(locale: string, texts: Texts): Promise<Answer<ApproveResult>>;
@@ -49,7 +55,7 @@ export interface StudioApi {
     byAgent: Record<string, string>,
   ): Promise<Answer<ApproveResult>>;
   // a translation of an older text that still holds, and back with what keeping it answered
-  keep(locale: string, texts: Texts): Promise<Answer<KeepResult>>;
+  keep(locale: string, texts: Texts, sources: Texts): Promise<Answer<KeepResult>>;
   unkeep(locale: string, undo: KeptBefore): Promise<Answer<KeepResult>>;
   extract(): Promise<Answer<ExtractResult>>;
   // the plan is its own call so that seeing the cost can never start the spending
@@ -70,16 +76,17 @@ export function serverApi(token: string): StudioApi {
     history: () => get('/api/history'),
     past: (id) => get(`/api/history/${part(id)}`),
     commit: (key) => get(`/api/commit/${part(key)}`),
-    save: (locale, key, text, was) =>
+    save: (locale, key, text, was, source) =>
       ask(token, `/api/message/${part(locale)}/${part(key)}`, {
         method: 'PUT',
-        body: { text, was },
+        body: { text, was, source },
       }),
     restore: (locale, key, was, undo) => post('/api/restore', { locale, key, was, undo }),
     approve: (locale, texts) => post('/api/approve', { locale, keys: Object.keys(texts), texts }),
     unapprove: (locale, keys, byAgent) =>
       post('/api/approve', { locale, keys, byAgent, undo: true }),
-    keep: (locale, texts) => post('/api/keep', { locale, keys: Object.keys(texts), texts }),
+    keep: (locale, texts, sources) =>
+      post('/api/keep', { locale, keys: Object.keys(texts), texts, sources }),
     unkeep: (locale, undo) => post('/api/keep', { locale, undo }),
     extract: () => ask(token, '/api/extract', { method: 'POST' }),
     plan: (locale) => get(`/api/translate?locale=${part(locale)}`),

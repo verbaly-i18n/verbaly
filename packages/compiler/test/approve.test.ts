@@ -49,6 +49,12 @@ function project(
 const approve = (cfg: ResolvedConfig, reads: { key: string; text?: string }[], locale = 'es') =>
   approveAsAgent(cfg, locale, reads, new MessageRegistry());
 const unread = (cfg: ResolvedConfig) => unreadDrafts(cfg, loadCatalogs(cfg), loadState(cfg));
+// a person read the whole language
+const clearAll = (cfg: ResolvedConfig, locale: string): void => {
+  const state = loadState(cfg);
+  clearDrafts(state.drafts, locale, Object.keys(ES));
+  saveState(cfg, state);
+};
 const lockOf = (cfg: ResolvedConfig) =>
   JSON.parse(readFileSync(join(cfg.root, STATE_FILE), 'utf8')) as Record<string, unknown>;
 
@@ -65,6 +71,7 @@ beforeEach(() => {
 
 afterEach(() => {
   vi.restoreAllMocks();
+  vi.unstubAllEnvs();
   process.exitCode = undefined;
 });
 
@@ -295,19 +302,69 @@ describe('verbaly review, with an agent in it', () => {
     expect(unread(await loadConfig(cfg.root)).byAgent).toEqual({ es: ['bye', 'title'] });
   });
 
-  it('an agent names the keys and one language, and --agent goes with --approve', async () => {
-    const cfg = project({ catalogs: { es: ES, pt: ES } });
-    const said = async (...args: string[]): Promise<string> => {
-      error.mockClear();
-      process.exitCode = undefined;
-      await runCli(['review', '--root', cfg.root, '--agent', ...args]);
-      expect(process.exitCode).toBe(1);
-      return output(error);
-    };
-    expect(await said('title')).toContain('--agent goes with --approve');
-    expect(await said('title', '--approve')).toContain('one language at a time, add --locale');
-    expect(await said('--approve', '--locale', 'es')).toContain('so name their keys');
+  it('--agent goes with --approve', async () => {
+    const cfg = project();
+    await runCli(['review', 'title', '--root', cfg.root, '--agent']);
+    expect(output(error)).toContain('--agent goes with --approve');
+    expect(process.exitCode).toBe(1);
     expect(lockOf(cfg)).not.toHaveProperty('approvedByAgent');
+  });
+
+  // the permission is one line in the config, and after it there is nothing left to ask
+  it('an agent approves everything that waits, in every language, with no key named', async () => {
+    const cfg = project({ catalogs: { es: { ...ES, pay: 'Paga {x}' }, pt: ES } });
+    writeCatalog(cfg, 'en', { ...EN, title: 'Welcome' });
+    await runCli(['review', '--root', cfg.root, '--approve', '--agent']);
+    expect(output(log)).toContain('[verbaly] 5 translations approved by an agent');
+    // one that cannot render still waits, whoever asks
+    expect(output(log)).toContain('es: 1 draft not approved, because it cannot render');
+    expect(unread(cfg)).toEqual({
+      waiting: { es: ['pay'] },
+      byAgent: { es: ['bye', 'title'], pt: ['bye', 'pay', 'title'] },
+    });
+    log.mockClear();
+    await runCli(['review', '--root', cfg.root, '--approve', '--agent', '--locale', 'pt']);
+    expect(output(log)).toBe('[verbaly] nothing awaiting review ✓');
+  });
+
+  it('says nothing of the languages where a named key does not wait, unless it waits in none', async () => {
+    const cfg = project({ catalogs: { es: ES, pt: ES } });
+    approve(cfg, [{ key: 'title' }], 'pt');
+    clearAll(cfg, 'pt');
+    const run = (key: string) =>
+      runCli(['review', key, '--root', cfg.root, '--approve', '--agent']);
+    await run('title');
+    expect(output(log)).toContain('es: 1 approved by an agent');
+    expect(output(log)).not.toContain('pt:');
+    log.mockClear();
+    await run('ghost');
+    expect(output(log)).toContain('pt: not waiting for review, nothing to approve: ghost');
+    expect(output(log)).toContain('[verbaly] 0 translations approved by an agent');
+  });
+
+  it('knows an agent by itself: it signs as one, and never as a person', async () => {
+    vi.stubEnv('CLAUDECODE', '1');
+    const cfg = project();
+    await runCli(['review', '--root', cfg.root, '--approve']);
+    expect(output(log)).toContain('[verbaly] 3 translations approved by an agent');
+    expect(output(log)).not.toContain('marked reviewed');
+    expect(unread(cfg).byAgent.es).toHaveLength(3);
+    // listing what waits is nobody's signature
+    await runCli(['review', '--root', cfg.root]);
+    expect(output(log)).toContain('nothing awaiting review');
+  });
+
+  it('refuses an agent where a person reviews, and says how that is given', async () => {
+    vi.stubEnv('CLAUDECODE', '1');
+    const cfg = project({ review: null });
+    const run = runCli(['review', '--root', cfg.root, '--approve']);
+    await expect(run).rejects.toThrow('a person approves translations, not an agent');
+    await expect(run).rejects.toThrow('"review": "agent" to verbaly.config.json');
+    expect(unread(cfg).waiting.es).toHaveLength(3);
+    // the same words from a person's terminal are a person's
+    vi.stubEnv('CLAUDECODE', '');
+    await runCli(['review', '--root', cfg.root, '--approve']);
+    expect(output(log)).toContain('3 translations marked reviewed ✓');
   });
 
   it('leaves them out of what waits for a person, and says how many there are', async () => {
@@ -339,5 +396,40 @@ describe('verbaly review, with an agent in it', () => {
     expect(output(log)).toContain('2 more translations approved by an agent');
     await runCli(['review', 'title', '--root', cfg.root, '--approve']);
     expect(loadState(cfg).drafts).toEqual({ es: ['bye'] });
+  });
+});
+
+describe('verbaly import --agent', () => {
+  const file = (cfg: ResolvedConfig) => {
+    const path = join(cfg.root, 'es.csv');
+    writeFileSync(path, 'key,source,target\ntitle,Welcome back,Hola\npay,,Paga en 30 días\n');
+    return path;
+  };
+  const fresh = (review: 'agent' | null) => {
+    const cfg = project({ review, catalogs: { es: {} } });
+    return { cfg, path: file(cfg) };
+  };
+
+  it('saves and signs in one step where the project lets an agent approve', async () => {
+    const { cfg, path } = fresh('agent');
+    await runCli(['import', path, '--root', cfg.root, '--agent']);
+    expect(output(log)).toContain('es: +2 imported (draft)');
+    expect(output(log)).toContain('es: 2 approved by an agent, and no person has read them');
+    expect(unread(cfg)).toEqual({ waiting: {}, byAgent: { es: ['pay', 'title'] } });
+  });
+
+  it('leaves them as drafts for a person anywhere else', async () => {
+    const { cfg, path } = fresh(null);
+    await runCli(['import', path, '--root', cfg.root, '--agent']);
+    expect(output(log)).toContain('a person reads them in Verbaly Studio');
+    expect(unread(cfg)).toEqual({ waiting: { es: ['pay', 'title'] }, byAgent: {} });
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  it('writes nothing on a dry run', async () => {
+    const { cfg, path } = fresh('agent');
+    await runCli(['import', path, '--root', cfg.root, '--agent', '--dry-run']);
+    expect(output(log)).toContain('es: +2 would import (draft)');
+    expect(unread(cfg)).toEqual({ waiting: {}, byAgent: {} });
   });
 });

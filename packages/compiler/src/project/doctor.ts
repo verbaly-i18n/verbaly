@@ -9,7 +9,7 @@ import { findConfigFile, type ResolvedConfig } from '../config/config';
 import type { MessageRegistry } from '../scan/registry';
 import { extractProject } from '../scan/extract';
 import { shippedCatalogs } from '../scan/sync';
-import { sourcePlace } from '../gate/findings';
+import { formatSkipped, sourcePlace } from '../gate/findings';
 import {
   CLI_INSTALL_FIX,
   cliReachable,
@@ -431,9 +431,28 @@ async function checkSources(
       'name it t (const t = useT()), the only name verbaly reads, or use t(key) with the key in the catalog',
     );
   }
+  const skipped = registry.skipped();
+  if (skipped.length > 0) {
+    const first = skipped[0]!;
+    const { problem, fix } = formatSkipped(first);
+    warn(
+      'sources',
+      `${counted(skipped.length, 'text')} written with t or <Trans> can never be extracted (${sourcePlace(first, cfg.root)}: ${problem})`,
+      fix,
+    );
+  }
+  const elements = [...messages.values()].filter((msg) => msg.params.some((it) => it.element));
+  if (elements.length > 0) {
+    const first = elements[0]!;
+    warn(
+      'messages',
+      `a value is JSX in ${counted(elements.length, 'message')}, which shows it as [object Object] (${sourcePlace(first, cfg.root)}: "${first.message}")`,
+      'write its tags in the text of a <Trans>, or a text per case',
+    );
+  }
   // a translator who sees {_0} cannot know what goes there
   const positional = [...messages.values()].filter((msg) =>
-    msg.params.some((param) => /^_\d+$/.test(param.name)),
+    msg.params.some((param) => /^_\d+$/.test(param.name) && !param.element),
   );
   if (positional.length > 0) {
     const first = positional[0]!;

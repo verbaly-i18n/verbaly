@@ -86,7 +86,7 @@ export type {
   UnknownEntry,
 } from './gate/check';
 // both are public because Studio has to run the same two checks the gate runs before it writes
-export { validateMessage, validatePair } from './gate/validate';
+export { formatRejected, validateMessage, validatePair } from './gate/validate';
 // StructureIssue is what those two return, so typed code cannot hold a result without it
 export type { IssueSeverity, StructureIssue } from './gate/validate';
 

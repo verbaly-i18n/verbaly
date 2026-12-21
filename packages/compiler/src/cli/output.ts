@@ -45,7 +45,7 @@ export function sayLockNews(cfg: ResolvedConfig, before: string | undefined): vo
 export function sayDraftsNext(cfg: ResolvedConfig): void {
   say(
     cfg.review === 'agent'
-      ? '[verbaly] drafts: this project lets an agent approve what it read again, with `npx verbaly review <keys> --locale <language> --approve --agent`'
+      ? '[verbaly] drafts: this project lets an agent approve them, with `npx verbaly review --approve --agent`'
       : `[verbaly] drafts: ${DRAFTS_WAIT}`,
   );
 }

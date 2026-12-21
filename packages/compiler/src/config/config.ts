@@ -79,6 +79,8 @@ export interface ResolvedConfig {
   dir: string;
   sourceLocale: string;
   locales: string[];
+  // every language of the project, when a run was asked for some: its types still name them all
+  allLocales?: string[];
   localesDeclared: boolean;
   routing: Routing;
   routingDeclared: boolean;
@@ -266,9 +268,21 @@ export async function loadConfig(
   from: { plugin?: boolean } = {},
 ): Promise<ResolvedConfig> {
   const fileConfig = await loadConfigFile(root);
-  if (from.plugin) warnPluginOnly(root, fileConfig, overrides);
-  return resolveConfig({ ...fileConfig, ...definedOnly(overrides), root });
+  const cfg = resolveConfig({ ...fileConfig, ...definedOnly(overrides), root });
+  if (from.plugin) {
+    warnPluginOnly(root, fileConfig, overrides);
+    return cfg;
+  }
+  if (!overrides.locales) return cfg;
+  if (overrides.locales.length === 0) throw new Error(NO_LANGUAGE);
+  const rest = definedOnly({ ...overrides, locales: undefined });
+  const whole = resolveConfig({ ...fileConfig, ...rest, root });
+  return { ...cfg, allLocales: [...new Set([...whole.locales, ...cfg.locales])] };
 }
+
+// an empty variable in a script: read as no languages, check would pass with none looked at
+export const NO_LANGUAGE =
+  '[verbaly] --locales names no language\n    fix: write them with commas, like --locales es,pt, or leave the flag out for all of them';
 
 // what verbaly check and extract read: set only in a plugin, the build and the CLI disagree
 const READ_BY_CLI = ['sourceLocale', 'locales', 'dir', 'include', 'exclude'] as const;

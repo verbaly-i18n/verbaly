@@ -1,4 +1,4 @@
-import type { TaggedMessage } from '../scan/analyze';
+import type { SkippedText, TaggedMessage } from '../scan/analyze';
 import type { ResolvedConfig } from '../config/config';
 import type { ReplacedText } from '../scan/sync';
 import type { MessageRegistry } from '../scan/registry';
@@ -36,6 +36,13 @@ export interface RenamedEntry {
   line?: number;
 }
 
+export type SkippedEntry = Pick<SkippedText, 'file' | 'line' | 'why'>;
+
+export interface ElementEntry {
+  params: string[];
+  site: SourceSite;
+}
+
 export interface PositionalEntry {
   params: string[];
   site: SourceSite;
@@ -56,6 +63,8 @@ export type Finding =
   | ({ kind: 'replaced' } & ReplacedEntry)
   | ({ kind: 'collision' } & CollisionEntry)
   | ({ kind: 'renamed' } & RenamedEntry)
+  | ({ kind: 'skipped' } & SkippedEntry)
+  | ({ kind: 'element' } & ElementEntry)
   | ({ kind: 'positional' } & PositionalEntry)
   | ({ kind: 'escaped' } & EscapedEntry)
   | ({ kind: 'unparsed' } & UnparsedEntry)
@@ -90,9 +99,16 @@ export function scanFindings(
   for (const { name, file, line } of registry.missed()) {
     out.push({ kind: 'renamed', name, file, line });
   }
+  for (const { file, line, why } of registry.skipped()) {
+    out.push({ kind: 'skipped', file, line, why });
+  }
   for (const msg of messages.values()) {
+    const elements = msg.params.filter((param) => param.element).map((param) => param.name);
+    if (elements.length > 0) out.push({ kind: 'element', params: elements, site: siteOf(msg) });
     // a translator who reads {_0} cannot know what goes there
-    const params = msg.params.map((param) => param.name).filter((name) => /^_\d+$/.test(name));
+    const params = msg.params
+      .map((param) => param.name)
+      .filter((name) => /^_\d+$/.test(name) && !elements.includes(name));
     if (params.length > 0) out.push({ kind: 'positional', params, site: siteOf(msg) });
     const slice = escapedSyntax(msg.message);
     if (slice) out.push({ kind: 'escaped', slice, site: siteOf(msg) });
@@ -123,6 +139,20 @@ export function formatCollision({ key, sites }: CollisionEntry, root?: string): 
   );
 }
 
+const SKIPPED: Record<SkippedEntry['why'], [text: string, fix: string]> = {
+  nested: ['has another t inside', 'put the inner text in a variable first, or write one per case'],
+  trans: ['holds a <Trans> or a spread', 'write one <Trans> per text'],
+  props: [
+    'is in a <Trans> with props of its own',
+    'take the props out, or give it an id and write its text in the catalog',
+  ],
+};
+
+export function formatSkipped({ why }: SkippedEntry): { problem: string; fix: string } {
+  const [text, fix] = SKIPPED[why];
+  return { problem: `a text that ${text}`, fix };
+}
+
 // the one wording of every finding; each surface adds its own prefix or indent
 export function formatFinding(finding: Finding, root?: string): string {
   switch (finding.kind) {
@@ -136,6 +166,14 @@ export function formatFinding(finding: Finding, root?: string): string {
     }
     case 'renamed':
       return `${sourcePlace(finding, root)}: ${finding.name}\`…\` is never extracted, so it stays in the source language: name it t`;
+    case 'skipped': {
+      const { problem, fix } = formatSkipped(finding);
+      return `${sourcePlace(finding, root)}: ${problem} is never extracted, so it stays in the source language: ${fix}`;
+    }
+    case 'element': {
+      const names = finding.params.map((name) => `{${name}}`).join(', ');
+      return `${sourcePlace(finding.site, root)}: ${names} in "${truncate(finding.site.message, 60)}" is JSX, which a message shows as [object Object]: write its tags in the text of a <Trans>`;
+    }
     case 'positional': {
       const names = finding.params.map((name) => `{${name}}`).join(', ');
       return `${sourcePlace(finding.site, root)}: ${names} in "${truncate(finding.site.message, 60)}" reaches the translator without a name, put the value in a named variable first`;
@@ -158,6 +196,9 @@ export function formatFinding(finding: Finding, root?: string): string {
   }
 }
 
+// what is wrong in the code itself, so a dev server says it while the file is open
+const IN_CODE = new Set<Finding['kind']>(['collision', 'renamed', 'skipped', 'element']);
+
 // keyed on what a finding is about, never on its text: a dev server re-runs per keystroke
 function findingId(finding: Finding): string {
   switch (finding.kind) {
@@ -168,6 +209,10 @@ function findingId(finding: Finding): string {
       return `outdated:${finding.locale}:${finding.key}`;
     case 'renamed':
       return `renamed:${finding.file}:${finding.name}`;
+    case 'skipped':
+      return `skipped:${finding.file}:${finding.line}`;
+    case 'element':
+      return `element:${finding.site.file}:${finding.params.join(',')}`;
     case 'positional':
       return `positional:${finding.site.file}:${finding.params.join(',')}`;
     case 'escaped':
@@ -228,7 +273,7 @@ export function createDevReporter(
       const code: Finding[] = [];
       const lock: Finding[] = [];
       for (const finding of result.findings) {
-        if (finding.kind === 'collision' || finding.kind === 'renamed') code.push(finding);
+        if (IN_CODE.has(finding.kind)) code.push(finding);
         else if (finding.kind === 'lock') lock.push(finding);
         else if (finding.kind === 'replaced') {
           // only the caller knows whether a person edited the catalog or the code moved on

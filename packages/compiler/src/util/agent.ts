@@ -1,5 +1,5 @@
 // what each coding agent sets in the commands it runs, and never in the terminal of a person
-const SET_BY_AGENTS = [
+export const SET_BY_AGENTS = [
   'AI_AGENT',
   'CLAUDECODE',
   'CURSOR_AGENT',

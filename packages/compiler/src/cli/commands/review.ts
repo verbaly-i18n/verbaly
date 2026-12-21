@@ -3,42 +3,50 @@ import { acceptOutdated, outdatedTranslations, unreadDrafts } from '../../catalo
 import { clearDrafts, loadState, saveState, stateFile, type Drafts } from '../../catalog/lock';
 import { targetLocales, type ResolvedConfig } from '../../config/config';
 import { formatFinding } from '../../gate/findings';
-import { approveAsAgent, formatAgentApproval } from '../../project/approve';
+import {
+  approveAsAgent,
+  formatAgentApproval,
+  refuseWithoutPermission,
+} from '../../project/approve';
 import { extractProject } from '../../scan/extract';
 import { shippedCatalogs } from '../../scan/sync';
+import { isAgent } from '../../util/agent';
 import { counted, truncate } from '../../util/text';
 import type { CliValues } from '../args';
 import { byLocale, fail, say, sayLockNews } from '../output';
 
-// an agent names what it read: a language whole, or every language, is nothing it can have read
+// an agent signs as one: everything that waits, or the keys and the language it names
 async function approveByAgent(
   cfg: ResolvedConfig,
   values: CliValues,
   keys: string[],
 ): Promise<void> {
-  const targets = targetLocales(cfg);
-  const locale = values.locale ?? (targets.length === 1 ? targets[0]! : undefined);
-  const asked = !values.approve
-    ? '--agent goes with --approve'
-    : !locale
-      ? 'an agent approves one language at a time, add --locale'
-      : keys.length === 0
-        ? 'an agent approves the translations it read again, so name their keys'
-        : undefined;
-  if (asked) {
-    fail(
-      `[verbaly] ${asked}\n    fix: npx verbaly review <keys…> --locale <language> --approve --agent`,
-    );
+  if (!values.approve) {
+    fail('[verbaly] --agent goes with --approve\n    fix: npx verbaly review --approve --agent');
     process.exitCode = 1;
     return;
   }
-  const reads = keys.map((key) => ({ key }));
-  const result = approveAsAgent(cfg, locale!, reads, await extractProject(cfg));
-  for (const line of formatAgentApproval(locale!, result)) say(`  ${line}`);
-  if (result.lock) {
-    say(`  ${formatFinding({ kind: 'lock', ...result.lock }, cfg.root)}`);
+  refuseWithoutPermission(cfg);
+  const registry = await extractProject(cfg);
+  const reads = keys.length > 0 ? keys.map((key) => ({ key })) : undefined;
+  const lines: string[] = [];
+  const idle: string[] = [];
+  let approved = 0;
+  for (const locale of values.locale ? [values.locale] : targetLocales(cfg)) {
+    const result = approveAsAgent(cfg, locale, reads, registry);
+    approved += result.approved.length;
+    const said = result.approved.length + result.held.length > 0 ? lines : idle;
+    said.push(...formatAgentApproval(locale, result));
+    if (result.lock) lines.push(formatFinding({ kind: 'lock', ...result.lock }, cfg.root));
   }
-  say(`[verbaly] ${counted(result.approved.length, 'translation')} approved by an agent`);
+  // a key that waits in one language is no news in the others; one that waits in none is
+  if (lines.length === 0) lines.push(...idle);
+  for (const line of lines) say(`  ${line}`);
+  say(
+    lines.length === 0
+      ? '[verbaly] nothing awaiting review ✓'
+      : `[verbaly] ${counted(approved, 'translation')} approved by an agent`,
+  );
 }
 
 export async function reviewCommand(
@@ -46,7 +54,10 @@ export async function reviewCommand(
   values: CliValues,
   positionals: string[],
 ): Promise<void> {
-  if (values.agent) return approveByAgent(cfg, values, positionals.slice(1));
+  // signed as a person, a text nobody read would pass for one somebody did
+  if (values.agent || (values.approve && isAgent())) {
+    return approveByAgent(cfg, values, positionals.slice(1));
+  }
   const registry = await extractProject(cfg);
   const catalogs = loadCatalogs(cfg);
   // outdated against the text that ships, the one status and check count it against

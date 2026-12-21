@@ -13,6 +13,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { generateDts } from '../src/emit/codegen';
 import { stableKey } from '../src/util/key';
 import { COMMAND_FLAGS, formatCliError, runCli } from '../src/cli/run';
+import { loadConfig } from '../src/config/config';
 import { watchProject } from '../src/emit/watch';
 
 // the CLI never exposes the watcher's dispose, a real one would leak across tests
@@ -674,6 +675,20 @@ describe('runCli: extract', () => {
   });
 });
 
+describe('runCli: --version', () => {
+  it('prints the version of this package, whatever comes with it', async () => {
+    const { version } = JSON.parse(
+      readFileSync(new URL('../package.json', import.meta.url), 'utf8'),
+    );
+    for (const args of [['--version'], ['-v'], ['check', '--version']]) {
+      log.mockClear();
+      await runCli(args);
+      expect(output(log)).toBe(version);
+      expect(process.exitCode).toBeUndefined();
+    }
+  });
+});
+
 describe('formatCliError', () => {
   it('does not repeat a prefix the error already carries', () => {
     expect(formatCliError(new Error('[verbaly] locales/es.json is not valid JSON'))).toBe(
@@ -912,7 +927,7 @@ describe('runCli: translate', () => {
     withProvider(root);
     await runCli(['translate', '--root', root]);
     expect(output(log)).toContain('es: +1 translated');
-    expect(output(warn)).toContain('es: 1 rejected (params/tags not preserved): bad');
+    expect(output(warn)).toMatch(/es: 1 rejected \(the translation lost \{x\}.*\): bad/);
     const es = JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8')) as Record<
       string,
       string
@@ -1177,7 +1192,10 @@ describe('runCli: export and import', () => {
     await runCli(['import', join(root, 'es.csv'), '--root', root]);
     expect(output(log)).toContain('es: +1 imported');
     expect(output(log)).toContain('es: 1 already translated, kept');
-    expect(output(warn)).toContain('es: 1 rejected (params/tags not preserved): extra');
+    expect(output(warn)).toContain('es: 1 rejected (the translation adds {bad}');
+    expect(output(warn)).toContain('render as literal text): extra');
+    // what was fine is saved, and a script hears that one was not
+    expect(process.exitCode).toBe(1);
     expect(output(warn)).toContain('es: 1 unknown key ignored');
     const es = JSON.parse(readFileSync(join(root, 'locales', 'es.json'), 'utf8')) as Record<
       string,
@@ -1213,6 +1231,35 @@ describe('runCli: export and import', () => {
     writeFileSync(join(root, 'es.csv'), 'key,source,target\r\nghost,?,Fantasma\r\n');
     await runCli(['import', join(root, 'es.csv'), '--root', root]);
     expect(output(log)).toContain('nothing to import ✓');
+  });
+
+  it('never says there was nothing to import when all of it was refused', async () => {
+    const root = makeProject({ en: { greet: 'Hello' }, es: { greet: '' } });
+    const file = join(root, 'es.csv');
+    writeFileSync(file, 'key,source,target\r\ngreet,Hello,Hola {x}\r\n');
+    for (const more of [[], ['--dry-run']]) {
+      error.mockClear();
+      process.exitCode = undefined;
+      await runCli(['import', file, '--root', root, ...more]);
+      expect(output(log)).not.toContain('✓');
+      expect(output(error)).toContain('nothing was imported');
+      expect(process.exitCode).toBe(1);
+    }
+  });
+
+  it('names what the file itself says is not translated yet', async () => {
+    const root = makeProject({ en: { greet: 'Hello' }, es: { greet: '' } });
+    const unit = '<source>Hello</source><target state="needs-translation">Hello</target>';
+    writeFileSync(
+      join(root, 'es.xlf'),
+      `<xliff version="1.2"><file source-language="en" target-language="es"><body><trans-unit id="greet">${unit}</trans-unit></body></file></xliff>`,
+    );
+    await runCli(['import', join(root, 'es.xlf'), '--root', root]);
+    expect(output(warn)).toContain(
+      'es: 1 left out, the file marks them as not translated yet: greet',
+    );
+    expect(output(log)).not.toContain('✓');
+    expect(process.exitCode).toBeUndefined();
   });
 
   it('clears the draft flag for imported keys (a human reviewed the file)', async () => {
@@ -1302,6 +1349,30 @@ describe('runCli: pseudo', () => {
     expect(existsSync(join(root, 'locales', 'en-XA.json'))).toBe(true);
     await runCli(['pseudo', '--root', root, '--locale', 'en-XB']);
     expect(existsSync(join(root, 'locales', 'en-XB.json'))).toBe(true);
+  });
+
+  it('never writes over a language somebody translated, nor over the source', async () => {
+    const root = makeProject({ en: { a: 'Hello' }, es: { a: 'Hola' } });
+    const files = (): string[] =>
+      ['en', 'es'].map((name) => readFileSync(join(root, 'locales', `${name}.json`), 'utf8'));
+    const before = files();
+    for (const locale of ['es', 'en']) {
+      error.mockClear();
+      process.exitCode = undefined;
+      await runCli(['pseudo', '--root', root, '--locale', locale]);
+      expect(output(error)).toContain(`${locale} is a language of this project`);
+      expect(output(error)).toContain('npx verbaly pseudo --locale en-XB');
+      expect(process.exitCode).toBe(1);
+    }
+    expect(files()).toEqual(before);
+    expect(output(log)).toBe('');
+  });
+
+  it('writes a pseudo language the project declares again, new keys included', async () => {
+    const root = makeProject({ en: { a: 'Hello', b: 'Bye' }, 'en-XB': { a: '⟦Ĥéĺĺó ~~⟧', b: '' } });
+    await runCli(['pseudo', '--root', root, '--locale', 'en-XB', '--locales', 'en-XB']);
+    expect(process.exitCode).toBeUndefined();
+    expect(output(log)).toContain('2 messages pseudo-localized → en-XB');
   });
 
   it('pseudo-localizes the leaves of a nested catalog, not its groups', async () => {
@@ -1657,6 +1728,47 @@ describe('a locale flag names a language the project has', () => {
       'fr',
     ]);
     expect(process.exitCode).toBeUndefined();
+  });
+});
+
+// what a script writes when its variable is empty: --locales "$LANGS"
+describe('a flag of languages with none in it', () => {
+  it('stops every command instead of looking at no language', async () => {
+    const root = makeProject({ en: { hi: 'Hi' }, es: { hi: '' } });
+    for (const command of ['check', 'extract', 'status', 'translate', 'export', 'init']) {
+      for (const empty of ['', ' , ']) {
+        error.mockClear();
+        process.exitCode = undefined;
+        await runCli([command, '--root', root, '--locales', empty]);
+        expect(output(error), command).toContain('--locales names no language');
+        expect(process.exitCode).toBe(1);
+      }
+    }
+    expect(output(log)).toBe('');
+    await expect(loadConfig(root, { locales: [] })).rejects.toThrow('names no language');
+  });
+
+  it('stops --locale the same way, or --approve would take every language', async () => {
+    const root = makeProject({ en: { hi: 'Hi' }, es: { hi: 'Hola' } });
+    await runCli(['review', '--root', root, '--approve', '--locale', '']);
+    expect(output(error)).toContain('--locale is empty');
+    expect(process.exitCode).toBe(1);
+  });
+});
+
+describe('a run on some languages', () => {
+  it('writes the types of the whole project', async () => {
+    const files = { en: { hi: 'Hi' }, es: { hi: 'Hola' }, pt: { hi: 'Oi' } };
+    const root = makeProject(files, 't`Bye`;');
+    const types = () => readFileSync(join(root, 'src', 'verbaly.d.ts'), 'utf8');
+    for (const command of ['extract', 'typegen']) {
+      await runCli([command, '--root', root, '--locales', 'es']);
+      expect(types()).toContain('VerbalyLocale = "en" | "es" | "pt"');
+    }
+    await runCli(['doctor', '--root', root, '--locales', 'es']);
+    expect(output(log)).not.toMatch(/types.*(old|stale|out of date)/);
+    // and it still wrote nothing for the language it was not asked about
+    expect(JSON.parse(readFileSync(join(root, 'locales', 'pt.json'), 'utf8'))).toEqual(files.pt);
   });
 });
 
