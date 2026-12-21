@@ -64,7 +64,7 @@
     {#if hits.length}
       <ul id="hits" role="listbox" class="scroll" aria-label={SEARCH.label} bind:this={list}>
         {#each hits as hit, i (hit.key)}
-          {@const [before, match, after] = marked(hit.text, query)}
+          {const [before, match, after] = $derived(marked(hit.text, query))}
           <!-- the field keeps the focus and takes the keys: an option is what the mouse uses -->
           <!-- svelte-ignore a11y_click_events_have_key_events -->
           <li
@@ -72,7 +72,7 @@
             role="option"
             tabindex="-1"
             aria-selected={i === at}
-            class:on={i === at}
+            class={{ on: i === at }}
             onclick={() => choose(i)}
             onpointermove={() => (at = i)}
           >

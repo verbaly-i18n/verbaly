@@ -1,66 +1,176 @@
 <script lang="ts">
-  import { ticksOf, type Area, type Item } from '../../logic/work';
-  import { KIND } from '../../logic/words';
+  import { lit, ticksOf, zonesOf, type Area, type Item, type Zone } from '../../logic/work';
+  import { KIND, STRIP } from '../../logic/words';
 
   // one tick per text, in the order of your catalog: where the work is, and not only how much
   interface Props {
     items: Item[];
     areas: Area[];
     small?: boolean;
+    // the language, for whoever reaches the strip with the keyboard
+    name?: string;
     onPick?: (key: string) => void;
   }
 
-  const { items, areas, small = false, onPick }: Props = $props();
+  const { items, areas, small = false, name = '', onPick }: Props = $props();
 
   let width: number = $state(0);
+  let strip: HTMLElement | undefined = $state();
   const crowded = $derived(areas.length > 14);
   const gap = $derived(crowded ? (small ? 0 : 2) : small ? 2 : 7);
   const room = $derived(
     width ? Math.max(1, Math.floor((width - areas.length * gap) / (small ? 3 : 4))) : 0,
   );
   const ticks = $derived(ticksOf(items, areas, room));
-  const all = $derived(items.length > 0 && items.every((item) => item.kind === 'ready'));
+  const zones = $derived(zonesOf(ticks));
+  const dense = $derived(ticks.length > 90);
+  // the space between two ticks of one zone, which each zone keeps out of what it shares
+  const inner = $derived(small || dense ? 1 : 2);
+  const all = $derived(lit(items));
 
   const sources = $derived(new Map(items.map(({ row }) => [row.key, row.source])));
 
-  function pick(event: MouseEvent): void {
-    const { key } = (event.target as HTMLElement).dataset;
-    if (key) onPick?.(key);
+  // the one stop of the keyboard, and the zone whose label shows
+  let at: number = $state(0);
+  let hovered: number = $state(-1);
+  let focused: number = $state(-1);
+  const shown = $derived(hovered >= 0 ? hovered : focused);
+  let place: string = $state('');
+
+  // the label sits under its zone, on the side that has room for it
+  function show(zone: HTMLElement): void {
+    const left = zone.offsetLeft;
+    const right = width - left - zone.offsetWidth;
+    place = left + zone.offsetWidth / 2 < width / 2 ? `left:${left}px` : `right:${right}px`;
   }
+
+  function hover(index: number, event: PointerEvent): void {
+    hovered = index;
+    show(event.currentTarget as HTMLElement);
+  }
+
+  function focus(index: number, event: FocusEvent): void {
+    at = index;
+    focused = index;
+    show(event.currentTarget as HTMLElement);
+  }
+
+  // a tick under the mouse is that text, and Enter on a zone is the one that asks the most there
+  function pick(event: MouseEvent, zone: Zone): void {
+    const { key } = (event.target as HTMLElement).dataset;
+    onPick?.(key ?? zone.worst);
+  }
+
+  function walk(event: KeyboardEvent): void {
+    const last = zones.length - 1;
+    const to =
+      event.key === 'ArrowRight'
+        ? Math.min(at + 1, last)
+        : event.key === 'ArrowLeft'
+          ? Math.max(at - 1, 0)
+          : event.key === 'Home'
+            ? 0
+            : event.key === 'End'
+              ? last
+              : -1;
+    if (to < 0) return;
+    event.preventDefault();
+    at = to;
+    strip?.querySelectorAll<HTMLElement>('.zone')[to]?.focus();
+  }
+
+  const title = (key: string, kind: Item['kind'], more: number) =>
+    small
+      ? undefined
+      : `${sources.get(key)}\n${KIND[kind]}${more ? `, and ${more} more here` : ''}`;
 </script>
 
-<!-- a shortcut for the mouse: the language and its list say the same to everybody else -->
-<!-- svelte-ignore a11y_click_events_have_key_events, a11y_no_static_element_interactions -->
-<div
-  class="strip"
-  class:small
-  class:dense={ticks.length > 90}
-  class:all
-  aria-hidden="true"
-  style="--gap:{gap}px"
-  bind:clientWidth={width}
-  onclick={pick}
->
-  {#each ticks as tick (tick.key)}
-    <i
-      data-kind={tick.kind}
-      data-key={tick.key}
-      class:first={tick.first}
-      title={small
-        ? undefined
-        : `${sources.get(tick.key)}\n${KIND[tick.kind]}${tick.more ? `, and ${tick.more} more here` : ''}`}
-    ></i>
+{#snippet marks(zone: Zone)}
+  {#each zone.ticks as tick (tick.key)}
+    <i data-kind={tick.kind} data-key={tick.key} title={title(tick.key, tick.kind, tick.more)}></i>
   {/each}
-</div>
+{/snippet}
+
+{#if onPick}
+  <div class="held">
+    <div
+      class={['strip', { dense, all }]}
+      role="toolbar"
+      tabindex="-1"
+      aria-label={STRIP.label(name)}
+      style="--gap:{gap}px;--inner:{inner}px"
+      bind:clientWidth={width}
+      bind:this={strip}
+      onkeydown={walk}
+    >
+      {#each zones as zone, index (zone.name)}
+        <button
+          class="zone"
+          style="flex:{zone.ticks.length} 1 {(zone.ticks.length - 1) * inner}px"
+          tabindex={index === Math.min(at, zones.length - 1) ? 0 : -1}
+          aria-label={zone.name ? `${zone.name}, ${STRIP.zone(zone.n)}` : STRIP.zone(zone.n)}
+          onclick={(event) => pick(event, zone)}
+          onpointerenter={(event) => hover(index, event)}
+          onpointerleave={() => (hovered = -1)}
+          onfocus={(event) => focus(index, event)}
+          onblur={() => (focused = -1)}>{@render marks(zone)}</button
+        >
+      {/each}
+    </div>
+    {#if zones[shown]}
+      {const zone = $derived(zones[shown]!)}
+      <span class="tip" style={place} aria-hidden="true"
+        >{#if zone.name}<code>{zone.name}</code>{' · '}{/if}{STRIP.zone(zone.n)}</span
+      >
+    {/if}
+  </div>
+{:else}
+  <div
+    class={['strip', { small, dense, all }]}
+    aria-hidden="true"
+    style="--gap:{gap}px;--inner:{inner}px"
+    bind:clientWidth={width}
+  >
+    {#each zones as zone (zone.name)}
+      <span class="zone" style="flex:{zone.ticks.length} 1 {(zone.ticks.length - 1) * inner}px"
+        >{@render marks(zone)}</span
+      >
+    {/each}
+  </div>
+{/if}
 
 <style>
+  .held {
+    position: relative;
+    min-width: 0;
+  }
+
   .strip {
     display: flex;
     align-items: flex-end;
-    gap: 2px;
+    gap: calc(var(--inner) + var(--gap));
     min-width: 0;
     height: 34px;
     overflow: hidden;
+  }
+
+  .zone {
+    display: flex;
+    align-items: flex-end;
+    gap: var(--inner);
+    min-width: 0;
+    height: 100%;
+    padding: 0;
+    border-radius: 3px;
+  }
+
+  button.zone {
+    cursor: pointer;
+  }
+
+  /* the strip clips what leaves it, so the ring of a zone is drawn inside */
+  button.zone:focus-visible {
+    outline-offset: -2px;
   }
 
   i {
@@ -72,10 +182,6 @@
     transition:
       height 0.45s var(--ease),
       background 0.3s;
-  }
-
-  i.first {
-    margin-inline-start: var(--gap);
   }
 
   /* the height says how much it matters, so the strip reads without its colours */
@@ -107,11 +213,7 @@
     height: 48%;
   }
 
-  .strip:not(.small) i {
-    cursor: pointer;
-  }
-
-  .strip:not(.small) i:hover {
+  button.zone i:hover {
     filter: brightness(0.72);
   }
 
@@ -120,8 +222,9 @@
     background: var(--tick-all);
   }
 
-  .dense {
-    gap: 1px;
+  /* lit, and still showing where your agent's word is */
+  .all i[data-kind='agent'] {
+    background: color-mix(in srgb, var(--machine) 55%, var(--tick-all));
   }
 
   .dense i {
@@ -136,11 +239,29 @@
   }
 
   .small {
-    gap: 1px;
     height: 12px;
   }
 
   .small i {
     border-radius: 1px;
+  }
+
+  .tip {
+    position: absolute;
+    z-index: 2;
+    top: calc(100% + 6px);
+    padding: 4px 10px;
+    border-radius: 7px;
+    background: var(--ink);
+    color: var(--sheet);
+    font-size: 13px;
+    white-space: nowrap;
+    pointer-events: none;
+    box-shadow: var(--lift);
+  }
+
+  .tip code {
+    color: inherit;
+    font: 500 12px/1.5 var(--mono);
   }
 </style>

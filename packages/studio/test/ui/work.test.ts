@@ -5,11 +5,17 @@ import {
   arrived,
   ASKS,
   countsOf,
+  ORDER,
+  fitsName,
   itemsOf,
+  lit,
+  MACHINE,
+  READS,
   readingOf,
   sectionsOf,
   ticksOf,
   UNREAD,
+  zonesOf,
 } from '../../src/ui/logic/work';
 
 const en = {
@@ -83,6 +89,24 @@ describe('a text an agent approved', () => {
     const before = toPanel(raw({ catalogs: { en, es: { ...es, 'help.us': '' } }, drafts: {} }));
     expect(arrived(before, mine).get('es')).toBeUndefined();
   });
+
+  // written and approved between two pulses, it came in as "Watching your files" (ST-21)
+  it('still arrives, for whoever watches the texts come in', () => {
+    const before = toPanel(raw({ catalogs: { en, es: { ...es, 'help.us': '' } }, drafts: {} }));
+    expect(arrived(before, mine, MACHINE).get('es')).toEqual(['help.us']);
+  });
+
+  it('lights its language up once nothing else waits (ST-12)', () => {
+    const done = { ...es, 'pay.total': 'Total: {n}', 'pay.now': 'Paga ya' };
+    const quiet = { drafts: {}, triage: {}, check: { broken: [] } };
+    const one = (over: Partial<RawState>) => itemsOf(toPanel(raw({ ...quiet, ...over })), 'es');
+    expect(lit(one({ catalogs: { en, es: done }, approvedByAgent: { es: ['help.us'] } }))).toBe(
+      true,
+    );
+    expect(lit(one({ catalogs: { en, es: done }, drafts: { es: ['help.us'] } }))).toBe(false);
+    expect(lit(items)).toBe(false);
+    expect(lit([])).toBe(false);
+  });
 });
 
 describe('what each text asks of you', () => {
@@ -152,6 +176,18 @@ describe('the list, which is its parts', () => {
   });
 });
 
+// ST-19: "Save and next" on a text left as it was moved on, and the text stayed unread
+describe('saving a text as it was', () => {
+  it('is reading it, where reading it is what the text asks', () => {
+    expect(ORDER.filter((kind) => READS.includes(kind))).toEqual([
+      'outdated',
+      'look',
+      'unread',
+      'agent',
+    ]);
+  });
+});
+
 describe('going one by one', () => {
   it('takes them worst first, and only the kinds it was asked for', () => {
     expect(readingOf(items, ASKS)).toEqual([
@@ -203,13 +239,26 @@ describe('what a machine wrote while the panel was open', () => {
 describe('the strip', () => {
   const areas = areasOf(panel.rows);
 
-  it('has one tick per text when they fit, with a gap before each area', () => {
+  it('has one tick per text when they fit', () => {
     const ticks = ticksOf(items, areas, 100);
     expect(ticks.map((tick) => tick.key)).toEqual(items.map((item) => item.row.key));
-    expect(ticks.filter((tick) => tick.first).map((tick) => tick.key)).toEqual([
-      'pay.total',
-      'help.us',
+  });
+
+  // the label a zone shows on the pointer or the focus says these two, and Enter opens the worst
+  it('groups its ticks by area, with how many texts each holds and the worst of them', () => {
+    const zones = zonesOf(ticksOf(items, areas, 100));
+    expect(zones.map(({ name, n, worst }) => [name, n, worst])).toEqual([
+      ['nav', 2, 'nav.out'],
+      ['pay', 3, 'pay.total'],
+      ['help', 1, 'help.us'],
     ]);
+  });
+
+  it('writes the name of a zone only where it fits over its own part, in the letters of code', () => {
+    // thirteen characters of JetBrains Mono at 12px: 7.2 each
+    expect(fitsName('changelog_rel', 50, 100, 400)).toBe(true);
+    expect(fitsName('changelog_rel', 10, 100, 400)).toBe(false);
+    expect(fitsName('', 50, 100, 400)).toBe(false);
   });
 
   // Proved able to fail by showing the first of each group: the one broken text vanished.
@@ -228,6 +277,10 @@ describe('the strip', () => {
     const ticks = ticksOf(list, areasOf(big.rows), 120);
     expect(ticks.length).toBeLessThanOrEqual(120);
     expect(ticks.reduce((n, tick) => n + 1 + tick.more, 0)).toBe(1500);
+    const zones = zonesOf(ticks);
+    expect(zones).toHaveLength(30);
+    expect(zones.reduce((n, zone) => n + zone.n, 0)).toBe(1500);
+    expect(zones.find((zone) => zone.name === 'a7')!.worst).toBe('a7.k907');
     expect(ticks.filter((tick) => tick.kind === 'broken').map((tick) => tick.key)).toEqual([
       'a7.k907',
     ]);

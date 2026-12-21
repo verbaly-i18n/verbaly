@@ -1,11 +1,9 @@
 <script lang="ts">
-  import Mark from '../parts/Mark.svelte';
-  import Msg from '../parts/Msg.svelte';
-  import type { Change } from '../../data/api';
+  import Change from '../parts/Change.svelte';
+  import type { Change as Changed } from '../../data/api';
   import { copyText } from '../../browser/copy';
   import { englishName } from '../../logic/handoff';
   import type { Studio } from '../../data/studio.svelte';
-  import { diff } from '../../logic/text';
   import { kindOf, type Kind } from '../../logic/work';
   import { CHANGES, LIST, nameOf, TOAST } from '../../logic/words';
 
@@ -22,7 +20,7 @@
   const sources = $derived(new Map(panel.rows.map((row) => [row.key, row.source])));
 
   // a text of the source, or one only a translation has, is in no state: it just changed
-  function kind({ locale, key }: Change): Kind | null {
+  function kind({ locale, key }: Changed): Kind | null {
     const cell = studio.cell(locale, key);
     return cell ? kindOf(cell) : null;
   }
@@ -42,7 +40,7 @@
   const broken = $derived(all.filter((row) => row.kind === 'broken').length);
   const unread = $derived(all.filter((row) => row.kind === 'look' || row.kind === 'unread').length);
 
-  const toRead = (rows: { change: Change; kind: Kind | null }[]) =>
+  const toRead = (rows: { change: Changed; kind: Kind | null }[]) =>
     rows.filter((row) => row.kind === 'look' || row.kind === 'unread').map((row) => row.change.key);
 
   const names = new Intl.ListFormat('en');
@@ -74,23 +72,28 @@
 <div class="changes scroll">
   <header>
     <div>
-      <h1>{list.length ? CHANGES.title(list.length, since) : CHANGES.none(since)}</h1>
-      <p>
-        {#if !list.length}{since === 'start' ? CHANGES.startWhy(git) : CHANGES.noneWhy}
-        {:else if broken}
-          <b data-kind="broken">{CHANGES.broken(broken)}</b> {CHANGES.brokenWhy(broken, git)}
-        {:else if unread}
-          <b data-kind="unread">{CHANGES.unread(unread)}</b> {CHANGES.unreadWhy(unread, git)}
-        {:else}{CHANGES.fine}{/if}
-      </p>
+      <!-- nothing new is one line, and what you committed is what is left to look at -->
+      <h1 class={{ small: !list.length }}>
+        {list.length ? CHANGES.title(list.length, since) : CHANGES.none(since)}
+      </h1>
+      {#if list.length || since === 'start'}
+        <p>
+          {#if !list.length}{CHANGES.startWhy(git)}
+          {:else if broken}
+            <b data-kind="broken">{CHANGES.broken(broken)}</b> {CHANGES.brokenWhy(broken, git)}
+          {:else if unread}
+            <b data-kind="unread">{CHANGES.unread(unread)}</b> {CHANGES.unreadWhy(unread, git)}
+          {:else}{CHANGES.fine}{/if}
+        </p>
+      {/if}
     </div>
     {#if git && list.length}
-      <button class="btn" class:go={!broken} title={command} onclick={copy}>{CHANGES.copy}</button>
+      <button class={['btn', { go: !broken }]} title={command} onclick={copy}>{CHANGES.copy}</button>
     {/if}
   </header>
 
   {#each groups as { locale, mine, rows } (locale)}
-    {@const read = toRead(rows)}
+    {const read = $derived(toRead(rows))}
     <section aria-label={nameOf(locale)}>
       <div class="cap">
         <h2>{nameOf(locale)}</h2>
@@ -103,34 +106,14 @@
       </div>
       <ul>
         {#each rows.slice(0, limit(locale)) as { change, kind: state } (change.key)}
-          {@const parts = diff(change.before, change.now, locale)}
-          <li>
-            <div class="of">
-              {#if state}<Mark kind={state} />{:else}<span class="blank"></span>{/if}
-              <div>
-                {#if !mine && sources.has(change.key)}
-                  <p>
-                    <Msg text={sources.get(change.key) ?? ''} locale={panel.sourceLocale} />
-                  </p>
-                {/if}
-                <code>{change.key}</code>
-              </div>
-            </div>
-            <p class="before" lang={locale} dir="auto">
-              <span class="sr">{CHANGES.before}: </span>
-              {#if change.before}
-                {#each parts.old as part, i (i)}{#if part.t === 'gone'}<del>{part.v}</del
-                    >{:else}{part.v}{/if}{/each}
-              {:else}<span lang="en">{mine ? CHANGES.wasNew : CHANGES.wasMissing}</span>{/if}
-            </p>
-            <p class="now" lang={locale} dir="auto">
-              <span class="sr">{CHANGES.now}: </span>
-              {#if change.now}
-                {#each parts.fresh as part, i (i)}{#if part.t === 'new'}<ins>{part.v}</ins
-                    >{:else}{part.v}{/if}{/each}
-              {:else}<span class="gone" lang="en">{CHANGES.removed}</span>{/if}
-            </p>
-            <div class="acts">
+          <Change
+            {change}
+            source={sources.get(change.key)}
+            sourceLocale={panel.sourceLocale}
+            {mine}
+            kind={state}
+          >
+            {#snippet acts()}
               {#if !mine && sources.has(change.key)}
                 <button
                   class="btn sm bare"
@@ -138,8 +121,8 @@
                   onclick={() => studio.putBack(change)}>{CHANGES.back}</button
                 >
               {/if}
-            </div>
-          </li>
+            {/snippet}
+          </Change>
         {/each}
       </ul>
       {#if rows.length > limit(locale)}
@@ -151,14 +134,44 @@
   {/each}
 
   {#if git && studio.commits?.length}
-    <section class="past">
-      <h2>{CHANGES.past}</h2>
+    <section class="past" aria-labelledby="past">
+      <h2 id="past">{CHANGES.past}</h2>
       <ul>
-        {#each studio.commits as commit (commit.sha)}
-          <li>
-            <b>{commit.subject}</b><span>{commit.author}, {when(commit.date)}</span><code
-              >{commit.sha}</code
-            >
+        {#each studio.commits as commit (commit.id)}
+          {const counts = $derived(Object.entries(commit.texts))}
+          {const open = $derived(studio.past?.id === commit.id)}
+          <li class="commit">
+            <div class="line">
+              <b>{commit.subject}</b>
+              {#if counts.length}
+                <button
+                  class="btn sm"
+                  aria-expanded={open}
+                  aria-label={CHANGES.seeIn(commit.subject)}
+                  onclick={() => void studio.see(commit.id)}>{open ? LIST.hide : CHANGES.see}</button
+                >
+              {/if}
+            </div>
+            <p class="chips">
+              {#each counts as [locale, n] (locale)}
+                <span class="chip">{CHANGES.texts(n, nameOf(locale))}</span>
+              {/each}
+              <span class="chip">{commit.author}, {when(commit.date)}</span>
+              <code>{commit.sha}</code>
+            </p>
+            {#if open && studio.past}
+              <ul class="opened">
+                {#each studio.past.changes as change (`${change.locale} ${change.key}`)}
+                  <Change
+                    {change}
+                    source={sources.get(change.key)}
+                    sourceLocale={panel.sourceLocale}
+                    mine={change.locale === panel.sourceLocale}
+                    label={nameOf(change.locale)}
+                  />
+                {/each}
+              </ul>
+            {/if}
           </li>
         {/each}
       </ul>
@@ -172,6 +185,7 @@
     min-width: 0;
     height: 100%;
     background: var(--sheet);
+    --pad: 28px;
   }
 
   header {
@@ -180,12 +194,17 @@
     align-items: flex-start;
     justify-content: space-between;
     gap: 16px;
-    padding: 36px 28px 26px;
+    padding: 36px var(--pad) 26px;
   }
 
   h1 {
     max-width: 22ch;
     font-size: 30px;
+  }
+
+  h1.small {
+    max-width: none;
+    font-size: 21px;
   }
 
   header p {
@@ -208,7 +227,7 @@
     gap: 10px;
     min-height: 44px;
     margin-top: -1px;
-    padding: 6px 28px;
+    padding: 6px var(--pad);
     border-block: 1px solid var(--line);
     background: var(--bg);
   }
@@ -223,83 +242,12 @@
     color: var(--mute);
   }
 
-  .changes > section:not(.past) li {
-    display: grid;
-    grid-template-columns: minmax(0, 4fr) minmax(0, 4fr) minmax(0, 4fr) 92px;
-    gap: 6px 24px;
-    padding: 14px 28px;
-    border-bottom: 1px solid var(--line);
-  }
-
-  .of {
-    display: flex;
-    gap: 12px;
-    color: var(--mute);
-    font-size: 14.5px;
-  }
-
-  .of > div {
-    min-width: 0;
-  }
-
-  .blank {
-    flex: none;
-    width: 24px;
-  }
-
-  code {
-    color: var(--mute);
-    font: 400 12px/1.6 var(--mono);
-    overflow-wrap: anywhere;
-  }
-
-  .before,
-  .now {
-    min-width: 0;
-    font-size: 15.5px;
-    line-height: 1.5;
-    overflow-wrap: anywhere;
-    white-space: pre-line;
-  }
-
-  .before,
-  .gone {
-    color: var(--mute);
-  }
-
-  .now {
-    color: var(--ink);
-  }
-
-  del {
-    text-decoration-color: var(--broken);
-    text-decoration-thickness: 1.5px;
-  }
-
-  ins {
-    margin: 0 -1px;
-    padding: 1px 3px;
-    border-radius: 4px;
-    background: var(--marker);
-    color: var(--ink);
-    text-decoration: none;
-    -webkit-box-decoration-break: clone;
-    box-decoration-break: clone;
-  }
-
-  .acts {
-    display: flex;
-    align-items: flex-start;
-    justify-content: flex-end;
-  }
-
   .rest {
-    margin: 14px 28px 24px;
+    margin: 14px var(--pad) 24px;
   }
 
   .past {
-    max-width: 900px;
-    padding: 26px 28px 36px;
+    padding: 26px var(--pad) 36px;
   }
 
   .past h2 {
@@ -307,50 +255,67 @@
     font-size: 16px;
   }
 
-  .past li {
+  .commit {
+    padding: 12px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .commit:first-child {
+    border-top: 0;
+  }
+
+  .line {
+    display: flex;
+    align-items: baseline;
+    gap: 14px;
+    max-width: 900px;
+  }
+
+  .line b {
+    flex: 1;
+    min-width: 0;
+    font-weight: 500;
+    overflow-wrap: anywhere;
+  }
+
+  .chips {
     display: flex;
     flex-wrap: wrap;
-    gap: 0 18px;
-    padding: 6px 0;
+    align-items: center;
+    gap: 6px;
+    margin-top: 6px;
   }
 
-  .past b {
-    flex: 1 1 260px;
-    min-width: 0;
-    font-weight: 400;
+  .chip {
+    padding: 2px 10px;
+    border: 1px solid var(--line);
+    border-radius: 99px;
+    color: var(--body);
+    font-size: 13px;
   }
 
-  .past span {
+  .chips code {
     color: var(--mute);
+    font: 400 12px/1.6 var(--mono);
+  }
+
+  /* the texts of a commit take the width of the list, as the changes above do */
+  .opened {
+    margin: 12px calc(var(--pad) * -1) 0;
+    border-top: 1px solid var(--line);
   }
 
   @container studio (max-width: 900px) {
+    .changes {
+      --pad: 18px;
+    }
+
     header {
-      padding: 22px 18px 18px;
-    }
-
-    .cap {
-      padding: 6px 18px;
-    }
-
-    .changes > section:not(.past) li {
-      grid-template-columns: minmax(0, 1fr);
-      gap: 2px;
-      padding: 14px 18px;
-    }
-
-    .before,
-    .now {
-      margin-inline-start: 36px;
-    }
-
-    .acts {
-      justify-content: flex-start;
-      margin-inline-start: 26px;
+      padding: 22px var(--pad) 18px;
     }
 
     .past {
-      padding: 22px 18px 28px;
+      padding: 22px var(--pad) 28px;
     }
   }
 </style>

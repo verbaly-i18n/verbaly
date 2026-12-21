@@ -13,6 +13,7 @@
   import Strip from './components/parts/Strip.svelte';
   import logo from './logo.svg';
   import { copyText } from './browser/copy';
+  import { edges, type More } from './browser/overflow';
   import { projectName } from './logic/model';
   import type { Studio } from './data/studio.svelte';
   import { choose, otherTheme, readChoice, saveChoice, themeOf, type Theme } from './browser/theme';
@@ -21,6 +22,8 @@
     BILL,
     DOOR,
     LIVE,
+    LIVE_SHORT,
+    liveOf,
     nameOf,
     NAV,
     NEWS,
@@ -54,17 +57,9 @@
       bad: true,
     },
   ]);
-  const live = $derived(
-    studio.stopped
-      ? studio.replaced ? LIVE.replaced : LIVE.stopped
-      : studio.job
-        ? LIVE.translating
-        : studio.finding
-          ? LIVE.finding
-          : studio.arriving
-            ? LIVE.arriving
-            : LIVE.watching,
-  );
+  const live = $derived(liveOf(studio));
+  // which side of the row of languages hides one, at half a window
+  let more: More = $state('');
 
   const store = () => localStorage;
   const media = matchMedia('(prefers-color-scheme: dark)');
@@ -125,7 +120,7 @@
 <svelte:window onkeydown={keys} />
 
 <div class="app">
-  <div class="frame" class:reading={studio.view === 'read'}>
+  <div class={['frame', { reading: studio.view === 'read' }]}>
   <nav aria-label={NAV.label}>
     <div class="brand" title={studio.panel.root}>
       <img src={logo} alt="" width="26" height="26" />
@@ -143,13 +138,13 @@
         stroke-linejoin="round"
         aria-hidden="true"
       >
-        <g class:off={theme === 'light'}>
+        <g class={{ off: theme === 'light' }}>
           <circle cx="10" cy="10" r="3.4" />
           <path
             d="M10 2.6v1.6M10 15.8v1.6M2.6 10h1.6M15.8 10h1.6M4.8 4.8l1.1 1.1M14.1 14.1l1.1 1.1M15.2 4.8l-1.1 1.1M5.9 14.1l-1.1 1.1"
           />
         </g>
-        <path class:off={theme === 'dark'} d="M16.6 11.9A7 7 0 1 1 8.1 3.4a5.6 5.6 0 0 0 8.5 8.5Z" />
+        <path class={{ off: theme === 'dark' }} d="M16.6 11.9A7 7 0 1 1 8.1 3.4a5.6 5.6 0 0 0 8.5 8.5Z" />
       </svg>
     </button>
     <button class="find" aria-label={NAV.search} onclick={() => (studio.searching = true)}>
@@ -169,16 +164,16 @@
     </button>
     <ul class="views">
       {#each views as view (view.id)}
-        {@const here = studio.view === view.id}
+        {const here = $derived(studio.view === view.id)}
         <li>
           <button
-            class:on={here}
+            class={{ on: here }}
             aria-current={here ? 'page' : undefined}
             onclick={() => studio.go(view.id)}
           >
             <span>{view.label}</span>
             {#if view.n}
-              <em class:bad={view.bad}
+              <em class={{ bad: view.bad }}
                 >{view.n}{#if view.bad}<span class="sr"> {NAV.toFix}</span>{/if}</em
               >
             {/if}
@@ -187,12 +182,12 @@
       {/each}
     </ul>
     <h2>{NAV.languages}</h2>
-    <ul class="langs">
+    <ul class="langs" data-more={more} {@attach edges((side) => (more = side))}>
       {#each studio.languages as { locale, items, counts } (locale)}
-        {@const here = studio.view === 'list' && studio.locale === locale}
+        {const here = $derived(studio.view === 'list' && studio.locale === locale)}
         <li>
           <button
-            class:on={here}
+            class={{ on: here }}
             aria-current={here ? 'page' : undefined}
             onclick={() => studio.open(locale)}
           >
@@ -218,7 +213,12 @@
       >
       <span>{NAV.add}</span>
     </button>
-    <p class="live" class:busy={studio.arriving || studio.job || studio.finding}>{live}</p>
+    <!-- what a machine writes carries its mark and the Glaciar; a stopped Studio, a hollow dot -->
+    <p class={['live', live]}>
+      {#if live === 'arriving'}<Mark kind="agent" />{:else}<span class="dot" aria-hidden="true"
+        ></span>{/if}
+      <span class="word">{LIVE[live]}</span><span class="short">{LIVE_SHORT[live] ?? LIVE[live]}</span>
+    </p>
   </nav>
 
   <main>
@@ -249,8 +249,8 @@
 
   <div class="toasts" role="status">
     {#if studio.toast}
-      {@const toast = studio.toast}
-      <div class="toast" class:bad={toast.bad}>
+      {const toast = $derived(studio.toast)}
+      <div class={['toast', { bad: toast.bad }]}>
         <p>{toast.text}</p>
         {#if toast.undo}
           <button onclick={() => studio.undo()}>{TOAST.undo}</button>
@@ -491,22 +491,39 @@
     display: flex;
     align-items: center;
     gap: 8px;
+    min-height: 24px;
     margin-top: auto;
     padding: 14px 10px 8px;
     color: var(--mute);
     font-size: 13px;
   }
 
-  .live::before {
+  .dot {
+    flex: none;
     width: 7px;
     height: 7px;
     border-radius: 50%;
     background: var(--leaf);
-    content: '';
   }
 
-  .live.busy::before {
+  .translating .dot,
+  .finding .dot {
     background: var(--machine);
+  }
+
+  /* stopped is a shape too, not only a colour */
+  .stopped .dot,
+  .replaced .dot {
+    background: none;
+    box-shadow: inset 0 0 0 1.5px var(--mute);
+  }
+
+  .arriving {
+    color: var(--machine);
+  }
+
+  .short {
+    display: none;
   }
 
   .news {
@@ -591,7 +608,7 @@
 
     .brand b,
     h2,
-    .live,
+    .live .word,
     .add span,
     .find span,
     .find kbd,
@@ -604,12 +621,25 @@
       top: 0;
       right: 0;
       flex: none;
-      order: 4;
+      order: 5;
+    }
+
+    /* Studio still says that it watches, in the row it lives in beside an editor */
+    .live {
+      flex: none;
+      order: 3;
+      margin: 0 0 0 auto;
+      padding: 0 6px;
+      white-space: nowrap;
+    }
+
+    .live .short {
+      display: inline;
     }
 
     .find {
-      order: 3;
-      margin: 0 0 0 auto;
+      order: 4;
+      margin: 0;
       padding: 0 10px;
     }
 
@@ -636,6 +666,19 @@
       padding: 2px;
       overflow-x: auto;
       scrollbar-width: none;
+    }
+
+    /* a language past the edge, with no bar to say so: the edge fades where one waits */
+    .langs[data-more='after'] {
+      mask-image: linear-gradient(to right, #000 calc(100% - 32px), transparent);
+    }
+
+    .langs[data-more='before'] {
+      mask-image: linear-gradient(to left, #000 calc(100% - 32px), transparent);
+    }
+
+    .langs[data-more='both'] {
+      mask-image: linear-gradient(to right, transparent, #000 32px, #000 calc(100% - 32px), transparent);
     }
 
     .row {

@@ -1,4 +1,4 @@
-import type { Before, Change, Changes, Check, Commit, Job, KeyCommit, StudioApi } from './api';
+import type { Before, Change, Changes, Check, Job, KeyCommit, PastCommit, StudioApi } from './api';
 import type { Handoff } from '../logic/handoff';
 import {
   applyState,
@@ -15,6 +15,7 @@ import {
   arrived,
   ASKS,
   COUNTED,
+  MACHINE,
   countsOf,
   itemsOf,
   kindOf,
@@ -90,7 +91,9 @@ export class Studio {
   changes: Changes | null = $state(null);
   // null has not answered yet, which is not the same as a project with nothing to say
   checks: Check[] | null = $state(null);
-  commits: Commit[] | null = $state(null);
+  commits: PastCommit[] | null = $state(null);
+  // the commit whose texts are open under it in Changes
+  past: { id: string; changes: Change[] } | null = $state(null);
   job: Job | null = $state(null);
   bill: Bill | null = $state(null);
   finding: boolean = $state(false);
@@ -226,6 +229,12 @@ export class Studio {
     this.go('list');
   }
 
+  // one part of a language, opened where its first text is: a folded part unfolds for it
+  openKind(locale: string, kind: Kind): void {
+    const first = this.language(locale)?.items.find((item) => item.kind === kind);
+    this.open(locale, first?.row.key ?? null);
+  }
+
   read(locale: string, keys: string[]): void {
     if (!keys.length) return;
     const back = this.run?.back ?? this.view;
@@ -309,25 +318,29 @@ export class Studio {
     if (writes !== this.#writes || read !== this.#reads) return;
     this.#rev = value.rev ?? '';
     this.#asked.clear();
-    const found = arrived(this.panel, toPanel(value));
+    const next = toPanel(value);
+    const found = arrived(this.panel, next);
+    // an agent may approve between two pulses: it still came in, though nobody is asked to read it
+    const came = found.size > 0 || arrived(this.panel, next, MACHINE).size > 0;
     applyState(this.panel, value);
     if (!this.panel.targets.includes(this.locale)) this.locale = this.panel.targets[0] ?? '';
     // a run of your provider says what it wrote when it ends
-    if (!this.job) this.#tell(found);
+    if (!this.job) this.#tell(found, came);
     this.#forget();
     await this.#around();
   }
 
-  #tell(found: Map<string, string[]>): void {
+  #tell(found: Map<string, string[]>, came: boolean): void {
+    if (!came) return;
+    this.arriving = true;
+    clearTimeout(this.#quiet);
+    this.#quiet = setTimeout(() => (this.arriving = false), QUIET);
     if (!found.size) return;
     const news = new Map(this.news.map(({ locale, keys }) => [locale, keys]));
     for (const [locale, keys] of found) {
       news.set(locale, [...new Set([...(news.get(locale) ?? []), ...keys])]);
     }
     this.news = [...news].map(([locale, keys]) => ({ locale, keys }));
-    this.arriving = true;
-    clearTimeout(this.#quiet);
-    this.#quiet = setTimeout(() => (this.arriving = false), QUIET);
   }
 
   // news somebody else already settled, and a reading whose texts are gone
@@ -521,6 +534,17 @@ export class Studio {
     if (value.state === 'failed') return this.fail(value.message ?? '');
     const kept = value.kept ? `. ${BILL.kept(value.kept)}` : '';
     this.say(BILL.landed(value.written ?? value.done) + kept);
+  }
+
+  // a commit opens under itself, and the same press folds it: one is open at a time
+  async see(id: string): Promise<void> {
+    if (this.past?.id === id) {
+      this.past = null;
+      return;
+    }
+    const { value, error } = await this.#api.past(id);
+    if (!value) return this.fail(error ?? '');
+    this.past = { id, changes: value.changes };
   }
 
   // the server walks git once and answers from what it kept, and the panel asks once per text

@@ -26,7 +26,8 @@ function list(dir: string, keep: (name: string) => boolean): string[] {
 }
 
 const catalogs = (cfg: ResolvedConfig) => list(cfg.dir, (name) => name.endsWith('.json'));
-const configs = (cfg: ResolvedConfig) =>
+// the config files at the root, by name: what a reload reads and what a commit of it adds
+export const configs = (cfg: ResolvedConfig) =>
   list(cfg.root, (name) => name.startsWith('verbaly.config.'));
 
 // a git that did not answer, or a repository not made yet, is asked about again after this long

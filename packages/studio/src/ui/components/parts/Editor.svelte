@@ -1,16 +1,18 @@
 <script lang="ts">
-  import { onMount, untrack } from 'svelte';
+  import { onMount, tick, untrack } from 'svelte';
+  import { withSlot } from '../../logic/text';
   import { preview } from '../../logic/validate';
   import { EDIT, nameOf } from '../../logic/words';
   import type { Studio } from '../../data/studio.svelte';
-  import type { Item } from '../../logic/work';
+  import { READS, type Item } from '../../logic/work';
 
   interface Props {
     studio: Studio;
     item: Item;
     big?: boolean;
     next?: boolean;
-    onDone: (saved: boolean, next: boolean) => void;
+    // read: saved as it was, which reads it where the text asks to be read
+    onDone: (saved: boolean, next: boolean, read: boolean) => void;
   }
 
   const { studio, item, big = false, next = true, onDone }: Props = $props();
@@ -44,16 +46,16 @@
     };
   });
 
-  function close(saved: boolean, goes: boolean): void {
+  function close(saved: boolean, goes: boolean, read = false): void {
     over = true;
     // a save that answers after the row closed leaves nothing to hand back, and nowhere to go
     if (gone) studio.typed(locale, key);
-    else onDone(saved, goes);
+    else onDone(saved, goes, read);
   }
 
   async function commit(): Promise<void> {
     if (saving || problems.length || theirs !== null) return;
-    if (draft === base) return close(false, next);
+    if (draft === base) return close(false, next, READS.includes(item.kind));
     saving = true;
     const said = await studio.save(locale, key, draft, base);
     saving = false;
@@ -63,12 +65,13 @@
     else field?.focus();
   }
 
-  function insert(name: string): void {
-    const at = field?.selectionStart ?? draft.length;
-    const before = draft.slice(0, at);
-    const gap = before && !/\s$/.test(before) ? ' ' : '';
-    draft = `${before}${gap}{${name}}${draft.slice(field?.selectionEnd ?? at)}`;
+  async function insert(name: string): Promise<void> {
+    const start = field?.selectionStart ?? draft.length;
+    const put = withSlot(draft, start, field?.selectionEnd ?? start, name, locale);
+    draft = put.text;
     field?.focus();
+    await tick();
+    field?.setSelectionRange(put.at, put.at);
   }
 
   function take(text: string): void {
@@ -89,7 +92,7 @@
   }
 </script>
 
-<div class="editor" class:big>
+<div class={['editor', { big }]}>
   <textarea
     bind:this={field}
     bind:value={draft}
@@ -129,10 +132,9 @@
     >
     {#each slots as slot (slot.name)}
       <button
-        class="slot"
-        class:gone={!slot.inTarget}
+        class={['slot', { gone: !slot.inTarget }]}
         aria-label={EDIT.insert(slot.name)}
-        onclick={() => insert(slot.name)}>{slot.inTarget ? '' : '+ '}{slot.name}</button
+        onclick={() => void insert(slot.name)}>{slot.inTarget ? '' : '+ '}{slot.name}</button
       >
     {/each}
   </div>

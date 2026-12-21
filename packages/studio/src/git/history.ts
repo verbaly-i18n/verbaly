@@ -2,6 +2,8 @@ import { execFile, spawn } from 'node:child_process';
 import { promisify } from 'node:util';
 import { join, relative } from 'node:path';
 import { parseCatalog, type Catalog, type ResolvedConfig } from '@verbaly/compiler';
+import { own } from '../util/own';
+import type { Change } from './changes';
 
 const run = promisify(execFile);
 
@@ -28,13 +30,74 @@ export function parseFullLog(stdout: string): Commit[] {
   return commits;
 }
 
-// split out so the shape of a log line is tested without a repository and without writing one
-export function parseLog(stdout: string): Commit[] {
-  return parseFullLog(stdout).map((commit) => ({ ...commit, sha: commit.sha.slice(0, 7) }));
+// Parsed catalogs, key by key, and never lines: '' is no text, on either side.
+export function compared(locale: string, before: Catalog, now: Catalog): Change[] {
+  const out: Change[] = [];
+  for (const key of new Set([...Object.keys(now), ...Object.keys(before)])) {
+    const then = own(before, key) ?? '';
+    const today = own(now, key) ?? '';
+    if (then !== today) out.push({ locale, key, before: then, now: today });
+  }
+  return out;
+}
+
+export interface PastCommit extends Commit {
+  // the whole sha, which is what asking for its texts takes: seven characters can be ambiguous
+  id: string;
+  // how many texts it changed, by language
+  texts: Record<string, number>;
+}
+
+const catalogFile = (cfg: ResolvedConfig, locale: string) =>
+  relative(cfg.root, join(cfg.dir, `${locale}.json`)).replaceAll('\\', '/');
+
+// a commit never changes, so what it did is read once; the oldest answers go first past this
+const KEEP = 64;
+const read = new Map<string, Change[]>();
+
+// what each commit did to the catalogs, against its first parent: one git process for them all
+async function changesOf(cfg: ResolvedConfig, shas: string[]): Promise<Map<string, Change[]>> {
+  const out = new Map<string, Change[]>();
+  const tag = (sha: string) => `${cfg.root}\n${cfg.dir}\n${cfg.locales.join(',')}\n${sha}`;
+  const asked = shas.filter((sha) => {
+    const held = read.get(tag(sha));
+    if (held) out.set(sha, held);
+    return !held;
+  });
+  if (!asked.length) return out;
+  const files = cfg.locales.map((locale) => catalogFile(cfg, locale));
+  // `./`: the project may be one folder of its repository, and a bare path starts at the top
+  const requests = asked.flatMap((sha) =>
+    files.flatMap((file) => [`${sha}:./${file}`, `${sha}^:./${file}`]),
+  );
+  const bodies: (string | null)[] = requests.map(() => null);
+  // half an answer would call the rest unchanged, so nothing of it is kept
+  if (!(await readBlobs(cfg.root, requests, (index, body) => (bodies[index] = body)))) return out;
+  asked.forEach((sha, n) => {
+    const changes: Change[] = [];
+    cfg.locales.forEach((locale, l) => {
+      const now = bodies[(n * files.length + l) * 2] ?? null;
+      const then = bodies[(n * files.length + l) * 2 + 1] ?? null;
+      if (now === null && then === null) return;
+      const after = now === null ? {} : parseCatalog(now);
+      const before = then === null ? {} : parseCatalog(then);
+      // a file that does not parse says nothing about what its texts were
+      if (after && before) changes.push(...compared(locale, before, after));
+    });
+    if (read.size >= KEEP) read.delete(read.keys().next().value!);
+    read.set(tag(sha), changes);
+    out.set(sha, changes);
+  });
+  return out;
+}
+
+// what "See" opens under a commit: its texts, before and after it
+export async function commitChanges(cfg: ResolvedConfig, sha: string): Promise<Change[]> {
+  return (await changesOf(cfg, [sha])).get(sha) ?? [];
 }
 
 // git is asked, never assumed: no repository and no git both mean there is no history to show
-export async function catalogHistory(cfg: ResolvedConfig, limit = 5): Promise<Commit[]> {
+export async function catalogHistory(cfg: ResolvedConfig, limit = 5): Promise<PastCommit[]> {
   const dir = relative(cfg.root, cfg.dir).replaceAll('\\', '/') || '.';
   try {
     const { stdout } = await run('git', ['log', `-n${limit}`, FORMAT, '--', dir], {
@@ -42,7 +105,18 @@ export async function catalogHistory(cfg: ResolvedConfig, limit = 5): Promise<Co
       timeout: 3000,
       windowsHide: true,
     });
-    return parseLog(stdout);
+    const commits = parseFullLog(stdout);
+    const changes = await changesOf(
+      cfg,
+      commits.map((commit) => commit.sha),
+    );
+    return commits.map((commit) => {
+      const texts: Record<string, number> = Object.create(null);
+      for (const { locale } of changes.get(commit.sha) ?? [])
+        texts[locale] = (texts[locale] ?? 0) + 1;
+      // seven characters is what a person reads, and the whole one is what git is asked with
+      return { ...commit, sha: commit.sha.slice(0, 7), id: commit.sha, texts };
+    });
   } catch {
     return [];
   }

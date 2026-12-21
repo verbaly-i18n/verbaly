@@ -59,6 +59,10 @@ export function countsOf(items: readonly Item[]): Counts {
   return out;
 }
 
+// every text settled: the strip lights up, an agent's approvals among them
+export const lit = (items: readonly Item[]): boolean =>
+  items.length > 0 && items.every((item) => settled(item.kind));
+
 export interface Area {
   name: string;
   n: number;
@@ -107,10 +111,19 @@ export function readingOf(items: readonly Item[], kinds: readonly Kind[]): strin
 }
 
 export const ASKS: readonly Kind[] = ORDER.filter((kind) => !settled(kind));
+// what a person settles by reading a text: saving it as it was is reading it
+export const READS: readonly Kind[] = ['outdated', 'look', 'unread', 'agent'];
 export const UNREAD: readonly Kind[] = ['look', 'unread'];
 
+// what a machine leaves: news asks a person to read it, and an agent's approval still came in
+export const MACHINE: readonly Cell['state'][] = ['draft', 'agent'];
+
 // what a machine wrote between two reads: a text that is new or different, and that nobody read
-export function arrived(before: Panel, after: Panel): Map<string, string[]> {
+export function arrived(
+  before: Panel,
+  after: Panel,
+  states: readonly Cell['state'][] = ['draft'],
+): Map<string, string[]> {
   const had = new Map(before.rows.map((row) => [row.key, row]));
   const out = new Map<string, string[]>();
   after.targets.forEach((locale, at) => {
@@ -120,7 +133,7 @@ export function arrived(before: Panel, after: Panel): Map<string, string[]> {
     const keys = after.rows
       .filter((row) => {
         const cell = row.cells[at]!;
-        if (cell.state !== 'draft') return false;
+        if (!states.includes(cell.state)) return false;
         return cell.text !== (had.get(row.key)?.cells[then]?.text ?? '');
       })
       .map((row) => row.key);
@@ -135,8 +148,7 @@ export const COUNTED: readonly string[] = ['translations', 'outdated', 'drafts',
 export interface Tick {
   kind: Kind;
   key: string;
-  // the first of its area, where the strip leaves a gap
-  first: boolean;
+  area: string;
   more: number;
 }
 
@@ -153,10 +165,44 @@ export function ticksOf(items: readonly Item[], areas: readonly Area[], room: nu
       const group = mine.slice(from, Math.floor(((i + 1) * mine.length) / n));
       if (!group.length) continue;
       const worst = group.reduce((a, b) => (rank(b.kind) < rank(a.kind) ? b : a));
-      const first = i === 0 && at > 0;
-      out.push({ kind: worst.kind, key: worst.row.key, first, more: group.length - 1 });
+      out.push({ kind: worst.kind, key: worst.row.key, area: area.name, more: group.length - 1 });
     }
     at += area.n;
   }
   return out;
+}
+
+export interface Zone {
+  name: string;
+  // texts, not ticks: a tick can stand for its neighbours
+  n: number;
+  ticks: Tick[];
+  // what Enter opens: the text of this zone that asks the most
+  worst: string;
+}
+
+// the strip, one area after another: each is one stop for the keyboard and one label
+export function zonesOf(ticks: readonly Tick[]): Zone[] {
+  const out: Zone[] = [];
+  for (const tick of ticks) {
+    const last = out.at(-1);
+    const zone = last?.name === tick.area ? last : undefined;
+    if (!zone) {
+      out.push({ name: tick.area, n: 1 + tick.more, ticks: [tick], worst: tick.key });
+      continue;
+    }
+    zone.n += 1 + tick.more;
+    zone.ticks.push(tick);
+    const held = zone.ticks.find((other) => other.key === zone.worst)!;
+    if (rank(tick.kind) < rank(held.kind)) zone.worst = tick.key;
+  }
+  return out;
+}
+
+// JetBrains Mono is 0.6 em wide, and the names over the strip are 12px
+const MONO = 7.2;
+
+// a name that does not fit over its own part of the strip is not drawn, so none is ever cut
+export function fitsName(name: string, n: number, total: number, width: number): boolean {
+  return name !== '' && (n / total) * width > name.length * MONO + 4;
 }

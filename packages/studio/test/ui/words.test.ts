@@ -9,6 +9,7 @@ import {
   doorOf,
   extractNews,
   HEALTH,
+  liveOf,
   nameOf,
   partsOf,
   whyOf,
@@ -100,6 +101,20 @@ describe('the setup view', () => {
   });
 });
 
+// ST-15 and ST-18: one word for what Studio is doing, short where the window is narrow
+describe('the live line', () => {
+  const quiet = { stopped: false, replaced: false, job: null, finding: false, arriving: false };
+
+  it('says the one thing that matters most right now', () => {
+    expect(liveOf(quiet)).toBe('watching');
+    expect(liveOf({ ...quiet, arriving: true })).toBe('arriving');
+    expect(liveOf({ ...quiet, arriving: true, finding: true })).toBe('finding');
+    expect(liveOf({ ...quiet, arriving: true, job: {} })).toBe('translating');
+    expect(liveOf({ ...quiet, job: {}, stopped: true })).toBe('stopped');
+    expect(liveOf({ ...quiet, stopped: true, replaced: true })).toBe('replaced');
+  });
+});
+
 describe('what a line says', () => {
   it('starts with a capital in the language itself, and falls back to the code', () => {
     expect(nameOf('es')).toBe('Español');
@@ -114,9 +129,15 @@ describe('what a line says', () => {
     expect(partsOf({ ...none, todo: 0, total: 5 })).toEqual([
       { kind: 'ready', text: 'Ready to ship' },
     ]);
-    // nothing waits, and the line still says whose word that is
+    // nothing waits, so it is ready, and the line still says whose word part of it is (ST-12)
     expect(partsOf({ ...none, agent: 3, ready: 2, todo: 0, total: 5 })).toEqual([
-      { kind: 'agent', text: '3 approved by an agent' },
+      { kind: 'ready', text: 'Ready to ship', aside: '3 approved by your agent' },
+    ]);
+    // while something waits, what an agent approved is one more part of the line
+    const waits = { ...none, missing: 1, agent: 2, ready: 2, todo: 1, total: 5 };
+    expect(partsOf(waits).map((part) => part.text)).toEqual([
+      '1 missing',
+      '2 approved by an agent',
     ]);
   });
 

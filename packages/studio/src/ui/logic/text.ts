@@ -1,15 +1,54 @@
-import { parse, parseIcu, parseTags, type MessageNode } from 'verbaly';
+import { parse, parseIcu, parseTags, RICH_TAGS, type MessageNode } from 'verbaly';
 import { preview } from './validate';
+
+// how a tag looks to the visitor: a tag Verbaly does not render itself is a link or a component
+export type Tone = 'bold' | 'code' | 'link' | 'plain';
+
+const TONES: Record<string, Tone> = { strong: 'bold', b: 'bold', code: 'code', kbd: 'code' };
+
+function toneOf(tag: string): Tone {
+  const name = tag.toLowerCase();
+  return TONES[name] ?? (RICH_TAGS.includes(name) ? 'plain' : 'link');
+}
 
 // what a message is made of for a reader: its words, the values it gets and the marks around them
 export interface Bit {
   t: 'text' | 'slot' | 'rich' | 'or' | 'hit';
   v: string;
+  // the tags around a rich bit, outermost first
+  tones?: Tone[];
 }
 
 const TAG = /(<\/?[a-zA-Z][\w-]*\s*\/?>)/;
+const NAME = /^<\/?([a-zA-Z][\w-]*)/;
 const CLOSES = /^<\//;
 const WHOLE = /^<(?:br|wbr)\b|\/>$/;
+
+// the tags a reader is inside of: one opens, and the last one of its name closes
+class Open {
+  #names: string[] = [];
+
+  get depth(): number {
+    return this.#names.length;
+  }
+
+  tones(): Tone[] {
+    return [...new Set(this.#names.map(toneOf))];
+  }
+
+  // false for what is not a tag that opens or closes, so the caller says it as text
+  take(part: string): boolean {
+    if (!TAG.test(part) || part.split(TAG).filter(Boolean).length !== 1) return false;
+    if (WHOLE.test(part)) return true;
+    const name = NAME.exec(part)![1]!;
+    if (!CLOSES.test(part)) this.#names.push(name);
+    else {
+      const at = this.#names.lastIndexOf(name);
+      this.#names.splice(at < 0 ? -1 : at, 1);
+    }
+    return true;
+  }
+}
 
 // a form inside a plural, flat: a slot in there is named in braces and the count stays a #
 function flat(nodes: MessageNode[]): string {
@@ -44,11 +83,11 @@ function nodesOf(message: string): MessageNode[] {
 // `quoted` is the evidence a reason names ("24"), underlined where it is in the text
 export function bitsOf(message: string, quoted: readonly string[] = []): Bit[] {
   const out: Bit[] = [];
-  let depth = 0;
+  const open = new Open();
   const say = (value: string) => {
-    const hit = depth ? undefined : quoted.find((word) => value.includes(word));
+    const hit = open.depth ? undefined : quoted.find((word) => value.includes(word));
     if (hit === undefined) {
-      out.push({ t: depth ? 'rich' : 'text', v: value });
+      out.push(open.depth ? { t: 'rich', v: value, tones: open.tones() } : { t: 'text', v: value });
       return;
     }
     const at = value.indexOf(hit);
@@ -65,9 +104,7 @@ export function bitsOf(message: string, quoted: readonly string[] = []): Bit[] {
       });
     } else {
       for (const part of node.value.split(TAG)) {
-        if (!part) continue;
-        if (!TAG.test(part)) say(part);
-        else if (!WHOLE.test(part)) depth = Math.max(0, depth + (CLOSES.test(part) ? -1 : 1));
+        if (part && !open.take(part)) say(part);
       }
     }
   }
@@ -112,6 +149,8 @@ export interface Part {
 }
 
 const ATOM = /(\{[^{}]*\}|<\/?[a-zA-Z][\w-]*\s*\/?>)/;
+// a value with an optional format, the one kind of brace a change shows as a slot
+const SLOT = /^\{\s*([A-Za-z_$][\w$]*)\s*(?:[:,][^{}]*)?\}$/;
 
 // words as the language cuts them: Japanese has no spaces, and a full stop is not part of a word
 function words(text: string, locale: string): string[] {
@@ -171,4 +210,43 @@ function joined(parts: Part[]): Part[] {
     else out.push({ t, v: part.v });
   });
   return out;
+}
+
+// The parts of a diff, drawn as the list draws a message: a tag opens in one and closes in another.
+export function partBits(parts: readonly Part[]): { t: Part['t']; bits: Bit[] }[] {
+  const open = new Open();
+  return parts.map(({ t, v }) => {
+    const bits: Bit[] = [];
+    for (const piece of v.split(ATOM)) {
+      if (!piece || open.take(piece)) continue;
+      const slot = SLOT.exec(piece);
+      if (slot) bits.push({ t: 'slot', v: slot[1]! });
+      else {
+        const last = bits.at(-1);
+        const tones = open.depth ? open.tones() : undefined;
+        // a word and the space after it are one bit, not two chips
+        if (last && last.t !== 'slot' && String(last.tones) === String(tones)) last.v += piece;
+        else bits.push(tones ? { t: 'rich', v: piece, tones } : { t: 'text', v: piece });
+      }
+    }
+    return { t, bits };
+  });
+}
+
+// the languages that write words with no space between them
+const UNSPACED = new Set(['ja', 'zh', 'yue', 'th', 'lo', 'km', 'my', 'bo']);
+
+// A slot goes where the cursor is, and takes the space before it that the language uses.
+export function withSlot(
+  text: string,
+  start: number,
+  end: number,
+  name: string,
+  locale: string,
+): { text: string; at: number } {
+  const before = text.slice(0, start);
+  const spaced = !UNSPACED.has(locale.split('-')[0]!.toLowerCase());
+  const gap = spaced && before && !/\s$/.test(before) ? ' ' : '';
+  const slot = `${gap}{${name}}`;
+  return { text: `${before}${slot}${text.slice(end)}`, at: start + slot.length };
 }

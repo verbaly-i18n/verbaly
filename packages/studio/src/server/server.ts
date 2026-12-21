@@ -16,7 +16,7 @@ import {
 import { buildState, health } from '../project/state';
 import { planTranslate, runExtract, startTranslate } from '../jobs/actions';
 import { read as readJob, running } from '../jobs/jobs';
-import { catalogHistory, keyCommit } from '../git/history';
+import { catalogHistory, commitChanges, keyCommit } from '../git/history';
 import { readAsset, uiBuilt } from './assets';
 import { guardRequest, hostAllowed, newToken, tokenMatches } from './guard';
 import { HttpError, badRequest, scrub } from '../util/errors';
@@ -87,6 +87,8 @@ function segment(raw: string | undefined, what: string): string {
 const STAMP = /^[\w-]{8}[.][\w-]{8}$/;
 // and one alone is the text an agent approved
 const PRINT = /^[\w-]{8}$/;
+// the name of a git object: sha1 or sha256, whole or shortened
+const SHA = /^[0-9a-f]{7,64}$/;
 
 // the approvals of an agent an undo hands back: anything that is not one is left out
 function printsOf(value: unknown): Record<string, string> {
@@ -201,6 +203,13 @@ function createStudioApp(
       }
       if (req.method === 'GET' && url.pathname === '/api/history') {
         send(res, 200, { commits: await catalogHistory(cfg) });
+        return;
+      }
+      if (req.method === 'GET' && url.pathname.startsWith('/api/history/')) {
+        const sha = segment(url.pathname.slice('/api/history/'.length), 'commit');
+        // only the name of an object reaches git, never a revision or an option
+        if (!SHA.test(sha)) throw badRequest(`"${sha}" is not the name of a commit`);
+        send(res, 200, { changes: await commitChanges(cfg, sha) });
         return;
       }
       if (req.method === 'GET' && url.pathname.startsWith('/api/commit/')) {

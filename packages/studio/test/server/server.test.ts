@@ -380,4 +380,13 @@ describe('routes', () => {
     const res = await call(withToken('/api/commit/' + encodeURIComponent('nav.docs')));
     expect((await res.json()).key).toBe('nav.docs');
   });
+
+  // ST-14: "See" under a commit asks for its texts, and git is never handed anything else
+  it('answers the texts of a commit, and refuses what is not the name of one', async () => {
+    const none = await call(withToken('/api/history/0123456789abcdef0123456789abcdef01234567'));
+    expect(none.status).toBe(200);
+    expect(await none.json()).toEqual({ changes: [] });
+    const odd = await call(withToken('/api/history/' + encodeURIComponent('HEAD --all')));
+    expect(odd.status).toBe(400);
+  });
 });

@@ -151,7 +151,7 @@
       {#if open(kind)}
         <ul>
           {#each items.slice(0, limit(kind)) as item (item.row.key)}
-            {@const held = studio.held?.key === item.row.key}
+            {const held = $derived(studio.held?.key === item.row.key)}
             <li data-row={item.row.key}>
               <div class="source">
                 <Msg text={item.row.source} locale={panel.sourceLocale} />
@@ -163,10 +163,13 @@
                     {studio}
                     {item}
                     next={!settled(kind)}
-                    onDone={(saved, next) => done(item, saved, next)}
+                    onDone={(saved, next, read) => {
+                      if (read) void studio.approve(locale, [item.row.key]);
+                      void done(item, saved || read, next);
+                    }}
                   />
                 {:else}
-                  <button class="text" class:none={!item.cell.text} onclick={() => edit(item, kind)}>
+                  <button class={['text', { none: !item.cell.text }]} onclick={() => edit(item, kind)}>
                     {#if item.cell.text}
                       <Msg
                         text={item.cell.text}

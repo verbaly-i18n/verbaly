@@ -52,11 +52,22 @@ const PART: Record<Exclude<Kind, 'ready'>, (n: number) => string> = {
   agent: SECTION.agent.title,
 };
 
-export function partsOf(counts: Counts): { kind: Kind; text: string }[] {
-  const parts = (Object.keys(PART) as (keyof typeof PART)[])
+export interface Part {
+  kind: Kind;
+  text: string;
+  // said quietly after a ready language: what your agent approved, which opens those texts
+  aside?: string;
+}
+
+export function partsOf(counts: Counts): Part[] {
+  if (!counts.todo) {
+    const ready: Part = { kind: 'ready', text: 'Ready to ship' };
+    if (counts.agent) ready.aside = `${counts.agent} approved by your agent`;
+    return [ready];
+  }
+  return (Object.keys(PART) as (keyof typeof PART)[])
     .filter((kind) => counts[kind])
     .map((kind) => ({ kind: kind as Kind, text: PART[kind](counts[kind]) }));
-  return parts.length ? parts : [{ kind: 'ready', text: 'Ready to ship' }];
 }
 
 // one word per tick and per mark, for whoever does not see the colour or the shape
@@ -116,6 +127,12 @@ export const NAV = {
   toFix: 'to fix',
 } as const;
 
+// the strip of a language on Home: one stop, and the arrows walk its areas
+export const STRIP = {
+  label: (name: string) => `Areas of ${name}`,
+  zone: (n: number) => plural(n, 'text'),
+} as const;
+
 export const THEME = { light: 'Use the light theme', dark: 'Use the dark theme' } as const;
 
 export const LIVE = {
@@ -126,6 +143,27 @@ export const LIVE = {
   stopped: 'Stopped',
   replaced: 'An older address',
 } as const;
+
+export type Live = keyof typeof LIVE;
+
+// half a window has room for one word where nothing happens
+export const LIVE_SHORT: Partial<Record<Live, string>> = { watching: 'Live' };
+
+interface Flags {
+  stopped: boolean;
+  replaced: boolean;
+  job: unknown;
+  finding: boolean;
+  arriving: boolean;
+}
+
+// what Studio is doing, the one that matters most: a stopped server says nothing else is true
+export function liveOf({ stopped, replaced, job, finding, arriving }: Flags): Live {
+  if (stopped) return replaced ? 'replaced' : 'stopped';
+  if (job) return 'translating';
+  if (finding) return 'finding';
+  return arriving ? 'arriving' : 'watching';
+}
 
 export const HOME = {
   todo: (n: number, languages: number) =>
@@ -237,8 +275,7 @@ const SINCE: Record<Since, string> = { commit: 'your last commit', start: 'you s
 
 export const CHANGES = {
   title: (n: number, since: Since) => `${plural(n, 'text')} changed since ${SINCE[since]}`,
-  none: (since: Since) => `No text has changed since ${SINCE[since]}`,
-  noneWhy: 'What you or your agent write shows up here until you commit it.',
+  none: (since: Since) => `Nothing changed since ${SINCE[since]}`,
   // a project with no commit has no past but the files Studio opened with
   startWhy: (git: boolean) =>
     `${git ? 'This project has no commit yet' : 'There is no git in this project'}, so Studio compares your texts with the ones it started with.`,
@@ -270,6 +307,9 @@ export const CHANGES = {
   wasNew: 'It is new',
   removed: 'Removed',
   past: 'Your last commits',
+  see: 'See',
+  seeIn: (subject: string) => `See the texts of “${subject}”`,
+  texts: (n: number, name: string) => `${n} ${name}`,
   more: (left: number) => `Show more, ${left} left`,
 } as const;
 

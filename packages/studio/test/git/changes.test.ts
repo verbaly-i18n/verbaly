@@ -6,7 +6,7 @@ import { loadState, recordTranslations, resolveConfig } from '@verbaly/compiler'
 import type { ResolvedConfig } from '@verbaly/compiler';
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import { changesSince, filesAtStart, restoreText, type Start } from '../../src/git/changes';
-import { keyCommit } from '../../src/git/history';
+import { catalogHistory, commitChanges, keyCommit } from '../../src/git/history';
 
 let top: string;
 let cfg: ResolvedConfig;
@@ -79,6 +79,25 @@ describe('what changed since the last commit', () => {
       changes: [{ locale: 'es', key: 'hello', before: 'Hola', now: 'Buenas' }],
       files: ['locales/es.json', 'verbaly.lock'],
     });
+  });
+
+  // ST-23: the copied commit added ja.json without the config that names ja, so it never shipped
+  it('names the config to add when it changed too, as when an agent adds a language', async () => {
+    writeFileSync(join(cfg.root, 'verbaly.config.json'), '{ "locales": ["en", "es"] }\n');
+    save();
+    writeFileSync(join(cfg.root, 'verbaly.config.json'), '{ "locales": ["en", "es", "ja"] }\n');
+    put('es', { hello: 'Buenas', bye: 'Adiós' });
+    expect((await changesSince(cfg, start)).files).toEqual([
+      'locales/es.json',
+      'verbaly.config.json',
+    ]);
+  });
+
+  it('leaves out a config that did not change', async () => {
+    writeFileSync(join(cfg.root, 'verbaly.config.json'), '{ "locales": ["en", "es"] }\n');
+    save();
+    put('es', { hello: 'Buenas', bye: 'Adiós' });
+    expect((await changesSince(cfg, start)).files).toEqual(['locales/es.json']);
   });
 
   // Proved able to fail by comparing lines: adding a key rewrites the comma of the one before it.
@@ -240,5 +259,36 @@ describe('the commit that changed a key', () => {
   it('is found when the project is a folder of its repository', async () => {
     save();
     expect(await keyCommit(cfg, 'hello')).toMatchObject({ commit: { subject: 'catalogs' } });
+  });
+});
+
+// ST-14: a commit in "Your last commits" said its subject, and nothing of what it changed
+describe('your last commits', () => {
+  it('say how many texts each one changed in each language, and which', async () => {
+    save();
+    put('en', { hello: 'Hello', bye: 'Bye', more: 'More' });
+    put('es', { hello: 'Buenas', bye: 'Adiós' });
+    git('add', '-A');
+    git('commit', '-q', '-m', 'second', '--no-verify');
+    const [last, first] = await catalogHistory(cfg);
+    expect(last).toMatchObject({ subject: 'second', texts: { en: 1, es: 1 } });
+    expect(last!.id).toMatch(/^[0-9a-f]{40}$/);
+    expect(last!.sha).toBe(last!.id.slice(0, 7));
+    // the first commit of a repository has no parent, so everything in it is new
+    expect(first).toMatchObject({ subject: 'catalogs', texts: { en: 2, es: 2 } });
+    expect(await commitChanges(cfg, last!.id)).toEqual([
+      { locale: 'en', key: 'more', before: '', now: 'More' },
+      { locale: 'es', key: 'hello', before: 'Hola', now: 'Buenas' },
+    ]);
+  });
+
+  it('count nothing in a commit that only moved the shape of a catalog', async () => {
+    save();
+    put('es', { bye: 'Adiós', hello: 'Hola' });
+    git('add', '-A');
+    git('commit', '-q', '-m', 'sorted', '--no-verify');
+    const [last] = await catalogHistory(cfg);
+    expect(last!.subject).toBe('sorted');
+    expect(last!.texts).toEqual({});
   });
 });

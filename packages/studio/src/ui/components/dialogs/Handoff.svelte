@@ -30,7 +30,7 @@
         >{said === HAND.copied ? HAND.copied : HAND.copy}</button
       >
       <button class="btn bare" onclick={onClose}>{HAND.close}</button>
-      <span role="status" class:sr={said === HAND.copied}>{said}</span>
+      <span role="status" class={{ sr: said === HAND.copied }}>{said}</span>
     </div>
   </div>
 </Dialog>

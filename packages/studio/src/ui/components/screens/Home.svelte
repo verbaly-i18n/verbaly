@@ -2,7 +2,7 @@
   import Mark from '../parts/Mark.svelte';
   import Strip from '../parts/Strip.svelte';
   import type { Studio } from '../../data/studio.svelte';
-  import { UNREAD } from '../../logic/work';
+  import { fitsName, UNREAD } from '../../logic/work';
   import { HOME, LIVE, nameOf, NAV, NEWS, partsOf } from '../../logic/words';
 
   const { studio }: { studio: Studio } = $props();
@@ -28,8 +28,6 @@
 
   let width: number = $state(0);
   const crowded = $derived(studio.areas.length > 14);
-  // a name that does not fit over its own area is not drawn, so none is ever cut
-  const fits = (name: string, n: number) => (n / total) * width > name.length * 6.8 + 4;
 
   const fileOf = (scope: string) => (panel.locales.includes(scope) ? `${scope}.json` : scope);
   const plain = (message: string) => message.replace(/^\[verbaly\] /, '');
@@ -52,7 +50,7 @@
     <button class="btn go" onclick={() => (studio.adding = true)}>{NAV.add}</button>
   {/if}
 
-  <div class="notes" class:some={notes}>
+  <div class={['notes', { some: notes }]}>
     {#each panel.problems as problem (problem.scope + problem.message)}
       <div class="note bad" role="alert">
         <Mark kind="broken" />
@@ -86,7 +84,7 @@
         <span></span>
         <div bind:clientWidth={width} style="gap:{crowded ? 3 : 9}px">
           {#each studio.areas as area (area.name)}
-            <i style="flex:{area.n} 1 0">{fits(area.name, area.n) ? area.name : ''}</i>
+            <i style="flex:{area.n} 1 0">{fitsName(area.name, area.n, total, width) ? area.name : ''}</i>
           {/each}
         </div>
       </div>
@@ -97,10 +95,21 @@
             <span>{HOME.share(counts.total - counts.todo, counts.total)}</span>
           </button>
           <div class="mid">
-            <Strip {items} areas={studio.areas} onPick={(key) => studio.open(locale, key)} />
+            <Strip
+              {items}
+              areas={studio.areas}
+              name={nameOf(locale)}
+              onPick={(key) => studio.open(locale, key)}
+            />
             <p class="parts">
               {#each partsOf(counts) as part (part.kind)}
-                <span data-kind={part.kind}>{part.text}</span>
+                <span
+                  ><span data-kind={part.kind}>{part.text}</span>{#if part.aside}<span class="aside"
+                    >{' · '}<button class="link" onclick={() => studio.openKind(locale, 'agent')}
+                        >{part.aside}</button
+                      ></span
+                    >{/if}</span
+                >
               {/each}
             </p>
           </div>
@@ -248,11 +257,11 @@
     display: flex;
   }
 
+  /* a zone is the first part of a key: it reads as one, never as a word spelled wrong */
   .areas i {
     min-width: 0;
     color: var(--mute);
-    font-size: 12.5px;
-    font-style: normal;
+    font: 400 12px/1.6 var(--mono);
     white-space: nowrap;
   }
 
@@ -288,9 +297,25 @@
     font-size: 13px;
   }
 
-  .parts span {
+  .parts [data-kind] {
     color: var(--kind);
     font-weight: 500;
+  }
+
+  .aside {
+    color: var(--mute);
+  }
+
+  .link {
+    color: inherit;
+    text-decoration: underline;
+    text-decoration-color: var(--line-strong);
+    text-decoration-thickness: 1px;
+    text-underline-offset: 3px;
+  }
+
+  .link:hover {
+    color: var(--ink);
   }
 
   article > .btn,

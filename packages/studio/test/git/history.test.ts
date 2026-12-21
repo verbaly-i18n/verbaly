@@ -9,7 +9,7 @@ import {
   catalogHistory,
   keyCommit,
   mergeOwners,
-  parseLog,
+  parseFullLog,
   type Commit,
 } from '../../src/git/history';
 
@@ -26,13 +26,13 @@ function project(dir: string) {
 
 describe('a log line, which is where the parsing can go wrong', () => {
   // Proved able to fail by splitting on the wrong field: the subject comes back truncated.
-  it('reads the four fields and shortens the sha to seven', () => {
-    const out = parseLog(
+  it('reads the four fields', () => {
+    const out = parseFullLog(
       line('0123456789abcdef', 'Aron Soto', '2026-09-15T10:00:00+02:00', 'feat: x'),
     );
     expect(out).toEqual([
       {
-        sha: '0123456',
+        sha: '0123456789abcdef',
         author: 'Aron Soto',
         date: '2026-09-15T10:00:00+02:00',
         subject: 'feat: x',
@@ -42,18 +42,18 @@ describe('a log line, which is where the parsing can go wrong', () => {
 
   it('keeps a subject that holds a colon, a comma or a separator of its own', () => {
     const odd = `fix: a, b${FIELD}c`;
-    expect(parseLog(line('abc1234', 'A', '2026-01-01T00:00:00Z', odd))[0]!.subject).toBe(odd);
+    expect(parseFullLog(line('abc1234', 'A', '2026-01-01T00:00:00Z', odd))[0]!.subject).toBe(odd);
   });
 
   it('skips the blank trailing line git always writes', () => {
     const stdout = `${line('abc1234', 'A', '2026-01-01T00:00:00Z', 'one')}\n`;
-    expect(parseLog(stdout)).toHaveLength(1);
+    expect(parseFullLog(stdout)).toHaveLength(1);
   });
 
   // Proved able to fail by dropping the rest.length guard: a half line becomes a commit.
   it('skips a line that is not a full record', () => {
-    expect(parseLog('garbage')).toEqual([]);
-    expect(parseLog(`abc${FIELD}A${FIELD}2026-01-01T00:00:00Z`)).toEqual([]);
+    expect(parseFullLog('garbage')).toEqual([]);
+    expect(parseFullLog(`abc${FIELD}A${FIELD}2026-01-01T00:00:00Z`)).toEqual([]);
   });
 });
 

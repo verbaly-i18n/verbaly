@@ -16,7 +16,7 @@
   };
 </script>
 
-<span class="mark" class:plain data-kind={kind} aria-hidden="true">
+<span class={['mark', { plain }]} data-kind={kind} aria-hidden="true">
   <svg
     viewBox="0 0 16 16"
     width="15"

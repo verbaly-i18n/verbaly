@@ -10,6 +10,8 @@ function server() {
     rev: 1,
     es: { hi: 'Hola', bye: 'Adiós', new: '' } as Record<string, string>,
     drafts: ['bye'],
+    // what an agent approved and no person has read: drafts the project lets it settle
+    byAgent: [] as string[],
     locales: ['en', 'es'],
     down: false,
     token: true,
@@ -27,7 +29,8 @@ function server() {
     scanning: true,
     catalogs: { en: { hi: 'Hi', bye: 'Bye', new: 'New' }, es: { ...disk.es } },
     origins: {},
-    drafts: { es: [...disk.drafts] },
+    drafts: { es: disk.drafts.filter((key) => !disk.byAgent.includes(key)) },
+    approvedByAgent: { es: disk.byAgent.filter((key) => disk.drafts.includes(key)) },
     triage: {},
     check: { broken: [] },
     problems: [],
@@ -54,6 +57,7 @@ function server() {
     health: async () => ok({ ok: true, entries: [] }),
     changes: async () => ok({ git: true, since: 'commit', changes: [], files: [] }),
     history: async () => ok({ commits: [] }),
+    past: async (id) => ok({ changes: [{ locale: 'es', key: 'hi', before: id, now: 'Hola' }] }),
     commit: async (key) => ok({ key, commit: null }),
     save: async (locale, key, text, was) => {
       if ((disk.es[key] ?? '') !== was) return lost(disk.es[key]!);
@@ -94,6 +98,11 @@ function server() {
     api,
     raw,
     agent: (key: string, text: string) => void write(key, text, true),
+    // written and approved between two pulses, as review: 'agent' lets it
+    approves: (key: string, text: string) => {
+      write(key, text, true);
+      disk.byAgent.push(key);
+    },
     holdReads: () => (hold = true),
     release: () => {
       hold = false;
@@ -128,6 +137,15 @@ describe('an agent that writes while Studio is open', () => {
     expect(state('new')).toBe('draft');
     expect(studio.news).toEqual([{ locale: 'es', keys: ['new'] }]);
     expect(studio.arriving).toBe(true);
+  });
+
+  // ST-21: it came in already approved, and the panel said "Watching your files" all along
+  it('arrives too when the agent approved it before the pulse, though it is not news', async () => {
+    host.approves('new', 'Nuevo');
+    await studio.pulse();
+    expect(state('new')).toBe('agent');
+    expect(studio.arriving).toBe(true);
+    expect(studio.news).toEqual([]);
   });
 
   it('asks for nothing more while the mark holds', async () => {
@@ -266,6 +284,31 @@ describe('a reading', () => {
   it('is not opened for nothing', () => {
     studio.read('es', []);
     expect(studio.view).toBe('home');
+  });
+});
+
+// ST-14: "See" under a commit opens the texts it changed, and the same press folds them again
+describe('a commit of the past', () => {
+  it('opens its texts, and closes them', async () => {
+    await studio.see('abc1234');
+    expect(studio.past).toEqual({
+      id: 'abc1234',
+      changes: [{ locale: 'es', key: 'hi', before: 'abc1234', now: 'Hola' }],
+    });
+    await studio.see('abc1234');
+    expect(studio.past).toBeNull();
+  });
+});
+
+// ST-12: "N approved by your agent" under a ready language opens those texts
+describe('a part of a language', () => {
+  it('opens the list at its first text', async () => {
+    host.approves('new', 'Nuevo');
+    await studio.pulse();
+    studio.openKind('es', 'agent');
+    expect(studio.view).toBe('list');
+    expect(studio.locale).toBe('es');
+    expect(studio.focus).toBe('new');
   });
 });
 

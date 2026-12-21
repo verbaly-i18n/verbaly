@@ -73,17 +73,21 @@ diffed and scripted. Opening the printed url gets you the screen instead.
 
 - **Home** says how many texts need you, with one line per language and one mark per text, in the
   order of your app: you see where the work is and not only how much is left. A mark opens its text.
+  With the keyboard, a language's marks are one stop: the arrow keys walk its areas, and Enter opens
+  the text that needs you most there.
 - **Changes** puts each text that moved since your last commit next to what it said before, with the
   exact words that are different. **Put it back** returns one text to the commit, and **Copy the
-  commit** gives you the command. Studio never commits for you. In a project with no git, or with no
-  commit yet, it compares with the texts it started with.
+  commit** gives you the command, your config included when a language was added. Studio never
+  commits for you. Your last commits say how many texts each one changed in each language, and
+  **See** opens them. In a project with no git, or with no commit yet, it compares with the texts it
+  started with.
 - **Setup** is `verbaly doctor` in plain words: first the keys your code calls that have no text,
   then what could be better, and what is fine stays folded.
 
 Each language has a list split by what to do: what breaks your site, what is missing, what was
 written for an older text, what is worth a look, what nobody has read and what is ready. **Go one by
 one** shows one text at a time, with the keyboard: Enter says it is good, E edits it, the arrow skips
-it. The icon next to your project's name switches between light and dark.
+it. Saving a text you left as it was says it is good too. The icon next to your project's name switches between light and dark.
 
 ## 🤝 Next to your coding agent
 
@@ -127,23 +131,24 @@ accepts the name alone, because that is what a browser sends.
 Every route calls the same compiler function the CLI calls, so there is no second implementation to
 keep in step. Every answer is JSON, including the errors, which are `{ "error": "[verbaly] …" }`.
 
-| Method and route                | What it does                                                                                                                                    |
-| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------- |
-| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, what an agent approved, triage and problems, with the mark it was read at  |
-| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does                                       |
-| `GET /api/health`               | what `verbaly doctor` reports                                                                                                                   |
-| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add; `since` is `start` in a project with no commit |
-| `GET /api/history`              | the last commits that touched your catalogs                                                                                                     |
-| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                                                 |
-| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw                              |
-| `POST /api/restore`             | put a text back: as `/api/changes` says it was before, or as a write answered in `undo`                                                         |
-| `POST /api/approve`             | mark drafts as read by a person; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                          |
-| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back                                |
-| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free                                     |
-| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                                            |
-| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                                                  |
-| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                                                     |
-| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                                             |
+| Method and route                | What it does                                                                                                                                                            |
+| ------------------------------- | ----------------------------------------------------------------------------------------------------------------------------------------------------------------------- |
+| `GET /api/state`                | the whole project: config, catalogs, origins, status, check, drafts, what an agent approved, triage and problems, with the mark it was read at                          |
+| `GET /api/pulse`                | that mark alone, `{ "rev": "…" }`: it moves when a catalog, the lock, the config or your last commit does                                                               |
+| `GET /api/health`               | what `verbaly doctor` reports                                                                                                                                           |
+| `GET /api/changes`              | each text that is not the one of your last commit, with both, and the files a commit has to add, your config among them; `since` is `start` in a project with no commit |
+| `GET /api/history`              | the last commits that touched your catalogs, with how many texts each one changed in each language                                                                      |
+| `GET /api/history/:sha`         | the texts that commit changed, each with what it said before                                                                                                            |
+| `GET /api/commit/:key`          | the commit that last changed that message, or why there is none                                                                                                         |
+| `PUT /api/message/:locale/:key` | write a translation **and clear its draft flag**; body `{ "text": "…", "was": "…" }`, `was` being the text you saw                                                      |
+| `POST /api/restore`             | put a text back: as `/api/changes` says it was before, or as a write answered in `undo`                                                                                 |
+| `POST /api/approve`             | mark drafts as read by a person; body `{ "locale": "es", "keys": ["…"] }`, and the whole locale when `keys` is omitted                                                  |
+| `POST /api/keep`                | keep a translation of an older text: `{ "locale": "es", "keys": ["…"] }`; what it answers in `undo` puts it back                                                        |
+| `POST /api/extract`             | read your code and add what your catalogs do not have; answers in the request, because it is local and free                                                             |
+| `GET /api/translate`            | **the bill**: how many messages and in which languages, without calling the provider                                                                                    |
+| `POST /api/translate`           | start the run and get back a job; body `{ "locales": ["es"] }`                                                                                                          |
+| `GET /api/job/:id`              | how that run is going, to ask once a second                                                                                                                             |
+| `GET /api/job`                  | the run in progress, or `null`; a reloaded page asks this instead of losing the bar                                                                                     |
 
 `GET /api/state` is unpaginated on purpose: the biggest catalog we know is more than 1600 messages, and over
 localhost that is instant. Its `problems` array is why nothing Studio reads can take the server

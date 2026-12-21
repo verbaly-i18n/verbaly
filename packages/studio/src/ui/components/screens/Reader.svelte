@@ -23,6 +23,32 @@
 
   let editing: boolean = $state(false);
   let root: HTMLElement | undefined = $state();
+  let acts: HTMLElement | undefined = $state();
+  let height: number = $state(0);
+  // the size a long text came down to, so the buttons stay on screen; none keeps the big one
+  let size: number | undefined = $state();
+  // past this a text is no longer read at a glance, and it scrolls instead
+  const SMALLEST = 16;
+
+  async function fit(): Promise<void> {
+    await tick();
+    const text = root?.querySelector<HTMLElement>('.text');
+    if (!root || !acts || !text) return;
+    let px = parseFloat(getComputedStyle(text).fontSize);
+    const floor = () => root!.getBoundingClientRect().bottom - 12;
+    while (px > SMALLEST && acts.getBoundingClientRect().bottom > floor()) {
+      px = Math.max(SMALLEST, px - 2);
+      size = px;
+      await tick();
+    }
+  }
+
+  // reading with the keyboard means never scrolling to the buttons, whatever the length
+  $effect(() => {
+    void [item?.row.key, item?.cell.text, editing, height];
+    size = undefined;
+    void fit();
+  });
 
   async function go(step: number): Promise<void> {
     studio.step(step);
@@ -43,9 +69,11 @@
     void go(1);
   }
 
-  function saved(did: boolean, next: boolean): void {
+  function saved(did: boolean, next: boolean, read: boolean): void {
     if (did) studio.wrote();
-    if (did || next) void go(1);
+    // saved as it was: the same as Enter on the page, counted as good as it was
+    if (read && item) void studio.good(item.row.key);
+    if (did || read || next) void go(1);
     else {
       editing = false;
       root?.focus();
@@ -75,6 +103,7 @@
 <section
   class="reader scroll"
   bind:this={root}
+  bind:clientHeight={height}
   tabindex="0"
   aria-label={READ.label(name)}
   onkeydown={keys}
@@ -90,8 +119,7 @@
         {#each run.keys as key, i (key)}
           <i
             data-kind={studio.item(key, run.locale)?.kind}
-            class:past={i < run.at}
-            class:here={i === run.at}
+            class={{ past: i < run.at, here: i === run.at }}
           ></i>
         {/each}
       {/if}
@@ -109,7 +137,11 @@
         {#if editing}
           {#key item.row.key}<Editor {studio} {item} big onDone={saved} />{/key}
         {:else}
-          <button class="text" class:none={!item.cell.text} onclick={() => (editing = true)}>
+          <button
+            class={['text', { none: !item.cell.text }]}
+            style={size ? `font-size:${size}px` : undefined}
+            onclick={() => (editing = true)}
+          >
             {#if item.cell.text}
               <Msg
                 text={item.cell.text}
@@ -129,7 +161,7 @@
         {/if}
       </div>
       {#if !editing}
-        <div class="acts">
+        <div class="acts" bind:this={acts}>
           <button class="btn go" onclick={good}>
             {item.kind === 'missing'
               ? READ.write

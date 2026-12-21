@@ -11,8 +11,9 @@ import {
 } from '@verbaly/compiler';
 import { badRequest } from '../util/errors';
 import { own } from '../util/own';
+import { configs } from '../project/live';
 import { putBack, type Before, type PutResult } from '../project/write';
-import { hasCommit, inRepo, readBlobs } from './history';
+import { compared, hasCommit, inRepo, readBlobs } from './history';
 
 export interface Change {
   locale: string;
@@ -86,9 +87,11 @@ const catalogOf = (text: string | null): Catalog | undefined =>
 // Parsed catalogs are compared and never lines: a key added next to another rewrites its comma.
 export async function changesSince(cfg: ResolvedConfig, start: Start): Promise<Changes> {
   const paths = cfg.locales.map((locale) => catalogFile(cfg, locale));
+  // a language an agent adds is in the config too, and a commit without it ships no new language
+  const settings = configs(cfg);
   const [git, { since, texts }] = await Promise.all([
     inRepo(cfg.root),
-    filesBefore(cfg, start, [...paths, STATE_FILE]),
+    filesBefore(cfg, start, [...paths, STATE_FILE, ...settings]),
   ]);
   const changes: Change[] = [];
   const files: string[] = [];
@@ -113,15 +116,14 @@ export async function changesSince(cfg: ResolvedConfig, start: Start): Promise<C
     }
     const before = catalogOf(was);
     if (!before) return;
-    for (const key of new Set([...Object.keys(now), ...Object.keys(before)])) {
-      const then = own(before, key) ?? '';
-      const today = own(now, key) ?? '';
-      if (then !== today) changes.push({ locale, key, before: then, now: today });
-    }
+    changes.push(...compared(locale, before, now));
   });
 
   const lock = onDisk(join(cfg.root, STATE_FILE));
-  if (toCommit(lock, texts.at(-1)!)) files.push(STATE_FILE);
+  if (toCommit(lock, texts[paths.length]!)) files.push(STATE_FILE);
+  settings.forEach((name, at) => {
+    if (toCommit(onDisk(join(cfg.root, name)), texts[paths.length + 1 + at]!)) files.push(name);
+  });
   return { git, since, changes, files };
 }
 

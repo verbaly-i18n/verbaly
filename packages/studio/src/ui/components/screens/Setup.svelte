@@ -71,7 +71,7 @@
   {/if}
 
   {#each issues as entry, i (i)}
-    {@const run = command(entry.fix)}
+    {const run = $derived(command(entry.fix))}
     <section>
       <div class="cap">
         <Mark kind={entry.level === 'error' ? 'broken' : 'missing'} />

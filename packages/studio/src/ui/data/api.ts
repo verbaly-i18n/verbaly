@@ -2,14 +2,14 @@ import type { ExtractResult, Plan } from '../../jobs/actions';
 import type { ApproveResult, Before, KeepResult, KeptBefore, PutResult } from '../../project/write';
 import type { WriteMessageResult } from '../../project/write';
 import type { Changes } from '../../git/changes';
-import type { Commit, KeyCommit } from '../../git/history';
+import type { Commit, KeyCommit, PastCommit } from '../../git/history';
 import type { Job } from '../../jobs/jobs';
 import { ask, type Answer } from './wire';
 import type { RawState } from '../logic/model';
 
 // The server's own answers, as types: restated by hand they fell behind what the server sends.
 export type Saved = WriteMessageResult;
-export type { Before, Changes, Commit, Job, KeptBefore, KeyCommit, Plan };
+export type { Before, Changes, Commit, Job, KeptBefore, KeyCommit, PastCommit, Plan };
 export type Change = Changes['changes'][number];
 
 export interface Check {
@@ -34,7 +34,9 @@ export interface StudioApi {
   state(): Promise<Answer<RawState>>;
   health(): Promise<Answer<Health>>;
   changes(): Promise<Answer<Changes>>;
-  history(): Promise<Answer<{ commits: Commit[] }>>;
+  history(): Promise<Answer<{ commits: PastCommit[] }>>;
+  // the texts one commit changed, before and after it
+  past(id: string): Promise<Answer<{ changes: Change[] }>>;
   commit(key: string): Promise<Answer<KeyCommit>>;
   // `was` is the text the row showed: when the disk holds another one, nothing is written
   save(locale: string, key: string, text: string, was: string): Promise<Answer<Saved>>;
@@ -66,6 +68,7 @@ export function serverApi(token: string): StudioApi {
     health: () => get('/api/health'),
     changes: () => get('/api/changes'),
     history: () => get('/api/history'),
+    past: (id) => get(`/api/history/${part(id)}`),
     commit: (key) => get(`/api/commit/${part(key)}`),
     save: (locale, key, text, was) =>
       ask(token, `/api/message/${part(locale)}/${part(key)}`, {
