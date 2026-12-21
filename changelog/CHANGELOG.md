@@ -8,6 +8,63 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.99.0] · 2026-12-20
+
+**Studio draws your texts as your visitors see them, and shows what your agent did.** You notice it on Home, in the list of each language, in Changes and with the window at half its width. Nothing breaks.
+
+### Highlights
+
+- **A language your agent finished looks finished.** It lights up like the others, and a quiet line says how many your agent approved and opens them.
+- **Bold, code and links keep their look.** Before, every one of them was underlined.
+- **Your last commits say what they changed.** Each one counts its texts per language, and one click shows them before and after.
+- **Beside your editor, Studio still says it is watching.** At half a window the word stays in the top row, and a language that does not fit fades at the edge.
+- **Saving a text you left as it was marks it as read.** It counts as good as it was, the same as Enter.
+
+### Added
+
+- **`GET /api/history/:sha` (`@verbaly/studio`)**: the texts that commit changed, each with what it said before it. `GET /api/history` answers, for each commit, `id` (the whole sha, what that route takes) and `texts` (how many texts it changed in each language). Only the name of a git object reaches git.
+- **"See" under each of your last commits (`@verbaly/studio`)**: the chips say how many texts it changed in each language, and "See" opens them with the before and the now, as Changes draws them.
+- **The strip of each language on Home works with the keyboard (`@verbaly/studio`)**: it is one stop, the arrow keys walk its areas, a label names each area and how many texts it holds, and Enter opens the text that needs you most there. The same label shows under the pointer.
+
+### Changed
+
+- **One idea of ready (`@verbaly/studio`)**: a language whose texts are all ready or approved by your agent lights up in lime, your agent's marks keep a touch of Glaciar, and its line says "Ready to ship · N approved by your agent", which opens those texts. Before, the title said ready and the strip stayed grey.
+- **The name of an area is written in the letters of code (`@verbaly/studio`)**, since it is the first part of a key, and only where it fits over its own part of the strip.
+- **Changes with nothing new is one line (`@verbaly/studio`)**: "Nothing changed since your last commit".
+- **"New texts are arriving" carries the mark of an agent, in Glaciar (`@verbaly/studio`)**; at rest it still says "Watching your files".
+- **A text with tags reads as on the site (`@verbaly/studio`)**: `strong` and `b` bold, `code` and `kbd` in the letters of code, and a tag Verbaly does not render itself (a link, a component) underlined in green. The other tags Verbaly renders stay underlined. Changes draws values and tags the same way, where before it showed `<a>` and `{time}` as text.
+- **Reading one by one, a long text gets smaller until its buttons fit (`@verbaly/studio`)**, down to 16 px; a short one keeps the big letters.
+- **Below 900 px the live word sits in the top row (`@verbaly/studio`)**: "Live", or what Studio is doing, and a stopped Studio shows a hollow dot, so the state is not in a colour alone. A row of languages that scrolls fades on the side where one is hidden.
+- **The panel moves to `svelte` 5.62.0 (`@verbaly/studio`)**: `class={[...]}` and `{const x = $derived(y)}` in place of `class:` and `{@const}`, which 5.62 marks as deprecated.
+
+### Fixed
+
+- **"Save and next" on a text left as it was moved on and left it unread (`@verbaly/studio`)**: in the reading the summary counted it as skipped. Where a text asks to be read, saving it unchanged now reads it, and a text of an older source is kept for the new one.
+- **"Insert {name}" put a space before the value in Japanese, Chinese or Thai (`@verbaly/studio`)**: the space is added only in a language that puts spaces between words, and the cursor lands after the value.
+- **A text your agent wrote and approved between two looks came in with no sign (`@verbaly/studio`)**: with `review: 'agent'` it arrived as approved, and Studio kept saying "Watching your files". It now says that texts are arriving; the notice that asks you to read them is still only for what waits for you.
+- **"Copy the commit" left out your config (`@verbaly/studio`)**: after an agent added a language, the commit carried its translation file without the config that names it. The config is in the command when it changed.
+
+### Notes
+
+- **Measured before a line was written**, on the demo ferry app with Japanese and `review: 'agent'` added: E and Enter on a Portuguese draft moved to "2 of 14" and the draft stayed unread; "Insert name" wrote `おかえりなさい {name}`; a French text saved and approved in 163 ms never showed "New texts are arriving", polled every 50 ms; at 820 px the fifth language started at 674 px in a row that ended at 683; and `/api/changes` listed the catalogs and the lock with the config changed.
+- **The audit of the whole module** found those six (ST-19 to ST-24) next to the seven chosen on the board (ST-12 to ST-18), and Aron took all of them.
+- **Why `svelte` 5.62.0 and not 5.63.0.** 5.63.0 came out on the day of this release, and pnpm 12 wrote a `minimumReleaseAgeExclude` for it into `pnpm-workspace.yaml` on its own. That skips the check against packages published minutes ago, so it was taken out; 5.63 comes with a later release. The 29 warnings went to none.
+- **The review** (`/code-review` at high) found no important issue.
+- **First contact** (`pnpm first-contact`): green under pnpm and npm. **The starters**, from this checkout and from the canonical tarballs: the seven green, with Vite 8.4.4, React 19.3.1, Vue 3.5.48, Svelte 5.62.0, SvelteKit 3.5.3, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.2.
+- **From the canonical tarballs:** verbaly-web builds and passes `pnpm check`; the bin of `@verbaly/studio`, installed in an empty folder, serves the panel, `/api/history` and `/api/history/:sha` on the demo; the MCP bin lists its ten tools, with the two known warnings of `mcp-tdqs`. publint is green on all thirteen.
+- **Pins seen red** with the fix reverted (`.claude/scripts/sabotage.mjs`): 18.
+- **The differential** (0.98.0 from npm against this build): nothing differs on verbaly-web (6 918 renders), the portfolio (638) and the fixture (35).
+- **Sizes** (`pnpm --filter verbaly size`): as in 0.98.0, `createVerbaly` alone 3.49 KB, a real app 6.39 KB, devtools 1.60 KB and every export 8.26 KB.
+- **Tests:** 2 676 under `pnpm test` and 1 skipped, on Windows and on Linux with Node 22, 21 more than 0.98.0 (2 655). **2 680 under `pnpm coverage`** and 1 skipped, on Windows with Node 24, with 97% of lines covered (0.98.0: 97.16%): the part that watches the row of languages runs only in a browser.
+- **Bench:** 10.0x, 10.0x, 4.1x and 3.7x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 11.7 million lookups a second (0.98.0: 11.8x, 11.4x, 4.5x and 4.1x at 10.5 million). The build receipt at 200 modules +83 ms, at 1 500 modules +504 ms with the scan at 260 ms (0.98.0: +136 and +1 059 ms, scan 557 ms); nothing in this release touches the build, so the gap is this machine.
+
+### Docs impact
+
+- **`docs/guide/studio`:** in "What you see", Home's strip works with the keyboard (one stop, the arrows walk the areas, Enter opens the text that needs you most); Changes lists your last commits with how many texts each changed per language, and "See" opens them; "Copy the commit" adds your config when it changed. In the keyboard part, saving a text you left as it was marks it as read. In the API table, `GET /api/history` (`docs_studio.td_history`) answers how many texts each commit changed per language, and a new row `GET /api/history/:sha` gives the texts of one commit with what they said before.
+- **Studio's words** (`words.ts`): "Nothing changed since your last commit" (was "No text has changed since…"), "Ready to ship · N approved by your agent", "Live" at half a window, "See", "Areas of <language>" and "N texts" on a strip. The page `/studio` (`src/pages/_studio/Window.astro`, `Story.astro` and `Agents.astro`) and the home agents scene (`src/pages/_home/Agents.astro`) draw Studio: a language your agent finished is lit, with its agent marks in Glaciar and the quiet line under it; "New texts are arriving" has the agent mark and the Glaciar; area names are in the letters of code. `VNavStudio` uses the same words. Redraw where they show those.
+- **The accessibility page, if it repeats `ACCESSIBILITY.md`:** the Studio keyboard bullet now names Home's strip.
+- **The skill copy in `public/.well-known/agent-skills/verbaly/`**, from the tagged `skills/verbaly/` (unchanged in this release).
+
 ## [0.98.0] · 2026-12-20
 
 **Studio opens in any project with one command.** There is nothing to install or write first, it shows what changed in a project with no git, and your coding agent can open it for you. Breaking: `startStudio` and `createStudioApp` are no longer exported by `@verbaly/studio`, and an agent you let approve now decides on the doubtful translations too.
