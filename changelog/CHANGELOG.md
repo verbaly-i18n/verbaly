@@ -8,6 +8,90 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.100.0] · 2026-12-21
+
+**Translations arrive whole, and a wrong price stops before your visitors see it.** You notice it when a file comes back from your translator, when you run `check` and when your agent translates for you. Breaking: `check` fails on a translation that shows another currency, `import` exits with an error when it refuses a text, and an agent approves only where your config lets it.
+
+### Highlights
+
+- **A file from your translator keeps every sentence.** Their tool can split a text in two, and the second half used to be lost.
+- **Another currency no longer passes.** A translation that says dollars where your text says euros now stops `npx verbaly check`.
+- **Your agent can save and approve in one step.** You give the permission once, in your config, and every approval is signed as the agent's.
+- **Texts in more kinds of code are found.** Files with decorators (Angular, Nest, Lit) and components such as `<UI.Link>` inside a sentence reach your translation files.
+- **Before you update:** run `npx verbaly check`, since a translation with another currency passed until now, and texts that were never found will ask for their translation. If your agent approves for you, your config needs `review: 'agent'`.
+
+### Added
+
+- **An agent saves and approves in one step (`@verbaly/compiler`, `@verbaly/mcp`)**: `approve: true` in `verbaly_write_drafts`, and `verbaly import <file> --agent`. Where the config has no `review: 'agent'` the texts are saved as drafts all the same, and the answer says why nothing was signed.
+- **`verbaly review --approve --agent` and `verbaly_approve` with no key named approve everything that waits (`@verbaly/compiler`, `@verbaly/mcp`)**, in one language or in all of them. One that cannot render is still held, and the ones approved over a doubt are still named.
+- **`check` reads the formats (`@verbaly/compiler`, `@verbaly/studio`)**: a translation that shows an amount in another currency is an error; a format it lost or changed, a format or an argument Verbaly does not know (`{n:curency/EUR}`, `{d:date/shrt}`, `{n, number, ::currency/EUR}`) and one of ours inside an ICU message are warnings, each said once, where it was written. What an argument can be is asked of `Intl`, as the page does.
+- **A text nobody can extract is named (`@verbaly/compiler`, `@verbaly/vite`, `@verbaly/mcp`)**, with its file and line, in `extract`, `doctor`, the dev servers and `verbaly_extract`: a `t` inside another, a `<Trans>` inside another, or one with props of its own. A value that is JSX is named too, since a message shows it as `[object Object]`.
+- **`locales`, `limit` and `offset` in `verbaly_missing`, and the last two in `verbaly_drafts` (`@verbaly/mcp`)**: a page of 100 by default, with the size of each list in `totals` and how to read the rest.
+- **The reason of every refusal (`@verbaly/compiler`, `@verbaly/mcp`)**: `import`, `translate`, `verbaly_translate` and `verbaly_write_drafts` say what each text lost, in `rejected` or `reasons`. New export: `formatRejected`.
+- **`verbaly --version` (`@verbaly/compiler`)**, and `-v`.
+- **`source` in `PUT /api/message/:locale/:key` and `sources` in `POST /api/keep` (`@verbaly/studio`)**: the source text you read next to the translation.
+
+### Changed
+
+- **Breaking: `verbaly check` fails on another currency (`@verbaly/compiler`)**, and `import`, `translate`, `verbaly_write_drafts` and Studio refuse to save one.
+- **Breaking: `verbaly import` exits 1 when it refuses a text (`@verbaly/compiler`)**, as it did for a language the project does not have. What was fine is saved. With everything refused it said "nothing to import ✓" and exited 0.
+- **Breaking: an agent cannot approve as a person (`@verbaly/compiler`)**: `verbaly review --approve` knows when a coding agent runs it. With `review: 'agent'` it signs as the agent; without it, it refuses and says how to give the permission.
+- **Breaking: an empty `--locales` or `--locale` is an error (`@verbaly/compiler`, `@verbaly/studio`)**, which is what `--locales "$LANGS"` gives with the variable empty: `check` passed with no language looked at.
+- **`@verbaly/mcp` moves to version 2 of the MCP SDK (`@modelcontextprotocol/server` 2.6.0)**: version 1 is only sure to get fixes until 2027-01-27. It answers the same protocol versions as before, from 2024-11-05 to 2025-11-25. Breaking for who mounts `createVerbalyMcp()` on a transport of their own: that transport comes from the new package too.
+- **`verbaly translate` asks `claude-sonnet-5-6` by default (`@verbaly/compiler`)**, at the price of 5.5, which is a legacy model now. It always thinks, so it is asked for `low` effort, and so are Claude Opus 5.5 and 5.6; Claude Haiku 5.5 is asked not to think. An answer the API says did not fit the schema is dropped and asked again.
+- **`<UI.Link>`, a fragment and a `key` inside or on a `<Trans>` are extracted (`@verbaly/compiler`)**: before, one of them left the whole text in the source language, with no word about it.
+- **The key of a `<Trans>` that shows a tag as text changes (`@verbaly/compiler`)**: `Write &lt;b&gt;` is written with its bracket escaped, because the page read it as bold and the word lost its tag. Only those texts, which rendered wrong.
+- **`verbaly export --format csv` writes the UTF-8 mark (`@verbaly/compiler`)**, so Excel opens it with its accents and keeps them when it saves. XLIFF files ask the tool not to split a text (`canResegment="no"`).
+- **`verbaly migrate --plurals` (`@verbaly/compiler`)** turns the ordinals of i18next (`key_ordinal_one`) into an ICU ordinal under `key_ordinal`, and lists what vue-i18n and the ICU number styles need from a person. With vue-i18n it used to say that the catalogs needed nothing.
+- **Dependencies, for development:** `svelte` 5.63.0, `i18next` 27.2.16. The lockfile loses more than 600 lines with the first version of the MCP SDK.
+
+### Fixed
+
+- **An XLIFF file brought cut or foreign texts (`@verbaly/compiler`)**: of a unit split in segments only the first came in, a suggestion of the translation memory (`mtc:matches`, `alt-trans`) was taken for the translation, a text marked in segments (`<mrk mtype="seg">`) was refused, and the copy of the source a tool leaves in a text it marks as not translated (`new`, `needs-translation`) counted as translated. Tags a tool splits in two codes (`<sc/>` and `<ec/>`, `<bx/>` and `<ex/>`, `<bpt>` and `<ept>`) are read as well.
+- **A CSV or PO file that is not UTF-8 lost its accents for good (`@verbaly/compiler`)**: `import` stops and says how to save it. One in UTF-16 is read.
+- **`verbaly pseudo --locale es` wrote over the Spanish translations (`@verbaly/compiler`)**, and with the source language, over the source. It refuses any language with a text it did not write.
+- **Studio showed the source text of the file, not the one your code says (`@verbaly/studio`)**: with a text changed in the code and not extracted yet, a person read the old words and the translation was marked as up to date for the new ones.
+- **The redirect of a static site did not read a language as the server does (`@verbaly/compiler`, `@verbaly/astro`)**: a visitor in `pt`, `pt-PT` or `zh-TW` stayed in the source language of a site with `pt-BR` or `zh-Hant`.
+- **`--locales es` wrote types with no other language (`@verbaly/compiler`)**, so TypeScript failed where the code named one.
+- **A file with decorators, `accessor` or `import defer` was not read (`@verbaly/compiler`)**, and while one was there `--prune` waited for the whole project.
+- **`migrate --plurals` lost the text of a count of 0 (`@verbaly/compiler`)**: i18next takes `_zero` in every language, and it became a plural form that English and Spanish never pick.
+- **An object with no text of its own showed as `[object Object]` with no warning (`verbaly`)**: it warns once, naming the message.
+- **A loader whose JSON has a message called `default` lost the whole language (`verbaly`)**.
+- **On a server that shares one instance, `@verbaly/vue` kept a listener per component of every request (`@verbaly/vue`)**.
+
+### Notes
+
+- **Where this comes from:** a whole reading of the thirteen packages on 0.99.0, asked for by Aron. It left 22 rows, each reproduced by a script before a line was written; 20 are here. Temporal and the time zone wait for their design.
+- **What Aron chose:** another currency is an error and any other change of format a warning; an object with no text warns in the scanner and in the runtime; `import` exits 1; and an agent with the permission takes no steps ("in a world where agents handle everything, sometimes not even drafts are needed, if a person runs the agent").
+- **Found on the way, in no row before:** the `_zero` of i18next, a format of ours inside an ICU message, a save in Studio stamped for a source text that changed with the panel open, and the end `schema_enforcement_failed` of the 5.6 models.
+- **`low` effort is what Anthropic's migration guide asks for where a route ran with no thinking.** It was not measured against the API: there is no key on this machine.
+- **The MCP in a big project** (1 000 texts missing in 3 languages): `verbaly_missing` goes from about 44 700 tokens of text to 1 500. Claude Code cuts an answer at 25 000.
+- **Excel, for real** (Office 16 on a Windows that uses the semicolon): with no mark, `café` reads `cafÃ©`; with it, it reads well, and saving in place keeps the mark. There a comma file opens in one column with a double click: Data, From Text/CSV opens it in columns.
+- **Sizes** (`pnpm --filter verbaly size`): as in 0.99.0 to the byte in a real app (6 543, 6.39 KB) and 8 bytes less in `createVerbaly` alone (3 569, 3.49 KB), with the new warning in; devtools 1.60 KB and every export 8.26 KB. **As fast as 0.99.0**, measured in one process, alternating: a first version that tested every text with a regex and computed the keys of the `Intl` options was 24 % slower with two texts and up to 28 % with a currency, and was rewritten.
+- **The differential** (0.99.0 from npm against this build): nothing differs on verbaly-web (6 492 renders), the portfolio (638) and the fixture (35).
+- **The review**, the whole diff read by zone, fixed a regex that could take long on a catalog full of spaces, `review <key> --approve` of an agent saying "not waiting" once per language, and `verbaly_missing` calling the project complete for one language that is.
+- **The eval of the skill** (`pnpm eval:skill`, Sonnet, three runs per arm, 54 runs, 3.70 USD at list price): eight of the nine cases score 1.00 with the plugin, `approve-yourself` among them, which now asks for one step (0.50 without it). `switch-language`, whose text did not change, missed the switch once in three runs (0.83), as in 0.98.0. `SKILL.md` goes from 12 933 to 13 029 bytes.
+- **First contact** (`pnpm first-contact`): green under pnpm and npm. **The starters:** the seven green, with Vite 8.4.5, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.5.3, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.2.
+- **The support matrix** (`pnpm starters --matrix`): 61 of 65 cells green on Vite 7 and 8, React 18 and 19, Preact 10 and 11, Vue 3.4 and 3.5, Svelte 5, SvelteKit 2 and 3, Next 15 and 16, Nuxt 4.1 and 4.7, Astro 7, Rspack, Rollup and esbuild. The red ones are the three of `next dev`, which reloads the page for a new text as it did before, and `bundler/webpack`, where pnpm still installs webpack 5.114.1, whose minifier breaks React; 5.114.2 fixes it. The cycle with no person found a mistake of this release before it left: a text that reads the same in both languages, such as "Total", was taken for a copy when it came back in a file of ours.
+- **From the canonical tarballs:** verbaly-web builds and passes `pnpm check`, the portfolio checks and builds, webpack and esbuild run through unplugin, and the bins of the MCP and of Studio answer. publint is green on all thirteen. `mcp-tdqs` has one warning, `verbaly_write_drafts` against `verbaly_approve`: one saves words and the other signs words already saved, and each description names the other.
+- **Pins seen red:** 59 on the code of 0.99.0, and 16 more by breaking the new code on purpose.
+- **Tests:** 2 744 under `pnpm test` and 1 skipped, on Windows with Node 24 and on Linux with Node 22, 68 more than 0.99.0 (2 676). **2 748 under `pnpm coverage`** and 1 skipped, with 97.13% of lines covered (0.99.0: 97%).
+- **Bench:** 10.9x, 9.9x, 3.9x and 3.7x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 8.8 million lookups a second (0.99.0: 10.0x, 10.0x, 4.1x and 3.7x at 11.7 million). The build receipt at 200 modules +155 ms, at 1 500 modules +746 ms (0.99.0: +83 and +504 ms), on a machine that also took longer without Verbaly; the scan and the gate, measured against 0.99.0 in one process over 15 000 messages, are level (between 4% less and 6% more).
+
+### Docs impact
+
+- **`docs/guide/agents`, "Let your agent approve":** with `review: 'agent'` there are no steps. The agent saves and approves at once (`approve` in `verbaly_write_drafts`, or `verbaly import <file> --agent`), and `verbaly review --approve` approves what was waiting. Take out "approves only the words it read" as a rule (it holds only when it names them) and the command `npx verbaly review <keys> --locale es --approve --agent`. Without the line, `verbaly review --approve` refuses an agent too. In the tools table: `verbaly_missing` and `verbaly_drafts` come a page at a time.
+- **`docs/reference/cli`:** the default model is `claude-sonnet-5-6` (the example of `--model`, `claude-opus-5-6`); `--version`; `--agent` on `review` and `import`, with the example of line 351 as `npx verbaly review --approve`; an empty `--locales` is an error; `import` exits 1 when it refuses a text; `pseudo` never writes over a language with translations; `migrate --plurals` and the ordinals.
+- **`docs/guide/translators`:** the terminal of line 75 says the reason (`es: 1 rejected (the translation lost {name}, so the value never reaches the text): home.greeting`) and the command exits 1. New: a split text is joined, a suggestion is never taken, a text the file marks as not translated is left out and named, and a file that is not UTF-8 stops. The CSV opens with its accents in Excel; where Windows uses the semicolon, open it from Data, From Text/CSV.
+- **`docs/guide/migrate`:** ordinals and `_zero` of i18next, and what vue-i18n leaves to a person.
+- **The page of `check` and `docs/guide/troubleshooting`:** another currency fails; a lost, changed or unknown format warns; the new lines of `extract` and `doctor` (a `t` inside another, JSX as a value, `[object Object]`).
+- **The React page, `<Trans>`:** any component works inside, `<UI.Link>` and fragments included, and an element in braces does not.
+- **`docs/guide/studio`, the API table:** `PUT /api/message` takes `source` and `POST /api/keep` takes `sources`.
+- **`docs/reference/config`, `review`:** "the ones it read again" is no longer the condition.
+- **Figures:** none moves (`RUNTIME_KB` 3.49, `RUNTIME_APP_KB` 6.39).
+- **The home** (`src/pages/_home/Agents.astro`) says that an agent leaves the doubtful ones to you: it decides on them and tells you which.
+- **The skill copy in `public/.well-known/agent-skills/verbaly/`**, from the tagged `skills/verbaly/`: "Who approves a translation" changed.
+
 ## [0.99.0] · 2026-12-20
 
 **Studio draws your texts as your visitors see them, and shows what your agent did.** You notice it on Home, in the list of each language, in Changes and with the window at half its width. Nothing breaks.
