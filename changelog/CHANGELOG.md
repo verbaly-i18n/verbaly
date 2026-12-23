@@ -8,6 +8,57 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.103.0] · 2026-12-23
+
+**The command that prepares an existing app no longer writes code that fails.** You notice it the first time you bring Verbaly to a project that already has its text, or while you move off another translation library. Nothing breaks.
+
+### Highlights
+
+- **`npx verbaly wrap` changes only the files where the result works.** In a list of tasks or tabs, a variable that is also called `t` no longer gets a text it cannot show.
+- **Moving off another library file by file is safe.** Text next to react-i18next, next-intl or Lingui waits, and the report names the line and the library.
+- **The file of types passes ESLint.** You can take it out of your ignore list.
+- **A text left empty says where it is.** Before, the page could show a code such as `47DEQpj8` and the check had no way to turn green.
+
+### Changed
+
+- **`wrap` asks where each `t` comes from (`@verbaly/compiler`, `@verbaly/mcp`).** It writes on one that comes from Verbaly, from a prop or a property called `t`, or from a function that hands one out by its name (`useT()`, `getOgT()`, `createTranslator()`), and on a parameter with no type or with one that says so. Anything else waits. A file that waits because `t` is already something is told which line to rename; one that has no `t` is told what it was told before.
+- **The scan leaves alone the `t` of i18next, next-intl, use-intl, vue-i18n and Tolgee (`@verbaly/compiler`)**, as it did with react-i18next, next-i18next, next-translate, ttag and Lingui. A tagged template on theirs was compiled to a key their library does not have.
+- **`verbaly_extract` lists an empty text in `skipped`, with `why: 'empty'` (`@verbaly/mcp`)**, and `binding` in `verbaly_wrap` can now ask for a rename.
+
+### Fixed
+
+- **`wrap --write` broke components where `t` was a task, a tab or a number (`@verbaly/compiler`).** It compared the name and nothing else, so `({ task: t })`, `const [t, setT] = useState(0)`, `const t = tasks[0]`, `(t: Task) => …`, `import * as t` and a `for`, a `catch` or a block that reuses the name all counted as the function.
+- **`wrap --write` wrote on the `t` of another library (`@verbaly/compiler`).** With react-i18next and Lingui the text was never extracted and nothing said so. With next-intl it was extracted, and compiled to a key next-intl does not know.
+- **`wrap` asked for a line the component already had (`@verbaly/compiler`).** With `tabs.map((t) => …)` under a `const t = useT()`, it asked for `const t = useT()` on every run.
+- **The generated types failed the recommended rules of `typescript-eslint` (`@verbaly/compiler`)**, with two `no-empty-object-type`. The file now opens with `/* eslint-disable */`.
+- **An empty `` t`` `` left `check` red with no way out (`@verbaly/compiler`).** It was extracted as `""`, which also means untranslated: filling it did nothing, because `extract` emptied it again, and the page showed its key. It is no longer extracted, `extract` names its file and line, and it drops the key an older version left behind, unless a language has a text for it.
+- **`` t.id('nav.home')`` `` with nothing inside emptied the text the catalog had for that key (`@verbaly/compiler`).** The catalog keeps it. The page shows nothing there, so write the text, or read the key with `t('nav.home')`.
+- **A `t` that arrives as a parameter is no longer taken for the one the file imports from another library (`@verbaly/compiler`)**, so its texts are extracted.
+
+### Notes
+
+- **Where this comes from:** three bugs Aron found by using Verbaly in Lacrax, a desktop app, with 332 texts. Reproducing them turned up the other two: the `t` of another library, and advice that did not work.
+- **What Aron chose:** `wrap` judges a `t` by its origin and its name, and waits when in doubt. Accepting any call, as the report proposed, still broke `tasks.find()`, `useRef(null)` and `setTimeout()`. Simplifying the code goes to the next release, alone.
+- **Measured:** 21 of 33 ways to have a `t` were judged wrong in 0.102.0, and none is now. On a copy of Lacrax with its 157 plain texts taken out of `t`, `wrap` puts back all 18 files, as before.
+- **ESLint:** the types pass `recommended`, `strict` and the typed rules. In a project that lints them with no rule that fires, ESLint warns that the directive is unused. Taking the `{}` out of the type was the other way, and it fails the typed rules.
+- **The review** (`/code-review`, high, two passes over the whole diff) found, among others, that `const t = translate('title')` and `const t = deltaT` still counted, that `withTranslation` hands the `t` of react-i18next as a prop, that the longer list of libraries hid a `t` passed as a prop, and that a catalog with the old empty key stayed red. All fixed before this entry.
+- **Sizes** (`pnpm --filter verbaly size`): the core ships the same files as 0.102.0, so `createVerbaly` alone stays at 3.49 KB, a real app at 6.38 KB, every export at 8.25 KB and devtools at 1.60 KB. File by file against npm, only `@verbaly/compiler` and `@verbaly/mcp` change.
+- **The differential** (0.102.0 from npm against this build): nothing differs on verbaly-web (6 633 renders), the portfolio (638) and the fixture (35).
+- **From the canonical tarballs:** Lacrax extracts, passes `check`, lints its types without ignoring them, type-checks and builds. verbaly-web builds and passes `pnpm check`, the portfolio checks and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **First contact** (`pnpm first-contact`): green under pnpm and npm. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.5, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.6.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.3. The support matrix did not run: no integration, adapter or bundler plugin changes.
+- **Dependencies:** `tinybench` 6.2.6 and transitive ones, all for development. `pnpm outdated -r` is empty and `pnpm audit` has nothing.
+- **Pins seen red:** 68 on the code without the change, and 29 times more by breaking the new code on purpose.
+- **Tests:** 2 866 under `pnpm test` and 1 skipped, on Windows with Node 24: 95 more than 0.102.0 (2 771). **2 870 under `pnpm coverage`** and 1 skipped, with 97.2% of lines covered. One watcher test failed once with four suites running at the same time, and passed every time on its own.
+- **Bench:** 11.3x, 9.7x, 4.4x and 4.6x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 11.2 million lookups a second. The build receipt at 200 modules +77 ms, at 1 500 modules +429 ms (0.102.0: +146 and +1 131 ms, on a slower day: nothing here makes a build faster).
+
+### Docs impact
+
+- **`/docs/guide/troubleshooting`, "wrap reported files it did not write" (`p_wrap`):** a file also waits when its `t` is something else or belongs to another library, and the report says which line to rename.
+- **`/docs/reference/cli`, `wrap` and `extract` (`p_wrap`, `li_extract_nested`):** `wrap` writes only where `t` is a translation function; add an empty text to the list of what `extract` names.
+- **`/docs/guide/migrate` (`p_wrap`):** `wrap` leaves alone the files whose `t` still comes from the other library.
+- **ESLint, on the troubleshooting page (`p_eslint`):** nothing to ignore for the file of types.
+- **Figures, Studio, the agents scene and the names of the MCP tools:** nothing.
+
 ## [0.102.0] · 2026-12-23
 
 **Verbaly Studio opens a large project more than three times faster.** You notice it when you review a site with thousands of texts in many languages, and on pages full of dates and prices. Nothing breaks.
