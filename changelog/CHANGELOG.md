@@ -8,6 +8,56 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.102.0] · 2026-12-23
+
+**Verbaly Studio opens a large project more than three times faster.** You notice it when you review a site with thousands of texts in many languages, and on pages full of dates and prices. Nothing breaks.
+
+### Highlights
+
+- **The first screen of a site with 5 000 texts in 10 languages shows in a second and a half.** It took more than five, and the page did not answer for most of them.
+- **Dates, prices and percentages take less work to show.** A date takes less than half the time, which counts in a long table and on a busy server.
+- **Everything Studio carries from others comes with its license.** Svelte was inside without its own, which a license review at your company could point out.
+- **The code stays MIT, and the name and the logo have their rules in writing.** They are in `TRADEMARK.md`: say that you use Verbaly, show the logo, and give a fork a name of its own.
+
+### Added
+
+- **`TRADEMARK.md`**, linked from the README: the license covers the code, and the name and the logo are not part of it. It says what the terms of the website already said, and that a fork takes another name.
+- **"License of what you send" in `CONTRIBUTING.md`**: a contribution goes out under MIT, whoever wrote it keeps the copyright, and opening the pull request says they have the right to send it.
+
+### Changed
+
+- **Studio waits for the width of a strip before it draws it (`@verbaly/studio`)**: with no width yet, it drew one mark per text and per language, and threw most of them away as soon as it had measured.
+- **Studio judges every text once (`@verbaly/studio`, `@verbaly/compiler`)**: `status` counts the verdict of `check` and no longer works out its own, and takes one that already ran as a last, optional argument. The two cannot disagree. `verbaly status` gains a little from it too.
+- **A formatter is found by a short name (`verbaly`)**: every price, date and percentage wrote its options out as JSON to find it, and a date was also turned into text to see that it could be.
+- **The scan asks for the next files while it reads the first ones, on Windows (`@verbaly/compiler`)**, where every open waits for the antivirus. On Linux and macOS nothing changes.
+
+### Fixed
+
+- **`@verbaly/studio` shipped Svelte with no copy of its MIT license.** Only the three typefaces had theirs. The build now reads from the bundle whose code and fonts went in, puts each license in `dist/ui/licenses` (it was `dist/ui/fonts`), and stops when one has none.
+
+### Notes
+
+- **What Aron chose:** speed alone in this release, with the work on the code left for the next one, and MIT for the thirteen packages once more: a copyleft license would reach the apps the runtime goes into, and one that forbids competing is not open source.
+- **Studio**, measured in Chrome against 0.101.0 from npm, taking turns, with 5 000 texts in 10 languages: the first screen in 1 561 and 1 496 ms (5 303 and 6 178), the page frozen for 770 and 731 ms (4 278 and 4 873), the state from the server in 582 and 794 ms (827 and 1 224). The same 9 000 marks at the end.
+- **Formats**, in one process, taking turns: a date 57% faster, a percentage 33% and a price 24%. A plain text, a param and a plural stay within the noise: a copy of 0.101.0 measured beside itself read up to 50% apart in one run, so these figures come from a run with that copy as its control.
+- **The scan on Windows:** 1 500 modules in 308 ms (462). In a whole build of those modules it is lost in the noise: two rounds of eight gave 1 311 and 1 223 ms (1 293 and 1 358).
+- **`verbaly status`:** the counting alone takes half (257 ms, from 513) on those 5 000 texts. The command as you run it, which also starts Node and reads the code, goes from 617 to 582 ms.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3 572 bytes (3.49 KB, 1 less than 0.101.0), a real app 6 536 (6.38 KB, 4 less), every export 8 449 (8.25 KB, 4 less), devtools 1.60 KB. No budget moves.
+- **The review** was the whole diff read by zone, with no subagents. It found one trap: a formatter asked for with options and no name would have shared the one of plain numbers, so the name goes before the options now.
+- **The differential** (0.101.0 from npm against this build): nothing differs on verbaly-web (6 615 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green under pnpm and npm. **The starters:** the seven green, from this checkout and from the canonical tarballs, with Vite 8.4.5, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.6.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.3. The support matrix did not run: no integration, adapter or bundler plugin changes.
+- **From the canonical tarballs:** verbaly-web builds and passes `pnpm check`, the portfolio checks and builds, webpack and esbuild run through unplugin, and the bins of the MCP and of Studio answer. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **Dependencies:** none moves. `pnpm outdated -r` is empty and `pnpm audit` has nothing.
+- **Pins seen red:** 8 on the code without the change, and 4 more by breaking the new code on purpose.
+- **Tests:** 2 771 under `pnpm test` and 1 skipped, on Windows with Node 24, and as many green on Linux with Node 22: 11 more than 0.101.0 (2 760). **2 775 under `pnpm coverage`** and 1 skipped, with 97.15% of lines covered.
+- **Bench:** 17.1x, 9.5x, 3.9x and 4.4x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 8.3 million lookups a second (0.101.0: 10.9x, 9.7x, 4.3x and 3.9x at 9.7 million; i18next measured slower this time). The build receipt at 200 modules +146 ms, at 1 500 modules +1 131 ms (0.101.0: +147 and +921 ms, on another day: side by side the two take the same, as the scan line says).
+
+### Docs impact
+
+- **`/terms`, "Brand and documentation":** link `TRADEMARK.md`, and add that a fork takes a name of its own. The inline English, the three catalogs and the date of the revision.
+- **Figures:** `RUNTIME_APP_KB` goes to 6.38. `RUNTIME_KB` stays at 3.49.
+- **Studio, the agents scene and the MCP tools:** nothing. No word, state or layout of the panel changes.
+
 ## [0.101.0] · 2026-12-22
 
 **A file for translators who work in Excel, and numbers and times that read right.** You notice it when you send texts to be translated, and wherever your site shows a very large number or how long ago something happened. Nothing breaks.
