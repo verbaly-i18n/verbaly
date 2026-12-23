@@ -290,4 +290,9 @@ describe('the strip', () => {
     expect(ticksOf(items, areas, 1)).toHaveLength(3);
     expect(ticksOf([], [], 100)).toEqual([]);
   });
+
+  // read as "they all fit", it drew one mark per text of every language and threw them away
+  it('draws nothing until the strip knows its width', () => {
+    expect(ticksOf(items, areas, 0)).toEqual([]);
+  });
 });

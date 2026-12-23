@@ -51,6 +51,8 @@ function formatParam(node: ParamNode, ctx: FormatContext): string {
 
 // the door a value passes before anything coerces it: a param, or a tagged template's ${…}
 export function usable(value: unknown, ctx?: FormatContext): unknown {
+  // a date always has text, and writing it out costs more than formatting it
+  if (value instanceof Date) return value;
   try {
     // String() and Number() both throw on an object with no callable toString, as a param can be
     if (typeof `${value}` === 'string') return value;
@@ -110,6 +112,8 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
   if (custom) return custom(value, ctx.locale, arg, { param: name, key: ctx.key });
 
   const { locale } = ctx;
+  // the space stands for no argument, so {d:time} and a wrong {d:time/} never share a formatter
+  const id = format + (arg ?? ' ');
   // what arrived, kept because the numeric guard below replaces value with the parsed number
   const raw = value;
   // a format missing its argument degrades like an invalid one: with a warn, never in silence
@@ -130,13 +134,15 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
       if (arg) warnOnce(`{${name}:${format}}${where(ctx)} does not know the style "${arg}"`);
       return numberFormat(locale).format(value as number);
     case 'integer':
-      return numberFormat(locale, { maximumFractionDigits: 0 }).format(value as number);
+      return numberFormat(locale, id, { maximumFractionDigits: 0 }).format(value as number);
     case 'percent':
-      return numberFormat(locale, { style: 'percent' }).format(value as number);
+      return numberFormat(locale, id, { style: 'percent' }).format(value as number);
     case 'currency':
       if (!arg) return degrade('needs an argument like /USD');
       try {
-        return numberFormat(locale, { style: 'currency', currency: arg }).format(value as number);
+        return numberFormat(locale, id, { style: 'currency', currency: arg }).format(
+          value as number,
+        );
       } catch {
         return degrade(`does not know the currency "${arg}"`);
       }
@@ -144,6 +150,7 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
       try {
         return dateTimeFormat(
           locale,
+          id,
           arg ? { dateStyle: arg as Intl.DateTimeFormatOptions['dateStyle'] } : undefined,
         ).format(toDate(value));
       } catch {
@@ -151,7 +158,7 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
       }
     case 'time':
       try {
-        return dateTimeFormat(locale, {
+        return dateTimeFormat(locale, id, {
           timeStyle: (arg ?? 'short') as Intl.DateTimeFormatOptions['timeStyle'],
         }).format(toDate(value));
       } catch {
@@ -165,7 +172,7 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
     case 'unit':
       if (!arg) return degrade('needs an argument like /kilometer');
       try {
-        return numberFormat(locale, { style: 'unit', unit: arg }).format(value as number);
+        return numberFormat(locale, id, { style: 'unit', unit: arg }).format(value as number);
       } catch {
         return degrade(`does not know the unit "${arg}"`);
       }

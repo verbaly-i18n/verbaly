@@ -243,7 +243,7 @@ itself, and nothing else is public.
 
 ## License
 
-The panel ships three typefaces under the SIL Open Font License: Geist, Outfit and JetBrains Mono.
-Their licenses travel with them in `dist/ui/fonts`.
+The panel carries Svelte, under the MIT license, and three typefaces under the SIL Open Font License:
+Geist, Outfit and JetBrains Mono. Their licenses travel with them in `dist/ui/licenses`.
 
 [MIT](https://github.com/verbaly-i18n/verbaly/blob/develop/LICENSE) © Aron Soto

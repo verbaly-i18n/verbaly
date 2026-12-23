@@ -1,10 +1,10 @@
 import { emptyCatalog, type Catalogs } from '../catalog/catalog';
 import type { ResolvedConfig } from '../config/config';
-import { outdatedTranslations, unreadDrafts } from '../catalog/state';
+import { unreadDrafts } from '../catalog/state';
 import type { AgentApprovals, Drafts, Fingerprints } from '../catalog/lock';
 import type { MessageRegistry } from '../scan/registry';
 import { counted } from '../util/text';
-import { gateViews, translationIssues } from './check';
+import { check, flatViews, type CheckResult } from './check';
 
 export interface LocaleStatus {
   locale: string;
@@ -24,7 +24,7 @@ export interface StatusResult {
   locales: LocaleStatus[];
 }
 
-// coverage overview for humans; check stays the CI gate
+// coverage overview for humans; check stays the CI gate, and the one that judges a text
 export function status(
   cfg: ResolvedConfig,
   catalogs: Catalogs,
@@ -32,13 +32,14 @@ export function status(
   drafts: Drafts = emptyCatalog(),
   fingerprints: Fingerprints = emptyCatalog(),
   approvedByAgent: AgentApprovals = emptyCatalog(),
+  // the check of these same catalogs, for a caller that already ran it
+  checked: Pick<CheckResult, 'broken' | 'outdated'> = check(cfg, catalogs, registry, fingerprints),
 ): StatusResult {
   const extracted = registry.messages();
-  // the views check reads, from the function check reads them from
-  const { flat, source, shipped, sourceText } = gateViews(cfg, catalogs, registry);
+  const flat = flatViews(cfg, catalogs);
+  const source = flat[cfg.sourceLocale] ?? {};
   const needed = new Set<string>([...extracted.keys(), ...Object.keys(source)]);
   const { waiting, byAgent } = unreadDrafts(cfg, flat, { drafts, approvedByAgent });
-  const outdated = outdatedTranslations(cfg, shipped, fingerprints);
 
   const locales: LocaleStatus[] = [];
   for (const locale of cfg.locales) {
@@ -48,11 +49,10 @@ export function status(
     for (const key of needed) {
       if (catalog[key]) translated += 1;
     }
-    let broken = 0;
-    for (const [key, text] of Object.entries(catalog)) {
-      if (!text) continue;
-      const issues = translationIssues(locale, text, sourceText[key]);
-      if (issues.some((issue) => issue.severity === 'error')) broken += 1;
+    // a text can break in several ways, and it is one text
+    const broken = new Set<string>();
+    for (const entry of checked.broken) {
+      if (entry.locale === locale && entry.severity === 'error') broken.add(entry.key);
     }
     locales.push({
       locale,
@@ -60,8 +60,8 @@ export function status(
       total: needed.size,
       drafts: waiting[locale]?.length ?? 0,
       approvedByAgent: byAgent[locale]?.length ?? 0,
-      broken,
-      outdated: outdated.filter((entry) => entry.locale === locale).length,
+      broken: broken.size,
+      outdated: checked.outdated.filter((entry) => entry.locale === locale).length,
     });
   }
   return { messages: needed.size, source: cfg.sourceLocale, locales };

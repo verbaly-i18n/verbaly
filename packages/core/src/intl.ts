@@ -37,20 +37,21 @@ function cached<T>(
   return hit;
 }
 
+// id names the options, so it comes first: writing them out as the key costs half of what Intl does
 export function numberFormat(
   locale: string,
+  id = '',
   options?: Intl.NumberFormatOptions,
 ): Intl.NumberFormat {
-  const key = locale + (options ? JSON.stringify(options) : '');
-  return cached(nfCache, key, locale, (tag) => new Intl.NumberFormat(tag, options));
+  return cached(nfCache, locale + id, locale, (tag) => new Intl.NumberFormat(tag, options));
 }
 
 export function dateTimeFormat(
   locale: string,
+  id = '',
   options?: Intl.DateTimeFormatOptions,
 ): Intl.DateTimeFormat {
-  const key = locale + (options ? JSON.stringify(options) : '');
-  return cached(dtfCache, key, locale, (tag) => new Intl.DateTimeFormat(tag, options));
+  return cached(dtfCache, locale + id, locale, (tag) => new Intl.DateTimeFormat(tag, options));
 }
 
 export function pluralRules(

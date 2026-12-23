@@ -4,7 +4,7 @@ import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { afterAll, describe, expect, it, vi } from 'vitest';
 import { resolveConfig } from '../src/config/config';
-import { READ_WINDOW, extractProject, readSources } from '../src/scan/extract';
+import { READ_AHEAD, READ_WINDOW, extractProject, readSources } from '../src/scan/extract';
 import { stableKey } from '../src/util/key';
 
 describe('extractProject', () => {
@@ -103,16 +103,46 @@ describe('readSources', () => {
     expect(handed.darwin).toEqual(handed.linux);
   });
 
-  it('overlaps the reads on Windows, never more than the window at once', async () => {
+  it('overlaps the reads on Windows, never more than two windows at once', async () => {
     const files = sources();
     const reads = watchAsyncReads();
     try {
       await readSources(files, () => {}, 'win32');
       expect(reads.seen.calls).toBe(files.length);
-      expect(reads.seen.most).toBe(READ_WINDOW);
+      expect(reads.seen.most).toBe(READ_WINDOW * READ_AHEAD);
     } finally {
       reads.restore();
     }
+  });
+
+  // the disk works while the first files are analyzed, and nobody waits for it after
+  it('has asked for the next files by the time it hands on the first one', async () => {
+    const files = sources();
+    const reads = watchAsyncReads();
+    let asked = 0;
+    try {
+      await readSources(files, () => (asked ||= reads.seen.calls), 'win32');
+    } finally {
+      reads.restore();
+    }
+    expect(asked).toBeGreaterThan(READ_WINDOW);
+  });
+
+  it('ends with the error of a file it cannot read, and leaves no promise unattended', async () => {
+    const files = sources();
+    // one in the first window and one in the next: the second fails with nobody waiting for it
+    const gone = [files[0]!, files[READ_WINDOW + 1]!];
+    for (const file of gone) rmSync(file);
+    const loose: unknown[] = [];
+    const listen = (reason: unknown) => loose.push(reason);
+    process.on('unhandledRejection', listen);
+    try {
+      await expect(readSources(files, () => {}, 'win32')).rejects.toThrow(gone[0]);
+      await new Promise((done) => setTimeout(done, 50));
+    } finally {
+      process.off('unhandledRejection', listen);
+    }
+    expect(loose).toEqual([]);
   });
 
   it('reads one file at a time, synchronously, away from Windows', async () => {

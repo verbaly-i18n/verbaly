@@ -103,6 +103,7 @@ export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
     perLocale[locale] = triageLocale(cfg, catalogs, locale, live);
   }
 
+  const found = check(cfg, catalogs, registry, sidecar.fingerprints);
   return {
     root: cfg.root,
     dir: cfg.dir,
@@ -112,9 +113,18 @@ export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
     scanning: cfg.include.length > 0,
     catalogs,
     origins: await collectOrigins(cfg, registry),
-    status: status(cfg, catalogs, registry, live, sidecar.fingerprints, sidecar.approvedByAgent),
+    // the counts read the verdict of the list, so every text is judged once
+    status: status(
+      cfg,
+      catalogs,
+      registry,
+      live,
+      sidecar.fingerprints,
+      sidecar.approvedByAgent,
+      found,
+    ),
     // check() names the files a key was used in by absolute path, origins already do not
-    check: relativeCheck(cfg.root, check(cfg, catalogs, registry, sidecar.fingerprints)),
+    check: relativeCheck(cfg.root, found),
     review: cfg.review,
     drafts: waiting,
     approvedByAgent: byAgent,

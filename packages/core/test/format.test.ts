@@ -543,6 +543,94 @@ describe('intl cache cap', () => {
   });
 });
 
+describe('what a formatted value costs on every call', () => {
+  const day = new Date(2026, 11, 23, 15, 4, 5);
+  const messages = {
+    plainDate: '{d}',
+    date: '{d:date}',
+    dateLong: '{d:date/long}',
+    dateShort: '{d:date/short}',
+    time: '{d:time}',
+    timeMedium: '{d:time/medium}',
+    plain: '{n}',
+    number: '{n:number}',
+    integer: '{n:integer}',
+    percent: '{n:percent}',
+    euro: '{n:currency/EUR}',
+    dollar: '{n:currency/USD}',
+    km: '{n:unit/kilometer}',
+    kg: '{n:unit/kilogram}',
+  };
+
+  it('never writes a date out as text to find out that it can', () => {
+    const d = new Date(day);
+    const written = vi.fn(() => 'written out');
+    Object.defineProperty(d, 'toString', { value: written });
+    const { t } = createVerbaly({ locale: 'en-IE', messages: { 'en-IE': messages } });
+    const long = new Intl.DateTimeFormat('en-IE', { dateStyle: 'long' }).format(day);
+    expect(t('dateLong', { d })).toBe(long);
+    expect(written).not.toHaveBeenCalled();
+  });
+
+  it('names a formatter without writing its options as JSON', () => {
+    const { t } = createVerbaly({ locale: 'en-IN', messages: { 'en-IN': messages } });
+    const spy = vi.spyOn(JSON, 'stringify');
+    t('euro', { n: 1 });
+    t('percent', { n: 1 });
+    t('dateLong', { d: day });
+    t('time', { d: day });
+    const calls = spy.mock.calls.length;
+    spy.mockRestore();
+    expect(calls).toBe(0);
+  });
+
+  // two formats under one name would paint the second with the options of the first
+  it('keeps every format its own formatter, whichever a page asks for first', () => {
+    const number = (options?: Intl.NumberFormatOptions) =>
+      new Intl.NumberFormat('en-SG', options).format(1234.5);
+    const date = (options?: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat('en-SG', options).format(day);
+    const expected: Record<keyof typeof messages, string> = {
+      plainDate: date(),
+      date: date(),
+      dateLong: date({ dateStyle: 'long' }),
+      dateShort: date({ dateStyle: 'short' }),
+      time: date({ timeStyle: 'short' }),
+      timeMedium: date({ timeStyle: 'medium' }),
+      plain: number(),
+      number: number(),
+      integer: number({ maximumFractionDigits: 0 }),
+      percent: number({ style: 'percent' }),
+      euro: number({ style: 'currency', currency: 'EUR' }),
+      dollar: number({ style: 'currency', currency: 'USD' }),
+      km: number({ style: 'unit', unit: 'kilometer' }),
+      kg: number({ style: 'unit', unit: 'kilogram' }),
+    };
+    const { t } = createVerbaly({ locale: 'en-SG', messages: { 'en-SG': messages } });
+    const keys = Object.keys(messages) as Array<keyof typeof messages>;
+    // forwards builds them all, and backwards reads each one back after every other
+    for (const key of [...keys, ...keys.reverse()]) {
+      expect([key, t(key, { n: 1234.5, d: day })]).toEqual([key, expected[key]]);
+    }
+  });
+
+  // the name of a formatter is built from the message, so its argument cannot pass for no argument
+  it('still says a style is wrong when the plain date was painted before it', () => {
+    const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const { t } = createVerbaly({
+      locale: 'en-ZA',
+      messages: {
+        'en-ZA': { ok: '{d:date} {d:time}', bad: '{d:date/undefined}', cut: '{d:time/}' },
+      },
+    });
+    t('ok', { d: day });
+    expect(t('bad', { d: day })).toBe(String(day));
+    expect(t('cut', { d: day })).toBe(String(day));
+    expect(spy.mock.calls.flat().join()).toContain('with style "undefined"');
+    spy.mockRestore();
+  });
+});
+
 describe('relative without its formatter', () => {
   it('says it is not loaded, which reads nothing like an unknown format', () => {
     const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});

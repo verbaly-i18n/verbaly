@@ -155,10 +155,12 @@ export interface Tick {
 // One tick per text. When they do not fit, neighbours of one area share one, and the worst shows.
 export function ticksOf(items: readonly Item[], areas: readonly Area[], room: number): Tick[] {
   const out: Tick[] = [];
+  // no room yet is a strip nobody has measured: a tick per text there is drawn to be thrown away
+  if (!room) return out;
   let at = 0;
   for (const area of areas) {
     const mine = items.slice(at, at + area.n);
-    const fits = !room || items.length <= room;
+    const fits = items.length <= room;
     const n = fits ? mine.length : Math.max(1, Math.floor((mine.length / items.length) * room));
     for (let i = 0; i < n; i++) {
       const from = Math.floor((i * mine.length) / n);

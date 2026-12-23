@@ -1,9 +1,15 @@
 import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { tmpdir } from 'node:os';
-import { afterEach, describe, expect, it } from 'vitest';
-import { resolveConfig, type ResolvedConfig } from '@verbaly/compiler';
+import { afterEach, describe, expect, it, vi } from 'vitest';
+import { check, resolveConfig, status, type ResolvedConfig } from '@verbaly/compiler';
 import { buildState } from '../../src/project/state';
+
+// the real ones, watched: what a read of the project asks the compiler for
+vi.mock('@verbaly/compiler', async (original) => {
+  const real = await original<typeof import('@verbaly/compiler')>();
+  return { ...real, check: vi.fn(real.check), status: vi.fn(real.status) };
+});
 
 const made: string[] = [];
 
@@ -33,6 +39,15 @@ describe('buildState', () => {
     expect(state.catalogs.de).toEqual({});
     expect(state.catalogs.es).toEqual({ hello: 'Hola', bye: 'Adios' });
     expect(state.problems.map((p) => p.scope)).toContain('de');
+  });
+
+  // Proved able to fail by leaving the verdict out: with thousands of texts it doubled the wait.
+  it('judges every text once, for the list and for the counts', async () => {
+    vi.mocked(check).mockClear();
+    vi.mocked(status).mockClear();
+    await buildState(project());
+    expect(vi.mocked(check)).toHaveBeenCalledTimes(1);
+    expect(vi.mocked(status).mock.calls[0]![6]).toBe(vi.mocked(check).mock.results[0]!.value);
   });
 
   // include: [] is off, not "scanned and found none", and the panel says different things.

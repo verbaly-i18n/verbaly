@@ -112,7 +112,7 @@ Studio serves your project over localhost: what is missing, what is broken, what
 |                           | **Verbaly**                                  | i18next                                 | Lingui                              | Paraglide                          |
 | ------------------------- | -------------------------------------------- | --------------------------------------- | ----------------------------------- | ---------------------------------- |
 | Type-safe keys & params   | ✅ Inferred from your text                   | Built in, from a declaration file       | Text in code, no keys to mistype    | A typed function per message       |
-| Runtime size (gzip)       | ✅ 3.49 KB, zero deps (6.39 with DOM + urls) | 16.3 KB (23.1 with React)               | 2.4 KB (4.4 with React)             | compiled, no shared runtime        |
+| Runtime size (gzip)       | ✅ 3.49 KB, zero deps (6.38 with DOM + urls) | 16.3 KB (23.1 with React)               | 2.4 KB (4.4 with React)             | compiled, no shared runtime        |
 | Key maintenance           | ✅ None, auto-extracted                      | Written by hand, synced by its CLI      | Extract → compile step              | By hand                            |
 | Dynamic / CMS content     | ✅ Real runtime path                         | Yes                                     | Yes                                 | Best with keys known at build time |
 | Plain HTML (no framework) | ✅ DOM interpreter                           | With a jQuery plugin                    | ❌                                  | ❌                                 |
@@ -224,3 +224,5 @@ Verbaly is MIT-licensed, dependency-free and built independently. If it saves yo
 ## License
 
 [MIT](./LICENSE) © Aron Soto · [@AronSoto](https://github.com/AronSoto)
+
+The license covers the code. The Verbaly name and logo are not part of it: [what you can do with them](TRADEMARK.md).

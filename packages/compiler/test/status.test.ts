@@ -4,6 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveConfig } from '../src/config/config';
 import { MessageRegistry } from '../src/scan/registry';
+import { check } from '../src/gate/check';
 import { formatStatusResult, status } from '../src/gate/status';
 
 function cfg(locales: string[] = ['en', 'es']) {
@@ -118,6 +119,31 @@ describe('status', () => {
       new MessageRegistry(),
     );
     expect(result.locales[0]!.broken).toBe(0);
+  });
+
+  it('counts a text once, however many things are wrong with it', () => {
+    const result = status(
+      cfg(['en', 'es']),
+      { en: { a: 'Hello {name}, <b>you</b>' }, es: { a: 'Hola {nombre}' } },
+      new MessageRegistry(),
+    );
+    expect(result.locales[0]!.broken).toBe(1);
+  });
+
+  // judging every text costs more than all the rest, and Studio asks for both on each read
+  it('takes the verdict of a check that already ran, and judges nothing again', () => {
+    const project = cfg(['en', 'es', 'fr']);
+    const catalogs = {
+      en: { a: 'Hello {name}', b: 'Plain' },
+      es: { a: 'Hola', b: 'Simple' },
+      fr: { a: 'Bonjour {name}', b: 'Simple' },
+    };
+    const registry = new MessageRegistry();
+    const checked = check(project, catalogs, registry);
+    const args = [project, catalogs, registry, {}, {}, {}] as const;
+    expect(status(...args, checked)).toEqual(status(...args));
+    const none = status(...args, { broken: [], outdated: [] });
+    expect(none.locales.map((row) => row.broken)).toEqual([0, 0]);
   });
 });
 

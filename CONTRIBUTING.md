@@ -48,6 +48,10 @@ packages/
 - Match the existing style: `pnpm format` before you push, since CI runs `pnpm format:check`, and `pnpm lint` (which CI runs too) keeps every comment to one line of at most 100 characters. Comments are sparse on purpose.
 - Using a coding agent? [AGENTS.md](AGENTS.md) holds the commands, the layout and the rules a change keeps.
 
+## License of what you send
+
+Your contribution goes out under the project's [MIT license](LICENSE), like the rest of the code, and you keep your copyright. By opening a pull request you confirm that you wrote it, or that you have the right to send it: if you wrote it at work, check that your employer allows it. If you copied code from somewhere else, say from where and under which license.
+
 ## What makes a good first contribution
 
 - A failing-case test for a bug you found (even without the fix).

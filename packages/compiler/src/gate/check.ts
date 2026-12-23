@@ -107,21 +107,13 @@ export function check(
   return gatePass(() => checkPass(cfg, catalogs, registry, fingerprints));
 }
 
-// what check and status both start from, so the two never read a project differently
-export function gateViews(
-  cfg: ResolvedConfig,
-  catalogs: Catalogs,
-  registry: MessageRegistry,
-): { flat: Record<string, Catalog>; source: Catalog; shipped: Catalogs; sourceText: Catalog } {
-  // one flat view per locale: the shape t() sees, so nested catalogs compare leaf by leaf
+// one flat view per locale: the shape t() sees, so nested catalogs compare leaf by leaf
+export function flatViews(cfg: ResolvedConfig, catalogs: Catalogs): Record<string, Catalog> {
   const flat = emptyCatalog<Catalog>();
   for (const locale of cfg.locales) {
     flat[locale] = flatView(catalogs[locale] ?? {});
   }
-  const source = flat[cfg.sourceLocale] ?? {};
-  // the code's text is the one that ships, so every translation is read against it
-  const shipped = shippedCatalogs(cfg, flat, registry);
-  return { flat, source, shipped, sourceText: shipped[cfg.sourceLocale]! };
+  return flat;
 }
 
 const said = (issue: StructureIssue): string => issue.message;
@@ -147,7 +139,11 @@ function checkPass(
   fingerprints: Fingerprints,
 ): CheckResult {
   const extracted = registry.messages();
-  const { flat, source, shipped, sourceText } = gateViews(cfg, catalogs, registry);
+  const flat = flatViews(cfg, catalogs);
+  const source = flat[cfg.sourceLocale] ?? {};
+  // the code's text is the one that ships, so every translation is read against it
+  const shipped = shippedCatalogs(cfg, flat, registry);
+  const sourceText = shipped[cfg.sourceLocale]!;
 
   const used = registry.usedKeys();
   const unknown: UnknownEntry[] = [];

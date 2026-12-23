@@ -1,5 +1,6 @@
 import { readFileSync } from 'node:fs';
 import { readFile } from 'node:fs/promises';
+import { setImmediate as turn } from 'node:timers/promises';
 import { glob } from 'tinyglobby';
 import { emptyCatalog } from '../catalog/catalog';
 import type { Analysis } from './analyze';
@@ -11,8 +12,9 @@ import { relativePath, slashed } from '../util/path';
 // what a build's scan read, file by file, until its transform takes each one
 const kept = new WeakMap<MessageRegistry, Map<string, { code: string; analysis: Analysis }>>();
 
-// how many files a scan has open at once where reads overlap
+// where reads overlap, how many files are asked for together, and how many such windows at once
 export const READ_WINDOW = 64;
+export const READ_AHEAD = 2;
 
 // Windows pays its antivirus on every open, so reads overlap there; elsewhere a sync read wins
 export async function readSources(
@@ -24,11 +26,22 @@ export async function readSources(
     for (const file of files) each(file, readFileSync(file, 'utf8'));
     return;
   }
-  for (let at = 0; at < files.length; at += READ_WINDOW) {
-    const window = files.slice(at, at + READ_WINDOW);
-    const read = await Promise.all(
-      window.map(async (file) => [file, await readFile(file, 'utf8')] as const),
+  const ask = (window: number) => {
+    const from = window * READ_WINDOW;
+    const names = files.slice(from, from + READ_WINDOW);
+    const read = Promise.all(
+      names.map(async (file) => [file, await readFile(file, 'utf8')] as const),
     );
+    // one that fails is told when its turn comes: until then Node would call it unhandled
+    read.catch(() => {});
+    return read;
+  };
+  const asked = Array.from({ length: READ_AHEAD }, (_, window) => ask(window));
+  for (let window = 0; window * READ_WINDOW < files.length; window++) {
+    const read = await asked.shift()!;
+    asked.push(ask(window + READ_AHEAD));
+    // a read moves on only when Node gets a turn, and analyzing a window gives it none
+    await turn();
     // read together, handed on in the given order: which read lands first changes nothing
     for (const [file, code] of read) each(file, code);
   }
