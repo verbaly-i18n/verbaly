@@ -14,7 +14,7 @@ import {
   type ToolContext,
 } from './shared';
 
-const why = z.enum(['nested', 'trans', 'props']);
+const why = z.enum(['nested', 'trans', 'props', 'empty']);
 
 export function registerExtract(server: McpServer, ctx: ToolContext): void {
   server.registerTool(
@@ -60,7 +60,7 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
         skipped: z
           .array(z.object({ file: z.string(), line: z.number(), why }))
           .describe(
-            'Texts written with t or <Trans> that can never be extracted, so they stay in the source language: another t is inside (nested), a <Trans> or a spread is (trans), or the <Trans> has props of its own (props)',
+            'Texts written with t or <Trans> that can never be extracted, so they stay in the source language: another t is inside (nested), a <Trans> or a spread is (trans), the <Trans> has props of its own (props), or there is no text (empty)',
           ),
         elements: z
           .array(z.object({ params: z.array(z.string()), code: sourceSite }))

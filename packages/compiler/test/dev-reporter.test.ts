@@ -65,6 +65,17 @@ describe('DevReporter.sync: everything one dev write-back says', () => {
     expect(lines.join('\n')).toContain('{_0} in "Hello" is JSX, which a message shows as');
   });
 
+  it('never says that a text with nothing in it stays in the source language', () => {
+    const { lines, dev } = reporter();
+    const findings: Finding[] = [{ kind: 'skipped', file: site.file, line: 6, why: 'empty' }];
+    dev.sync(cfg, result({ findings }), () => undefined);
+    expect(lines).toEqual([
+      expect.stringContaining(
+        'src/app.ts:6: a text that is empty is never extracted: write it, or use t(key) with the key in the catalog',
+      ),
+    ]);
+  });
+
   it('says the translations written for an older source text, from the state the run saved', () => {
     const { lines, dev } = reporter();
     const state = {

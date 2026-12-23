@@ -146,6 +146,7 @@ const SKIPPED: Record<SkippedEntry['why'], [text: string, fix: string]> = {
     'is in a <Trans> with props of its own',
     'take the props out, or give it an id and write its text in the catalog',
   ],
+  empty: ['is empty', 'write it, or use t(key) with the key in the catalog'],
 };
 
 export function formatSkipped({ why }: SkippedEntry): { problem: string; fix: string } {
@@ -168,7 +169,8 @@ export function formatFinding(finding: Finding, root?: string): string {
       return `${sourcePlace(finding, root)}: ${finding.name}\`…\` is never extracted, so it stays in the source language: name it t`;
     case 'skipped': {
       const { problem, fix } = formatSkipped(finding);
-      return `${sourcePlace(finding, root)}: ${problem} is never extracted, so it stays in the source language: ${fix}`;
+      const stays = finding.why === 'empty' ? '' : ', so it stays in the source language';
+      return `${sourcePlace(finding, root)}: ${problem} is never extracted${stays}: ${fix}`;
     }
     case 'element': {
       const names = finding.params.map((name) => `{${name}}`).join(', ');

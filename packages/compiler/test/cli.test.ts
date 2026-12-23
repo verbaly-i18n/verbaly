@@ -594,6 +594,53 @@ describe('runCli: extract', () => {
     expect(es).not.toHaveProperty('orphan');
   });
 
+  it('an empty text never reaches the catalogs, nor clears what one says', async () => {
+    const root = makeProject(
+      { en: { 'nav.home': 'Home' }, es: { 'nav.home': 'Inicio' } },
+      "export const a = t``;\nexport const b = t.id('nav.home')``;\n",
+    );
+    await runCli(['extract', '--root', root, '--prune']);
+    expect(output(warn)).toContain('src/app.ts:1: a text that is empty is never extracted');
+    expect(output(warn)).toContain('src/app.ts:2: a text that is empty is never extracted');
+    const read = (locale: string): unknown =>
+      JSON.parse(readFileSync(join(root, 'locales', `${locale}.json`), 'utf8'));
+    expect(read('en')).toEqual({ 'nav.home': 'Home' });
+    expect(read('es')).toEqual({ 'nav.home': 'Inicio' });
+    await runCli(['check', '--root', root]);
+    expect(process.exitCode).toBeUndefined();
+  });
+
+  // an older version wrote it: check asked every language for a text nobody can translate
+  it('drops the empty text an older version left in the catalogs, never a translation', async () => {
+    const source = "export const a = t('hi');\n";
+    const key = stableKey('');
+    const read = (root: string, locale: string): unknown =>
+      JSON.parse(readFileSync(join(root, 'locales', `${locale}.json`), 'utf8'));
+    const left = makeProject(
+      { en: { [key]: '', hi: 'Hi' }, es: { [key]: '', hi: 'Hola' } },
+      source,
+    );
+    await runCli(['extract', '--root', left]);
+    expect([read(left, 'en'), read(left, 'es')]).toEqual([{ hi: 'Hi' }, { hi: 'Hola' }]);
+    await runCli(['check', '--root', left]);
+    expect(process.exitCode).toBeUndefined();
+
+    const filled = makeProject({ en: { [key]: '' }, es: { [key]: 'Algo' } }, source);
+    await runCli(['extract', '--root', filled]);
+    expect(read(filled, 'es')).toMatchObject({ [key]: 'Algo' });
+  });
+
+  it('wrap ends with a next step that is true for a t to rename too', async () => {
+    const root = makeProject({ en: {} });
+    mkdirSync(join(root, 'src'));
+    writeFileSync(
+      join(root, 'src', 'App.tsx'),
+      'export const A = ({ task: t }) => <p>Hello there</p>;\n',
+    );
+    await runCli(['wrap', '--root', root]);
+    expect(output(log)).toContain('next: make t reach those texts, run verbaly wrap --write again');
+  });
+
   // Proved able to fail without the guard in pruneCatalogs: bye left en.json and es.json both.
   it('--prune keeps every key while a file does not parse, and says why', async () => {
     const root = makeProject(

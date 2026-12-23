@@ -12,7 +12,7 @@ import {
 import { writeDts } from '../emit/codegen';
 import type { ResolvedConfig } from '../config/config';
 import { extractProject } from '../scan/extract';
-import { pruneCatalogs, syncCatalogs, type ReplacedText } from '../scan/sync';
+import { dropEmptyText, pruneCatalogs, syncCatalogs, type ReplacedText } from '../scan/sync';
 import { scanFindings, type Finding } from '../gate/findings';
 import type { MessageRegistry } from '../scan/registry';
 import { analyzeFile } from '../scan/sfc';
@@ -52,7 +52,8 @@ export async function syncProject(
   const catalogs = options.catalogs ?? loadCatalogs(cfg);
   if (options.confirm) confirmFromDisk(cfg, catalogs, registry);
   const pruneBlocked = options.prune === true && registry.parseErrors().length > 0;
-  const pruned = options.prune ? pruneCatalogs(cfg, catalogs, registry) : {};
+  const pruned = options.prune ? pruneCatalogs(cfg, catalogs, registry) : emptyCatalog<string[]>();
+  dropEmptyText(cfg, catalogs, pruned);
   const { added, replaced } = syncCatalogs(cfg, catalogs, registry);
   const result: SyncProjectResult = {
     registry,

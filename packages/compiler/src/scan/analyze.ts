@@ -12,7 +12,7 @@ import {
   type AstNode,
   type NodeOf,
 } from './ast';
-import { readScopes, SCOPED, type NamedScope, type Scope } from './scopes';
+import { patternNames, readScopes, SCOPED, type NamedScope, type Scope } from './scopes';
 
 export interface TaggedParam {
   name: string;
@@ -64,13 +64,13 @@ export interface MissedCall {
   line: number;
 }
 
-// a text the scan understands and cannot take out: it shows in the source language everywhere
+// a text the scan understands and cannot take out: it shows as the code writes it, everywhere
 export interface SkippedText {
   file: string;
   start: number;
   line: number;
-  // another t inside it, a <Trans> inside it, or props that say how to render it
-  why: 'nested' | 'trans' | 'props';
+  // another t inside it, a <Trans> inside it, props that say how to render it, or no text
+  why: 'nested' | 'trans' | 'props' | 'empty';
 }
 
 export interface Analysis {
@@ -176,7 +176,10 @@ export function analyzeScript(
   };
 
   walk(program, (node) => {
-    if (FUNCTIONS.has(node.type)) functions.push(node);
+    if (FUNCTIONS.has(node.type)) {
+      functions.push(node);
+      bindings.addParams(node);
+    }
     if (node.type === 'VariableDeclarator') {
       bindings.addDeclarator(node, scopeOf(node));
     } else if (node.type === 'TaggedTemplateExpression') {
@@ -189,6 +192,11 @@ export function analyzeScript(
       const quasi = node.quasi;
       const message = buildMessage(code, quasi, names);
       if (!message) return skip(node, 'nested');
+      // '' in a catalog is an untranslated text: taking it out would clear what the key says
+      if (message.text === '') {
+        if (explicit) usedKeys.push({ key: explicit.key, file, loose: true });
+        return skip(node, 'empty');
+      }
       tagged.push({
         key: explicit ? explicit.key : stableKey(message.text),
         message: message.text,
@@ -229,7 +237,8 @@ export function analyzeScript(
     return entry.jsx || !names.has(name) || !bindings.foreign(name, entry.tagStart);
   });
   if (kept.length < tagged.length) tagged.splice(0, tagged.length, ...kept);
-  const ours = skipped.filter((entry) => entry.why !== 'nested' || !foreignAt(entry.start));
+  const onTag = new Set<SkippedText['why']>(['nested', 'empty']);
+  const ours = skipped.filter((entry) => !onTag.has(entry.why) || !foreignAt(entry.start));
 
   const renamed = bindings.renamed(options.renamed);
   const missed: MissedCall[] = [];
@@ -270,7 +279,8 @@ function loadsAtRuntime(node: Kinds & { specifiers?: Kinds[] }): boolean {
 }
 
 // the i18n libraries a project migrating in parts still imports a t or a Trans from
-const OTHER_I18N = /^(?:react-i18next|next-i18next|next-translate|ttag|@lingui\/[\w-]+)(?:\/.*)?$/;
+export const OTHER_I18N =
+  /^(?:i18next|react-i18next|next-i18next|next-intl|use-intl|next-translate|vue-i18n|ttag|@tolgee\/[\w-]+|@lingui\/[\w-]+)(?:\/.*)?$/;
 const TRANS = 'Trans';
 
 // what hands out verbaly's t: the core and every adapter; isAppModule covers the project's
@@ -298,6 +308,7 @@ class Bindings {
   private direct = new Set<string>();
   private declared: Declared[] = [];
   private destructured: Declared[] = [];
+  private params: { name: string; scope: AstNode }[] = [];
 
   constructor(private names: ReadonlySet<string>) {}
 
@@ -333,6 +344,14 @@ class Bindings {
     }
   }
 
+  addParams(node: AstNode): void {
+    for (const param of (node as NodeOf<'ArrowFunctionExpression'>).params) {
+      for (const { name } of patternNames(param)) {
+        if (this.names.has(name)) this.params.push({ name, scope: node });
+      }
+    }
+  }
+
   // what the file calls an export of verbaly: its own name, or the one it was imported as
   named(exported: string): Set<string> {
     const out = new Set<string>();
@@ -351,6 +370,12 @@ class Bindings {
   foreign(name: string, at: number): boolean {
     let theirs = this.other(name);
     let reach = Infinity;
+    // a parameter is whatever its caller passes, never the import it hides
+    for (const { name: bound, scope } of this.params) {
+      if (bound !== name || at < scope.start || at >= scope.end) continue;
+      theirs = false;
+      reach = Math.min(reach, scope.end - scope.start);
+    }
     for (const { name: bound, init, scope } of [...this.declared, ...this.destructured]) {
       if (bound !== name || at < scope.start || at >= scope.end) continue;
       if (scope.end - scope.start >= reach) continue;

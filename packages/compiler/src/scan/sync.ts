@@ -2,6 +2,10 @@ import { flatten } from 'verbaly';
 import { emptyCatalog, own, type Catalog, type Catalogs } from '../catalog/catalog';
 import type { ResolvedConfig } from '../config/config';
 import { MessageRegistry } from './registry';
+import { stableKey } from '../util/key';
+
+// the key an empty t`` had while it was extracted: no text will ever own it again
+const EMPTY_TEXT = stableKey('');
 
 // a source text the code wrote over, and what the catalog said before
 export interface ReplacedText {
@@ -61,6 +65,23 @@ export function shippedCatalogs(
     if (options.newKeys !== false || own(source, key) !== undefined) source[key] = msg.message;
   }
   return Object.assign(emptyCatalog<Catalog>(), catalogs, { [cfg.sourceLocale]: source });
+}
+
+// left in the catalogs, check asks every language for it; one that translated it keeps it
+export function dropEmptyText(
+  cfg: ResolvedConfig,
+  catalogs: Catalogs,
+  pruned: Record<string, string[]>,
+): void {
+  const held = cfg.locales.filter((locale) => {
+    const catalog = own(catalogs, locale);
+    return catalog && own(catalog, EMPTY_TEXT) !== undefined;
+  });
+  if (held.some((locale) => catalogs[locale]![EMPTY_TEXT])) return;
+  for (const locale of held) {
+    delete catalogs[locale]![EMPTY_TEXT];
+    (pruned[locale] ??= []).push(EMPTY_TEXT);
+  }
 }
 
 // drops keys no longer referenced

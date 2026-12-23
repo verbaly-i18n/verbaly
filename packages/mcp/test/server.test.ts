@@ -902,12 +902,15 @@ describe('createVerbalyMcp: the same pipeline and the same answers as the CLI (0
     const root = makeProject();
     writeFileSync(
       join(root, 'src', 'b.tsx'),
-      'export const a = t`A ${t`b`}`;\nexport const c = t`See ${<b>x</b>}`;\n',
+      'export const a = t`A ${t`b`}`;\nexport const c = t`See ${<b>x</b>}`;\nexport const d = t``;\n',
     );
     const client = await connect(root);
     const result = await client.callTool({ name: 'verbaly_extract', arguments: {} });
     expect(structured(result)).toMatchObject({
-      skipped: [{ file: 'src/b.tsx', line: 1, why: 'nested' }],
+      skipped: [
+        { file: 'src/b.tsx', line: 1, why: 'nested' },
+        { file: 'src/b.tsx', line: 3, why: 'empty' },
+      ],
       elements: [{ params: ['_0'], code: { file: 'src/b.tsx', line: 2 } }],
       positional: [],
     });

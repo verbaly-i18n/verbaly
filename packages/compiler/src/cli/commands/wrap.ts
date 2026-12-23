@@ -16,7 +16,7 @@ export async function wrapCommand(cfg: ResolvedConfig, values: CliValues): Promi
   say(`[verbaly] ${report.counts}${note}`);
   for (const line of report.lines) say(line);
   if (result.blocked.length > 0) {
-    say('  next: add t there, run verbaly wrap --write again, then verbaly extract');
+    say('  next: make t reach those texts, run verbaly wrap --write again, then verbaly extract');
   } else if (write && report.files > 0) {
     say('  next: run verbaly extract');
   }

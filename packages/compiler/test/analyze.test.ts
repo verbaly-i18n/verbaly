@@ -721,6 +721,10 @@ describe('a t or a Trans another i18n library owns', () => {
   it.each([
     `import { t } from '@lingui/core/macro';\nexport const a = (name) => t\`Hello \${name}\`;\n`,
     `import { t } from 'ttag';\nexport const a = (name) => t\`Hello \${name}\`;\n`,
+    `import { t } from 'i18next';\nexport const a = (name) => t\`Hello \${name}\`;\n`,
+    `import { useTranslations } from 'next-intl';\nexport function A({ name }) {\n  const t = useTranslations();\n  return <p>{t\`Hello \${name}\`}</p>;\n}\n`,
+    `import { useI18n } from 'vue-i18n';\nexport function A({ name }) {\n  const { t } = useI18n();\n  return <p>{t\`Hello \${name}\`}</p>;\n}\n`,
+    `import { useTranslate } from '@tolgee/react';\nexport function A({ name }) {\n  const { t } = useTranslate();\n  return <p>{t\`Hello \${name}\`}</p>;\n}\n`,
     `import { useLingui } from '@lingui/react/macro';\nexport function A({ name }) {\n  const { t } = useLingui();\n  return <p>{t\`Hello \${name}\`}</p>;\n}\n`,
   ])('leaves a tagged t that came from it as written', (code) => {
     expect(analyze(code, 'a.tsx').tagged).toEqual([]);
@@ -782,6 +786,35 @@ describe('a text that cannot be extracted', () => {
     expect(skipped).toEqual([expect.objectContaining({ file: 'a.ts', line: 2, why: 'nested' })]);
     const inTrans = analyze('const A = () => <Trans>Hi {t`you`}</Trans>;', 'a.tsx');
     expect(inTrans.skipped).toEqual([expect.objectContaining({ why: 'nested' })]);
+  });
+
+  // '' is how a catalog says untranslated: extracted, it kept check red and the page showed its key
+  it('is named with its line when it has no text, and its key stays in use', () => {
+    const code = "const a = t``;\nconst b = t.id('nav.home')``;\nconst c = t` `;";
+    const { tagged, skipped, usedKeys } = analyze(code, 'a.ts');
+    expect(tagged.map((m) => m.message)).toEqual([' ']);
+    expect(skipped).toEqual([
+      expect.objectContaining({ file: 'a.ts', line: 1, why: 'empty' }),
+      expect.objectContaining({ file: 'a.ts', line: 2, why: 'empty' }),
+    ]);
+    // --prune keeps its translations, and check never asks a catalog for it
+    expect(usedKeys).toEqual([{ key: 'nav.home', file: 'a.ts', loose: true }]);
+    expect(transformCode('const a = t``;', 'a.ts')).toBeNull();
+  });
+
+  // left out, the next --prune deleted the translations of a text that is still on the page
+  it.each([
+    `export const Row = ({ t }) => <p>{t\`Hello there\`}</p>;`,
+    `export const row = (t) => t\`Hello there\`;`,
+    `export function Row({ v: { t } }) { return t\`Hello there\`; }`,
+  ])('is ours where a parameter takes the name of the t of another library: %s', (line) => {
+    const code = `import { t } from 'i18next';\n${line}\nexport const theirs = t\`Old text\`;`;
+    expect(analyze(code, 'a.tsx').tagged.map((m) => m.message)).toEqual(['Hello there']);
+  });
+
+  it('is not ours to name when another library owns the empty t', () => {
+    const code = "import { t } from '@lingui/core/macro';\nexport const a = t``;";
+    expect(analyze(code, 'a.ts').skipped).toBeUndefined();
   });
 
   it('is reported by a component of one file at its own line', () => {

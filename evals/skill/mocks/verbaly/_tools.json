@@ -303,7 +303,7 @@
                 },
                 "binding": {
                   "type": "string",
-                  "description": "What to add so t is in scope, for this framework"
+                  "description": "What to write or rename so t is in scope, for this framework"
                 }
               },
               "required": [
@@ -518,7 +518,8 @@
                   "enum": [
                     "nested",
                     "trans",
-                    "props"
+                    "props",
+                    "empty"
                   ]
                 }
               },
@@ -529,7 +530,7 @@
               ],
               "additionalProperties": false
             },
-            "description": "Texts written with t or <Trans> that can never be extracted, so they stay in the source language: another t is inside (nested), a <Trans> or a spread is (trans), or the <Trans> has props of its own (props)"
+            "description": "Texts written with t or <Trans> that can never be extracted, so they stay in the source language: another t is inside (nested), a <Trans> or a spread is (trans), the <Trans> has props of its own (props), or there is no text (empty)"
           },
           "elements": {
             "type": "array",

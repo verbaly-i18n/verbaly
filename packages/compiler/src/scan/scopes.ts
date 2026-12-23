@@ -28,7 +28,7 @@ export interface ScopeReads {
 
 export const SCOPED = 'scoped';
 
-const BLOCKS = new Set([
+export const BLOCKS: ReadonlySet<string> = new Set([
   'BlockStatement',
   'CatchClause',
   'ForStatement',
@@ -248,7 +248,7 @@ function outside(node: AstNode, holders: readonly AstNode[], program: AstNode): 
 }
 
 // every variable a pattern declares: { a, b: [c], ...d } = …
-function patternNames(node: AstNode | null | undefined): NodeOf<'Identifier'>[] {
+export function patternNames(node: AstNode | null | undefined): NodeOf<'Identifier'>[] {
   switch (node?.type) {
     case 'Identifier':
       return [node];

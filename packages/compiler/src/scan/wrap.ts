@@ -1,18 +1,9 @@
 import { readFileSync, writeFileSync } from 'node:fs';
-import type * as babel from '@babel/types';
 import MagicString from 'magic-string';
 import { glob } from 'tinyglobby';
-import { cleanJsxText, isTReference, VERBALY_SOURCE } from './analyze';
-import {
-  FUNCTIONS,
-  importedName,
-  lineOf,
-  parseModule,
-  walk,
-  type AstNode,
-  type NodeOf,
-} from './ast';
-import { SCOPED, scopedCall } from './scopes';
+import { cleanJsxText, isTReference } from './analyze';
+import { lineOf, parseModule, walk, type AstNode, type NodeOf } from './ast';
+import { reachAt, tScopes, type Reach, type TScope } from './reach';
 import type { ResolvedConfig } from '../config/config';
 import { componentAdapters } from '../config/host';
 import { counted } from '../util/text';
@@ -38,7 +29,7 @@ export interface WrapBlocked {
   file: string;
   texts: number;
   client: boolean;
-  // what to add so t is in scope, written for this project's framework and adapter
+  // what to write or rename so t is in scope, for this project's framework and adapter
   binding: string;
 }
 
@@ -81,6 +72,17 @@ function bindingFor(cfg: ResolvedConfig, adapters: () => string[], client: boole
   return `no "use client": a Server Component takes \`const t = await getT()\` from @verbaly/next/server, a client one ${onClient}`;
 }
 
+// a line to add is no help where t already names something else: that one has to be renamed
+function adviceFor({ taken, bare }: Omit<Reach, 'bound'>, binding: () => string): string {
+  if (!taken) return binding();
+  const why = taken.from
+    ? `it comes from ${taken.from}`
+    : 'wrap does not know it as a translation function';
+  return bare
+    ? `${binding()}, once the t of line ${taken.line} has another name (${why})`
+    : `give the t of line ${taken.line} another name (${why})`;
+}
+
 // onboarding codemod: errs on skipping, never on inventing (ambiguous goes to the report)
 export async function wrapProject(
   cfg: ResolvedConfig,
@@ -111,7 +113,7 @@ export async function wrapProject(
     result.changed.push(label);
     // writing a t call into a file with no t is how wrap left 32 files uncompilable
     if (!out.hasT) {
-      const binding = bindingFor(cfg, adapters, out.client);
+      const binding = adviceFor(out, () => bindingFor(cfg, adapters, out.client));
       result.blocked.push({ file: label, texts: out.wrapped.length, client: out.client, binding });
       continue;
     }
@@ -125,6 +127,9 @@ export interface WrapCodeResult {
   wrapped: WrapEntry[];
   skipped: WrapSkip[];
   hasT: boolean;
+  // why the texts wait: a t that is something else, and whether verbaly's is missing as well
+  taken?: TScope;
+  bare: boolean;
   client: boolean;
 }
 
@@ -136,7 +141,8 @@ export function wrapCode(code: string, file: string): WrapCodeResult {
   try {
     ast = parseModule(code, true).program;
   } catch {
-    return { wrapped, skipped, hasT: false, client: false }; // unparseable file: leave it alone
+    // unparseable file: leave it alone
+    return { wrapped, skipped, hasT: false, bare: true, client: false };
   }
 
   const scopes = tScopes(ast);
@@ -146,10 +152,16 @@ export function wrapCode(code: string, file: string): WrapCodeResult {
   let changed = false;
   // every text wrap writes needs a t that reaches it: one that does not keeps the file waiting
   let reached = true;
+  let taken: TScope | undefined;
+  let bare = false;
   const write = (start: number, end: number, template: string): void => {
     s.overwrite(start, end, '{t`' + template + '`}');
     changed = true;
-    if (!tReaches(scopes, start)) reached = false;
+    const reach = reachAt(scopes, start);
+    if (reach.bound) return;
+    reached = false;
+    taken ??= reach.taken;
+    bare ||= reach.bare;
   };
 
   walk(ast, (node) => {
@@ -159,9 +171,8 @@ export function wrapCode(code: string, file: string): WrapCodeResult {
   });
 
   const hasT = changed ? reached : scopes.some((scope) => scope.bound);
-  return changed
-    ? { code: s.toString(), wrapped, skipped, hasT, client }
-    : { wrapped, skipped, hasT, client };
+  const found = { wrapped, skipped, hasT, taken, bare, client };
+  return changed ? { code: s.toString(), ...found } : found;
 
   function processElement(node: NodeOf<'JSXElement' | 'JSXFragment'>): void {
     visited.add(node);
@@ -319,106 +330,6 @@ function isIdentifierLike(text: string): boolean {
 function hasDirective(program: NodeOf<'Program'>, value: string): boolean {
   const directives = program.directives ?? [];
   return directives.some((d) => d.value?.value === value);
-}
-
-// a stretch of the file where t means one thing: verbaly's (bound), or a callback's own item
-interface TScope {
-  start: number;
-  end: number;
-  bound: boolean;
-}
-
-const CALLS = new Set(['CallExpression', 'NewExpression', 'OptionalCallExpression']);
-
-// what the two sets hold, for the fields a Set's answer cannot narrow to
-type FunctionNode = NodeOf<babel.Function['type']>;
-type CallNode = NodeOf<'CallExpression' | 'NewExpression' | 'OptionalCallExpression'>;
-
-// a t call written where nothing binds t does not compile, so wrap has to know before it writes
-function tScopes(program: AstNode): TScope[] {
-  const scopes: TScope[] = [];
-  const scoped = new Set<string>();
-  const mark = (scope: AstNode, bound: boolean): void => {
-    scopes.push({ start: scope.start, end: scope.end, bound });
-  };
-  const visit = (node: AstNode, scope: AstNode, argument: boolean): void => {
-    let inner = scope;
-    if (FUNCTIONS.has(node.type)) {
-      inner = node;
-      if (node.type === 'FunctionDeclaration' && isTName(node.id?.name)) {
-        mark(scope, true);
-      }
-      for (const param of (node as FunctionNode).params ?? []) {
-        if (!bindsT(param)) continue;
-        // tabs.map((t) => …): that t is a tab; a destructured { t } is a prop someone passed down
-        mark(node, !(argument && namesT(param)));
-      }
-    } else if (node.type === 'ImportDeclaration') {
-      const locals = node.specifiers.map((spec) => spec.local);
-      if (locals.some((local) => isTName(local?.name))) mark(program, true);
-      for (const spec of node.specifiers) {
-        if (spec.type !== 'ImportSpecifier' || importedName(spec.imported) !== SCOPED) continue;
-        if (VERBALY_SOURCE.test(node.source.value)) scoped.add(spec.local.name);
-      }
-      return;
-    } else if (node.type === 'VariableDeclarator' && bindsT(node.id)) {
-      // a scope of one group takes keys and no texts
-      mark(scope, !scopedCall(node.init, scoped));
-    }
-    const args: AstNode[] | undefined = CALLS.has(node.type)
-      ? (node as CallNode).arguments
-      : undefined;
-    for (const key in node) {
-      if (key === 'loc' || key.endsWith('Comments') || key === 'extra') continue;
-      const value = (node as unknown as Record<string, unknown>)[key];
-      for (const child of Array.isArray(value) ? value : [value]) {
-        if (isAstNode(child)) visit(child, inner, args?.includes(child) ?? false);
-      }
-    }
-  };
-  visit(program, program, false);
-  return scopes;
-}
-
-// the innermost stretch that says anything about t decides, and inside a callback's own t it is no
-function tReaches(scopes: TScope[], position: number): boolean {
-  let nearest: TScope | undefined;
-  for (const scope of scopes) {
-    if (position < scope.start || position >= scope.end) continue;
-    const size = scope.end - scope.start;
-    const best = nearest ? nearest.end - nearest.start : Infinity;
-    if (size < best || (size === best && scope.bound)) nearest = scope;
-  }
-  return nearest?.bound ?? false;
-}
-
-function isAstNode(value: unknown): value is AstNode {
-  return typeof (value as { type?: unknown } | null)?.type === 'string';
-}
-
-// the parameter itself is called t, with or without a default
-function namesT(param: AstNode): boolean {
-  const target = param.type === 'AssignmentPattern' ? param.left : param;
-  return target.type === 'Identifier' && isTName(target.name);
-}
-
-function bindsT(pattern: AstNode | undefined): boolean {
-  if (!pattern) return false;
-  if (pattern.type === 'Identifier') return isTName(pattern.name);
-  if (pattern.type === 'AssignmentPattern') return bindsT(pattern.left);
-  if (pattern.type === 'ObjectPattern') {
-    return pattern.properties.some((prop) =>
-      prop.type === 'RestElement' ? bindsT(prop.argument) : bindsT(prop.value),
-    );
-  }
-  if (pattern.type === 'ArrayPattern') {
-    return pattern.elements.some((el) => bindsT(el ?? undefined));
-  }
-  return false;
-}
-
-function isTName(name: unknown): boolean {
-  return typeof name === 'string' && T_NAMES.has(name);
 }
 
 function hasVerbalyAttr(opening: NodeOf<'JSXOpeningElement'>): boolean {

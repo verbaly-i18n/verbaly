@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
@@ -229,7 +229,168 @@ export function B() {
     `export const Card = memo(({ t }) => <p>Hello there</p>);\n`,
     `export const row = (t) => <p>Hello there</p>;\n`,
     `function t() {}\nexport const A = () => <p>Hello there</p>;\n`,
+    `export async function A() {\n  const t: Translate = await getT();\n  return <p>Hello there</p>;\n}\n`,
+    `import { getOgT } from './og';\nconst t = await getOgT();\nexport const A = () => <p>Hello there</p>;\n`,
+    `export function A() {\n  const t = use(getT());\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  const t = useMemo(() => v.t, [v]);\n  return <p>Hello there</p>;\n}\n`,
+    `export function A({ tr }) {\n  const t = tr ?? useT();\n  return <p>Hello there</p>;\n}\n`,
+    `export function A({ on }) {\n  const t = on ? useT() : plain;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A(props) {\n  const t = props.t;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A(props) {\n  const { t } = props;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  const t = useVerbaly()!.t as Translate;\n  return <p>Hello there</p>;\n}\n`,
+    `export const A = ({ i18n: { t } }) => <p>Hello there</p>;\n`,
+    `export const A = ({ translate: t }) => <p>Hello there</p>;\n`,
+    `export const A = ({ t = plain }: { t?: Translate }) => <p>Hello there</p>;\n`,
+    `import t from './i18n/index';\nexport const A = () => <p>Hello there</p>;\n`,
+    `const t = (strings) => strings[0];\nexport const A = () => <p>Hello there</p>;\n`,
+    `export const row = (t: T) => <p>Hello there</p>;\n`,
+    `export const row = (t: any) => <p>Hello there</p>;\n`,
+    `import type { TFunction } from '@verbaly/react';\nexport const row = (t: TFunction) => <p>Hello there</p>;\n`,
+    `const t = createTranslator();\nexport const A = () => <p>Hello there</p>;\n`,
+    `export const row = (t: ReturnType<typeof useT>) => <p>Hello there</p>;\n`,
+    `export const row = (t: typeof useT | undefined) => <p>Hello there</p>;\n`,
+    `export const row = (t: (text: string) => string) => <p>Hello there</p>;\n`,
+    `import type { Verbaly } from 'verbaly';\nexport const row = (t: Verbaly['t']) => <p>Hello there</p>;\n`,
+    `export function A() {\n  const t = useT();\n  for (const t of tasks) save(t);\n  return <p>Hello there</p>;\n}\n`,
   ])('writes where t reaches the text: %s', (code) => {
     expect(bound(code)).toBe(true);
+  });
+
+  // t is a short name for a task, a tab or a time: a tag on one of those throws when it renders
+  it.each([
+    `export const A = ({ task: t }: { task: { title: string } }) => <p>Hello there</p>;\n`,
+    `export const A = ({ task: t = {} }) => <p>Hello there</p>;\n`,
+    `export const A = ({ a, ...t }) => <p>Hello there</p>;\n`,
+    `export const A = ({ t }: { t: Task }) => <p>Hello there</p>;\n`,
+    `export const A = () => rows.map(({ task: t }) => <p>Hello there</p>);\n`,
+    `export const A = () => rows.map(([t, n]) => <p>Hello there</p>);\n`,
+    `export const row = (t: Task) => <p>Hello there</p>;\n`,
+    `export const row = (t: number) => <p>Hello there</p>;\n`,
+    `export const row = (t = 0) => <p>Hello there</p>;\n`,
+    `export const row = <T,>(t: T) => <p>Hello there</p>;\n`,
+    `export const row = (t: { translated: boolean }) => <p>Hello there</p>;\n`,
+    `export function A(props) {\n  const { task: t } = props;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  const [t, setT] = useState(0);\n  return <p>Hello there</p>;\n}\n`,
+    `export function A({ task }) {\n  const t = task;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  const t = 5;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  let t;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A({ tasks }) {\n  const t = tasks[0];\n  return <p>Hello there</p>;\n}\n`,
+    `export function A({ tasks }) {\n  const t = tasks.find((task) => task.t);\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  const t = setTimeout(() => save(), 9);\n  return <p>Hello there</p>;\n}\n`,
+    `import { useRef } from 'react';\nexport function A() {\n  const t = useRef(null);\n  return <p>Hello there</p>;\n}\n`,
+    `export function A() {\n  const t = new Date();\n  return <p>Hello there</p>;\n}\n`,
+    `import * as t from 'io-ts';\nexport const A = () => <p>Hello there</p>;\n`,
+    `import t from 'prop-types';\nexport const A = () => <p>Hello there</p>;\n`,
+    `import { task as t } from './task';\nexport const A = () => <p>Hello there</p>;\n`,
+    `import type { t } from './types';\nexport const A = () => <p>Hello there</p>;\n`,
+    `export function A(props) {\n  const t = translate('title');\n  return <p>Hello there</p>;\n}\n`,
+    `export function A(props) {\n  const t = props.t('title');\n  return <p>Hello there</p>;\n}\n`,
+    `export function A(props) {\n  const t = deltaT;\n  return <p>Hello there</p>;\n}\n`,
+    `export function A(props) {\n  const t = props.maxT;\n  return <p>Hello there</p>;\n}\n`,
+    `export const A = ({ startT: t }) => <p>Hello there</p>;\n`,
+    `import type { Verbaly } from 'verbaly';\nexport const row = (t: Verbaly) => <p>Hello there</p>;\n`,
+    `import type { ScopedT } from 'verbaly';\nexport const row = (t: ScopedT) => <p>Hello there</p>;\n`,
+    `class t {}\nexport const A = () => <p>Hello there</p>;\n`,
+    `export const A = ({ translations: t }) => <p>Hello there</p>;\n`,
+    `export const A = ({ translated: t }) => <p>Hello there</p>;\n`,
+    `export function A() {\n  const t = useI18n();\n  return <p>Hello there</p>;\n}\n`,
+    `import t from './translations/en.json';\nexport const A = () => <p>Hello there</p>;\n`,
+    `import t from './i18n/en';\nexport const A = () => <p>Hello there</p>;\n`,
+  ])('waits where t is something else: %s', (code) => {
+    expect(bound(code)).toBe(false);
+  });
+
+  it.each([
+    `for (const t of tasks) rows.push(<p>Hello there</p>);`,
+    `try { save(); } catch (t) { return <p>Hello there</p>; }`,
+    `try { save(); } catch ({ code: t }) { return <p>Hello there</p>; }`,
+    `if (late) { const t = 5; return <p>Hello there</p>; }`,
+  ])('waits inside a block that takes the name of the t outside it: %s', (block) => {
+    expect(bound(`export function A() {\n  const t = useT();\n  ${block}\n}\n`)).toBe(false);
+  });
+
+  // the text would never be extracted, or would be compiled on a t that does not know its key
+  it.each([
+    ['react-i18next', `const { t } = useTranslation();`, 'useTranslation'],
+    ['react-i18next', `const [t] = useTranslation();`, 'useTranslation'],
+    ['next-intl', `const t = useTranslations('home');`, 'useTranslations'],
+    ['next-intl/server', `const t = await getTranslations('home');`, 'getTranslations'],
+    ['@lingui/react/macro', `const { t } = useLingui();`, 'useLingui'],
+    ['i18next', `const t = i18next.t;`, 'i18next'],
+    ['i18next', `const t = i18next.getFixedT('en');`, 'i18next'],
+    ['./i18n', `const { t } = await useTranslation(lang);`, 'useTranslation'],
+  ])('never writes on the t of %s: %s', (source, line, name) => {
+    const code = `import { ${name} } from '${source}';\nexport async function A() {\n  ${line}\n  return <p>Hello there</p>;\n}\n`;
+    expect(bound(code)).toBe(false);
+  });
+
+  it.each([
+    `const A = ({ t }: WithTranslation) => <p>Hello there</p>;`,
+    `const A = (props) => { const { t } = props; return <p>Hello there</p>; };`,
+    `const A = (props) => { const t = props.t; return <p>Hello there</p>; };`,
+    `class A extends C { render() { const { t } = this.props; return <p>Hello there</p>; } }`,
+  ])('never writes on the t withTranslation passes down: %s', (component) => {
+    const from = (source: string): string =>
+      `import { withTranslation, type WithTranslation } from '${source}';\n${component}\nexport default withTranslation()(A);\n`;
+    expect(bound(from('react-i18next'))).toBe(false);
+    expect(bound(from('./mine'))).toBe(true);
+  });
+
+  it('never writes on a t imported from another library', () => {
+    const at = (source: string): boolean =>
+      bound(`import { t } from '${source}';\nexport const A = () => <p>Hello there</p>;\n`);
+    expect(at('@lingui/core/macro')).toBe(false);
+    expect(at('i18next')).toBe(false);
+    expect(at('@acme/i18n')).toBe(true);
+  });
+});
+
+describe('wrapProject: what a waiting file is told', () => {
+  const told = async (source: string): Promise<string | undefined> => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-wrap-'));
+    mkdirSync(join(root, 'src'), { recursive: true });
+    writeFileSync(join(root, 'src', 'App.tsx'), source);
+    const { blocked } = await wrapProject(resolveConfig({ root }));
+    rmSync(root, { recursive: true, force: true });
+    return blocked[0]?.binding;
+  };
+  const LINE = 'in the component: `const t = useT()` from @verbaly/react';
+
+  // the line was already there, so adding it and running again said the same thing forever
+  it('asks for another name, never for the line the component already has', async () => {
+    const code = `import { useT } from '@verbaly/react';
+export function Tabs({ tabs }) {
+  const t = useT();
+  return <ul>{tabs.map((t) => <li key={t.id}>Open this tab</li>)}</ul>;
+}
+`;
+    expect(await told(code)).toBe(
+      'give the t of line 4 another name (wrap does not know it as a translation function)',
+    );
+  });
+
+  it('asks for both when the component has no t of its own, in one go', async () => {
+    const code = `export function Tabs({ tabs }) {
+  return <div title="All the tabs">{tabs.map((t) => <i key={t.id}>Open this tab</i>)}</div>;
+}
+`;
+    expect(await told(code)).toBe(
+      `${LINE}, once the t of line 2 has another name (wrap does not know it as a translation function)`,
+    );
+  });
+
+  it('names the library that owns the t', async () => {
+    const code = `import { useTranslation } from 'react-i18next';
+export function A() {
+  const { t } = useTranslation();
+  return <p>Hello there</p>;
+}
+`;
+    expect(await told(code)).toBe(
+      `${LINE}, once the t of line 3 has another name (it comes from react-i18next)`,
+    );
+    expect(await told(code.replace('react-i18next', './i18n'))).toContain(
+      '(it comes from useTranslation)',
+    );
   });
 });

@@ -35,7 +35,9 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
             file: z.string(),
             texts: z.number(),
             client: z.boolean(),
-            binding: z.string().describe('What to add so t is in scope, for this framework'),
+            binding: z
+              .string()
+              .describe('What to write or rename so t is in scope, for this framework'),
           }),
         ),
       }),
@@ -49,7 +51,9 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
       const scanned = `, of ${counted(result.files, 'file')} scanned`;
       const lines = [`${report.counts}${scanned}`, ...report.lines];
       if (result.blocked.length > 0) {
-        lines.push('  next: bind t there, run verbaly_wrap with write again, then verbaly_extract');
+        lines.push(
+          '  next: make t reach those texts, run verbaly_wrap with write again, then verbaly_extract',
+        );
       } else if (write && report.files > 0) {
         lines.push('  next: run verbaly_extract');
       }
