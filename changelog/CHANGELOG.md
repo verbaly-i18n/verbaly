@@ -8,6 +8,61 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.101.0] · 2026-12-22
+
+**A file for translators who work in Excel, and numbers and times that read right.** You notice it when you send texts to be translated, and wherever your site shows a very large number or how long ago something happened. Nothing breaks.
+
+### Highlights
+
+- **Your translator opens the file in Excel with a double click.** `npx verbaly export --format excel` writes one that opens in columns in every country and comes back with every text as it was.
+- **Times say "1 minute ago" and not "60 seconds ago".** The same goes for 60 minutes, 24 hours, 7 days and 12 months.
+- **Very large numbers keep every digit.** They also get their separators and the right plural.
+- **Messages with a case for a number below zero work.** They used to show the message half written.
+
+### Added
+
+- **`verbaly export --format excel` (`@verbaly/compiler`)**: a `.csv` in UTF-16 with tabs, which Excel opens in columns whatever list separator Windows uses. Every key, and each text Excel would read as a formula, a number, a date or a true or false, is written so that it stays a text. `import` reads the file back, whether Excel saved it or nobody opened it. `ExchangeFormat` takes `'excel'`. `--format csv` writes what it wrote before.
+
+### Changed
+
+- **`doctor` says what its warnings are about (`@verbaly/compiler`)**: "1 warning about a plural form, an exact case or a format (es: total)". It called every one of them "plural forms a language asks for", a lost format too.
+- **`migrate` says "which Verbaly does not have" (`@verbaly/compiler`)** of an ICU style it cannot convert.
+- **`--missing` names the four formats it is for (`@verbaly/compiler`)** when it is asked of a mobile one: xliff, csv, excel and po.
+- **Dependencies:** `magic-string` 1.5.2 in what `@verbaly/compiler` installs. For development, `pnpm` 12.30.1, `astro` 7.5.3, `vite` 8.4.5, `webpack` 5.114.2, `@sveltejs/kit` 3.6.0, `@sveltejs/vite-plugin-svelte` 7.4.0, `svelte-check` 4.8.2, `typescript-eslint` 8.77.0 and `@anthropic-ai/sdk` 1.24.0.
+
+### Fixed
+
+- **A `bigint` in a plural with an ICU `offset` made `t()` throw (`verbaly`)**, and could take the page with it. It counts as a number now: with its separators (`1234567n` showed `1234567`), its plural form (`1n` said "1 items") and every digit (`{n:number}` rounded the last ones past 2^53).
+- **`{date:relative}` picked its unit before rounding (`verbaly`)**: it said "60 seconds ago", "60 minutes ago", "24 hours ago", "7 days ago" and "12 months ago". A unit the message names (`{date:relative/day}`) stays as it was.
+- **An ICU case below zero or with decimals (`=-1`, `=1.5`) broke its whole message (`verbaly`)**, which showed the rest of the block as text.
+- **The same cases were typed as a text (`@verbaly/compiler`)**, in both syntaxes, so TypeScript refused the number `-1` in `{n | =-1: … | other: …}`, and `check` said nothing when a translation lost one.
+
+### Notes
+
+- **What Aron chose:** the three format faults in this release, with their bytes measured first, and a format of its own for Excel over a separator option, since whoever exports does not know how the translator's Windows is set.
+- **Excel, for real** (Office 16 in Spanish, on a Windows that uses the semicolon). Written raw, 13 of 33 test texts changed when Excel saved: `-Ab3dE4f` became `#¿NOMBRE?`, `1/2` became `1-Feb`, `007` became `7`. One generated key in 64 starts with a hyphen, so a plain CSV filled in Excel loses those translations, and `import` names them as unknown keys. Written as a text formula, none of the 33 changed. From `export` to `import`, with the file filled and saved in Excel, 14 of 14 texts and then 6 of 6 came back the same, one of 1 351 characters among them.
+- **The review** (`/code-review`, high effort) found two holes in the first version of that format, both reproduced in Excel and fixed: a text over 255 characters, the most a text inside a formula holds, came back as `#¿NOMBRE?`, and `Falso` came back as `FALSO`.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3 573 bytes (3.49 KB, 4 more than 0.100.0), a real app 6 540 (6.39 KB, 3 less), every export 8 453 (8.25 KB, 9 less), devtools 1.60 KB. No budget moves. **As fast as 0.100.0**, measured in one process, alternating: a `select` takes about 15% less, and the rest is within the noise.
+- **Security, for development only:** `pnpm audit` had seven advisories, one critical in `pnpm` 12.0 to 12.9 (GHSA-jg5c-8mvg-5wph, published on this same day) and six in `domutils` 3, which `svgo` brings through `css-select`. It has none now, with an override that takes `css-select` to `domutils` 4.1.2. The thirteen packages of 0.100.0, installed from nothing with npm, had none.
+- **webpack 5.114.2 fixes the blank page of 5.114.0 and 5.114.1:** the cell `bundler/webpack` of the support matrix is green again.
+- **The differential** (0.100.0 from npm against this build): nothing differs on verbaly-web (6 600 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green under pnpm and npm. **The starters:** the seven green, from this checkout and from the canonical tarballs, with Vite 8.4.5, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.6.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.3.
+- **The support matrix** (`pnpm starters --matrix`): 62 of 65 cells green, one more than 0.100.0. The red ones are the three of `next dev`, which reloads the page for a new text as it did before.
+- **From the canonical tarballs:** verbaly-web builds and passes `pnpm check`, the portfolio checks and builds, webpack and esbuild run through unplugin, and the bins of the MCP and of Studio answer. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **Pins seen red:** 16 on the code without the fix, and 14 more by breaking the new code on purpose.
+- **Tests:** 2 760 under `pnpm test` and 1 skipped, on Windows with Node 24, and as many green on Linux with Node 22: 16 more than 0.100.0 (2 744). **2 764 under `pnpm coverage`** and 1 skipped, with 97.13% of lines covered, as before.
+- **Two tests of the file watchers failed in CI, and not the code they test:** on Windows one counted the runs before the second one, which the first always starts by saving `en.json`, and on macOS the other counted after the first notice of a save that can be told twice. Each was reproduced here by slowing it down, waits for the count to settle now, and still goes red with the watcher broken on purpose.
+- **Bench:** 10.9x, 9.7x, 4.3x and 3.9x against i18next on plain lookup, two params, a plural and a currency, with Verbaly at 9.7 million lookups a second (0.100.0: 10.9x, 9.9x, 3.9x and 3.7x at 8.8 million). The build receipt at 200 modules +147 ms, at 1 500 modules +921 ms (0.100.0: +155 and +746 ms); nothing in this release touches what a build runs over each message but one regular expression.
+
+### Docs impact
+
+- **`docs/guide/translators`:** the terminal of line 44 adds `npx verbaly export --format excel`, and `p_export_excel` says to use it for a translator who works in Excel, instead of opening the CSV from the Data tab.
+- **`docs/reference/cli`:** `--format excel` in `export`, in its prose and in `src/data/cli.ts` if it lists the formats.
+- **Relative times and big numbers:** nothing to write, unless a page shows "60 seconds ago" or says that a `bigint` is not formatted.
+- **`/studio`, the agents scene:** already written in this session. The fourth request is "Fix and approve it all", and the four languages end lit.
+- **The toolchain of the site:** `pnpm` 12.30.1 and the same `domutils` override, already in its tree.
+- **Figures:** none moves (`RUNTIME_KB` 3.49, `RUNTIME_APP_KB` 6.39).
+
 ## [0.100.0] · 2026-12-21
 
 **Translations arrive whole, and a wrong price stops before your visitors see it.** You notice it when a file comes back from your translator, when you run `check` and when your agent translates for you. Breaking: `check` fails on a translation that shows another currency, `import` exits with an error when it refuses a text, and an agent approves only where your config lets it.
