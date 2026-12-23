@@ -100,7 +100,7 @@ const STYLES: Record<string, RegExp> = {
 function icuProblem(text: string): string | undefined {
   for (const [block, type, style] of text.matchAll(ICU_STYLE)) {
     if (!STYLES[type!]!.test(style!.trim()))
-      return `uses the style of ${block}, which Verbaly has not`;
+      return `uses the style of ${block}, which Verbaly does not have`;
   }
   return undefined;
 }

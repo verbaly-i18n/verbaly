@@ -374,7 +374,7 @@ describe('doctor', () => {
     expect(result.ok).toBe(false); // check exits 1 on this project, doctor now agrees
   });
 
-  it('reports structural warnings without failing', async () => {
+  it('reports the warnings of the gate without failing', async () => {
     const plural = '{count | one: un elemento | other: # elementos}';
     const cfg = makeProject({
       catalogs: { es: { [KEY]: plural }, pl: { [KEY]: plural } },
@@ -383,7 +383,24 @@ describe('doctor', () => {
     });
     const result = await doctor(cfg);
     const e = result.entries.find((x) => x.check === 'translations' && x.level === 'warn');
-    expect(e?.message).toContain('structural');
+    expect(e?.message).toBe(
+      '1 warning about a plural form, an exact case or a format (pl: ' + KEY + ')',
+    );
+    expect(result.ok).toBe(true);
+  });
+
+  it('does not call a lost format a plural form', async () => {
+    const result = await doctor(
+      makeProject({
+        catalogs: { es: { total: 'Total {n:currency/EUR}' }, en: { total: 'Total {n}' } },
+        code: '',
+        dts: false,
+        include: [],
+      }),
+    );
+    const e = result.entries.find((x) => x.check === 'translations' && x.level === 'warn');
+    expect(e?.message).toBe('1 warning about a plural form, an exact case or a format (en: total)');
+    expect(e?.fix).toContain('verbaly check');
     expect(result.ok).toBe(true);
   });
 

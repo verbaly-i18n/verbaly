@@ -3,13 +3,13 @@ import { basename, dirname, join, resolve } from 'node:path';
 import { emptyCatalog, own, type Catalogs } from '../catalog/catalog';
 import { targetLocales, type ResolvedConfig } from '../config/config';
 import { androidValuesDir, toAndroidXml, toIosStrings } from './mobile';
-import { parseCsv, toCsv } from './csv';
+import { parseCsv, toCsv, toExcel } from './csv';
 import { parsePo, toPo } from './po';
 import { parseXliff, toXliff } from './xliff';
 import { isLocaleTag, projectLocale, suggestTag } from '../util/tag';
 import { isPlainText, rejection } from '../gate/validate';
 
-export type ExchangeFormat = 'xliff' | 'csv' | 'po';
+export type ExchangeFormat = 'xliff' | 'csv' | 'excel' | 'po';
 export type MobileFormat = 'android-xml' | 'ios-strings';
 export type ExportFormat = ExchangeFormat | MobileFormat;
 
@@ -59,6 +59,22 @@ export interface ImportResult {
   sources: Record<string, Record<string, string>>;
 }
 
+const EXTENSION: Record<ExchangeFormat, string> = {
+  xliff: 'xlf',
+  csv: 'csv',
+  excel: 'csv',
+  po: 'po',
+};
+
+type Writer = (entries: ExchangeEntry[], source: string, locale: string) => string | Uint8Array;
+
+const WRITERS: Record<ExchangeFormat, Writer> = {
+  xliff: (entries, source, locale) => toXliff(source, locale, entries),
+  csv: toCsv,
+  excel: toExcel,
+  po: (entries, source, locale) => toPo(source, locale, entries),
+};
+
 // One file per target locale: source text + current translation
 export function exportCatalogs(
   cfg: ResolvedConfig,
@@ -88,15 +104,8 @@ export function exportCatalogs(
     const untranslated = all.filter((entry) => !entry.target);
     const entries = options.missing ? untranslated : all;
 
-    const ext = format === 'xliff' ? 'xlf' : format;
-    const path = join(dir, `${locale}.${ext}`);
-    const content =
-      format === 'csv'
-        ? toCsv(entries)
-        : format === 'po'
-          ? toPo(cfg.sourceLocale, locale, entries)
-          : toXliff(cfg.sourceLocale, locale, entries);
-    writeFileSync(path, content);
+    const path = join(dir, `${locale}.${EXTENSION[format]}`);
+    writeFileSync(path, WRITERS[format](entries, cfg.sourceLocale, locale));
     files.push({
       locale,
       path,

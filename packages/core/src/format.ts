@@ -36,7 +36,7 @@ function formatParam(node: ParamNode, ctx: FormatContext): string {
   value = usable(value, ctx);
 
   if (node.variants) {
-    const shifted = node.offset ? (value as number) - node.offset : value;
+    const shifted = node.offset ? Number(value) - node.offset : value;
     const chosen = pickVariant(node.variants, value, ctx.locale, node.ordinal, shifted);
     // the value is left out of the warn on purpose: a counter walking 0..N must not grow the dedupe
     if (!chosen) {
@@ -71,6 +71,16 @@ function describe(value: unknown): string {
   return type === 'object' ? 'an object' : `a ${type}`;
 }
 
+// Intl formats a bigint with every digit, where Number() would round the last ones
+function isCount(value: unknown): value is number | bigint {
+  return typeof value === 'number' || typeof value === 'bigint';
+}
+
+function caseOf(variants: [string, MessageNode[]][], name: string): MessageNode[] | undefined {
+  for (const [key, nodes] of variants) if (key === name) return nodes;
+  return undefined;
+}
+
 function pickVariant(
   variants: [string, MessageNode[]][],
   value: unknown,
@@ -79,17 +89,16 @@ function pickVariant(
   shifted: unknown,
 ): MessageNode[] | undefined {
   const raw = String(value);
-  if (typeof value === 'number') {
-    for (const [key, nodes] of variants) if (key === `=${raw}`) return nodes;
-    const category = pluralRules(locale, ordinal ? 'ordinal' : 'cardinal').select(
-      shifted as number,
-    );
-    for (const [key, nodes] of variants) if (key === category) return nodes;
-  } else {
-    for (const [key, nodes] of variants) if (key === raw) return nodes;
-  }
-  for (const [key, nodes] of variants) if (key === 'other') return nodes;
-  return undefined;
+  return (
+    (isCount(value)
+      ? (caseOf(variants, `=${raw}`) ??
+        // PluralRules throws on a bigint
+        caseOf(
+          variants,
+          pluralRules(locale, ordinal ? 'ordinal' : 'cardinal').select(Number(shifted)),
+        ))
+      : caseOf(variants, raw)) ?? caseOf(variants, 'other')
+  );
 }
 
 const NUMERIC = /^(number|integer|percent|currency|unit)$/;
@@ -112,7 +121,7 @@ function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): strin
   if (NUMERIC.test(format)) {
     const n = value === null || value === '' ? NaN : Number(value);
     if (Number.isNaN(n)) return degrade(`cannot format ${describe(value)} as a number`);
-    value = n;
+    if (!isCount(value)) value = n;
   }
 
   switch (format) {
@@ -175,7 +184,7 @@ export function autoFormat(value: unknown, locale: string, ctx?: FormatContext):
     warnOnce(`${describe(value)}${where(ctx)} renders as plain text`);
     return String(value);
   }
-  if (typeof value === 'number') return numberFormat(locale).format(value);
+  if (isCount(value)) return numberFormat(locale).format(value);
   if (value instanceof Date) return dateTimeFormat(locale).format(value);
   const text = String(value);
   // an element, a promise or any object with no text of its own: nobody meant to show that

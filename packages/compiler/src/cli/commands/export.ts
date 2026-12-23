@@ -12,16 +12,16 @@ const SHOWN = 5;
 
 export async function exportCommand(cfg: ResolvedConfig, values: CliValues): Promise<void> {
   const format = (values.format ?? 'xliff') as ExportFormat;
-  if (!['xliff', 'csv', 'po', 'android-xml', 'ios-strings'].includes(format)) {
+  if (!['xliff', 'csv', 'excel', 'po', 'android-xml', 'ios-strings'].includes(format)) {
     fail(
-      `[verbaly] unknown format "${values.format}", use xliff, csv, po, android-xml or ios-strings`,
+      `[verbaly] unknown format "${values.format}", use xliff, csv, excel, po, android-xml or ios-strings`,
     );
     process.exitCode = 1;
     return;
   }
   if (values.missing && isMobileFormat(format)) {
     fail(
-      `[verbaly] --missing is for translator formats (xliff, csv): ${format} already skips untranslated keys so the app falls back to the source locale`,
+      `[verbaly] --missing is for translator formats (xliff, csv, excel, po): ${format} already skips untranslated keys so the app falls back to the source locale`,
     );
     process.exitCode = 1;
     return;

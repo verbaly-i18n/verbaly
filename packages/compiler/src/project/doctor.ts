@@ -608,9 +608,10 @@ function mirrorGate(
   }
   const warnings = result.broken.filter((entry) => entry.severity === 'warning');
   if (warnings.length > 0) {
+    const shown = warnings.map((entry) => `${entry.locale}: ${entry.key}`);
     warn(
       'translations',
-      `${counted(warnings.length, 'structural warning')} (plural forms a language asks for)`,
+      `${counted(warnings.length, 'warning')} about a plural form, an exact case or a format (${preview(shown)})`,
       'run `npx verbaly check` to read them, they never fail the build',
     );
   }

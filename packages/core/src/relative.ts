@@ -2,15 +2,15 @@ import { relativeTimeFormat } from './intl';
 import type { Formatter } from './types';
 import { warnOnce } from './warn';
 
-// seconds per unit, largest first (auto pick)
-const REL_UNITS: [Intl.RelativeTimeFormatUnit, number][] = [
-  ['year', 31536000],
-  ['month', 2592000],
-  ['week', 604800],
-  ['day', 86400],
-  ['hour', 3600],
-  ['minute', 60],
-  ['second', 1],
+// seconds per unit, and from how many it is picked: where the one below would round up into it
+const REL_UNITS: [Intl.RelativeTimeFormatUnit, number, number][] = [
+  ['year', 31536000, 29808000],
+  ['month', 2592000, 2592000],
+  ['week', 604800, 561600],
+  ['day', 86400, 84600],
+  ['hour', 3600, 3570],
+  ['minute', 60, 59.5],
+  ['second', 1, 0],
 ];
 
 // the type and never the value (the warn set must stay bounded); only number|Date reaches here
@@ -36,15 +36,12 @@ export const relativeFormatter: Formatter = (value, locale, arg, info) => {
     const fmt = relativeTimeFormat(locale);
     if (typeof value === 'number') return fmt.format(value, arg as Intl.RelativeTimeFormatUnit);
     const diffSec = (value.getTime() - Date.now()) / 1000;
-    if (arg) {
-      const per = REL_UNITS.find(([unit]) => unit === arg)?.[1];
-      if (!per) throw new RangeError(arg);
-      return fmt.format(Math.round(diffSec / per), arg as Intl.RelativeTimeFormatUnit);
-    }
-    const [unit, per] = REL_UNITS.find(([, s]) => Math.abs(diffSec) >= s) ?? ['second', 1];
+    const [unit, per] = REL_UNITS.find(([name, , from]) =>
+      arg ? name === arg : Math.abs(diffSec) >= from,
+    )!;
     return fmt.format(Math.round(diffSec / per), unit);
   } catch {
-    // an invalid Date lands here too, so the warn names both suspects instead of blaming the unit
+    // an invalid Date and a unit off the table both land here, so the warn names the two suspects
     return degrade(`cannot format ${describe(value)} as "${arg}"`);
   }
 };

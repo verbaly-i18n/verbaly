@@ -21,6 +21,13 @@ describe('ICU escape-hatch', () => {
     expect(f('m', { count: 1 })).toBe('1 item');
   });
 
+  it('plural =N reads a negative and a decimal number', () => {
+    const f = t('It is {n, plural, =-1 {one below} =1.5 {one and a half} other {# degrees}} today');
+    expect(f('m', { n: -1 })).toBe('It is one below today');
+    expect(f('m', { n: 1.5 })).toBe('It is one and a half today');
+    expect(f('m', { n: 3 })).toBe('It is 3 degrees today');
+  });
+
   it('select', () => {
     const f = t('{g, select, male {he} female {she} other {they}}');
     expect(f('m', { g: 'female' })).toBe('she');

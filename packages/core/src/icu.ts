@@ -145,12 +145,6 @@ export function parseIcu(message: string): MessageNode[] {
   }
 
   function readSelector(): string {
-    if (at() === '=') {
-      let s = '=';
-      i++;
-      while (i < message.length && /[0-9]/.test(at())) s += message[i++];
-      return s;
-    }
     let s = '';
     while (i < message.length && !/[\s{]/.test(at())) s += message[i++];
     return s;

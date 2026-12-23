@@ -32,6 +32,20 @@ describe('the gate looks inside an ICU message', () => {
     expect(errors(issues)[0]).toContain('renders empty');
   });
 
+  it('reads an exact case below zero, in both syntaxes', () => {
+    for (const [source, translation] of [
+      ['{n, plural, =-1 {below} other {# degrees}}', '{n, plural, other {# grados}}'],
+      ['{n | =-1: below | other: # degrees}', '{n | other: # grados}'],
+    ] as const) {
+      expect(validateMessage(source, 'en').map((issue) => issue.message)).toEqual([]);
+      const issues = validatePair(source, translation);
+      expect(errors(issues)).toEqual([]);
+      expect(issues.map((issue) => issue.message)).toEqual([
+        'the translation lost 1 exact case for {n} (=-1), so "other" renders instead',
+      ]);
+    }
+  });
+
   it('reads an exact case, so losing =0 is reported as falling back to other', () => {
     const source = '{count, plural, =0 {none} one {# file} other {# files}}';
     const issues = validatePair(source, '{count, plural, one {# archivo} other {# archivos}}');

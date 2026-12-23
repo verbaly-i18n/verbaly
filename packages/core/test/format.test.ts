@@ -1,4 +1,5 @@
-import { describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { parseIcu } from '../src/icu';
 import { createVerbaly } from '../src/instance';
 import { relativeFormatter } from '../src/relative';
 import { numberFormat } from '../src/intl';
@@ -378,6 +379,87 @@ describe('relative time with explicit unit', () => {
     expect(spy.mock.calls[0]![0]).toContain('cannot format an invalid Date as "day"');
     v.setLocale('es');
     spy.mockRestore();
+  });
+});
+
+describe('a relative time picks its unit after rounding', () => {
+  const at = createVerbaly({
+    locale: 'en',
+    messages: { en: { when: '{d:relative}', days: '{d:relative/day}' } },
+    formatters: { relative: relativeFormatter },
+  });
+  const NOW = new Date('2026-12-22T12:00:00Z').getTime();
+  const ago = (seconds: number, key: 'when' | 'days' = 'when'): string =>
+    at.t(key, { d: new Date(NOW - seconds * 1000) });
+  const HOUR = 3600;
+  const DAY = 24 * HOUR;
+
+  beforeEach(() => void vi.useFakeTimers({ now: NOW }));
+  afterEach(() => void vi.useRealTimers());
+
+  it('never says 60 seconds, 60 minutes, 24 hours, 7 days or 12 months', () => {
+    expect(ago(59.7)).toBe('1 minute ago');
+    expect(ago(59.7 * 60)).toBe('1 hour ago');
+    expect(ago(23.7 * HOUR)).toBe('yesterday');
+    expect(ago(6.8 * DAY)).toBe('last week');
+    expect(ago(350 * DAY)).toBe('last year');
+    expect(ago(-59.7)).toBe('in 1 minute');
+  });
+
+  it('keeps the smaller unit until it rounds up into the next one', () => {
+    expect(ago(59)).toBe('59 seconds ago');
+    expect(ago(59 * 60)).toBe('59 minutes ago');
+    expect(ago(23 * HOUR)).toBe('23 hours ago');
+    expect(ago(6 * DAY)).toBe('6 days ago');
+    expect(ago(28 * DAY)).toBe('4 weeks ago');
+    expect(ago(340 * DAY)).toBe('11 months ago');
+  });
+
+  it('leaves a unit the message names alone', () => {
+    expect(ago(6.8 * DAY, 'days')).toBe('7 days ago');
+  });
+});
+
+describe('a bigint is a number', () => {
+  // past 2^53 a Number has already lost the last digits, which is why someone holds a bigint
+  const BIG = 12345678901234567890n;
+  // typed as a string: the params of a literal are read in the syntax of Verbaly, not in ICU
+  const OFFSET: string =
+    '{n, plural, offset:1 =1 {you} one {you and # other} other {you and # others}}';
+  const w = createVerbaly({
+    locale: 'en',
+    icu: parseIcu,
+    messages: {
+      en: {
+        plain: '{n}',
+        plural: '{n | =0: none | one: # item | other: # items}',
+        styled: '{n:number}',
+        price: '{n:currency/EUR}',
+        share: '{n:percent}',
+        rest: OFFSET,
+      },
+    },
+  });
+
+  it('takes its separators and its plural form', () => {
+    expect(w.t('plain', { n: 1234567n })).toBe('1,234,567');
+    expect(w.t('plural', { n: 0n })).toBe('none');
+    expect(w.t('plural', { n: 1n })).toBe('1 item');
+    expect(w.t('plural', { n: 1200n })).toBe('1,200 items');
+  });
+
+  it('keeps every digit in every numeric format', () => {
+    expect(w.t('plain', { n: BIG })).toBe('12,345,678,901,234,567,890');
+    expect(w.t('plural', { n: BIG })).toBe('12,345,678,901,234,567,890 items');
+    expect(w.t('styled', { n: BIG })).toBe('12,345,678,901,234,567,890');
+    expect(w.t('price', { n: BIG })).toBe('€12,345,678,901,234,567,890.00');
+    expect(w.t('share', { n: 2n })).toBe('200%');
+  });
+
+  it('does not throw in a plural with an offset', () => {
+    expect(w.t('rest', { n: 1n })).toBe('you');
+    expect(w.t('rest', { n: 2n })).toBe('you and 1 other');
+    expect(w.t('rest', { n: 5n })).toBe('you and 4 others');
   });
 });
 

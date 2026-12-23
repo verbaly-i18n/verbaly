@@ -244,6 +244,15 @@ describe('collectParams', () => {
     }
   });
 
+  it('infers number from an exact case below zero or with decimals', () => {
+    for (const message of [
+      '{count | =-1: bajo cero | other: #}',
+      '{count, plural, =-1 {bajo cero} =1.5 {uno y medio} other {#}}',
+    ]) {
+      expect(renderParamType(collectParams(message).get('count')!)).toBe('number');
+    }
+  });
+
   it('infers string from selects', () => {
     const params = collectParams('{gender | male: él | other: elle}');
     expect(renderParamType(params.get('gender')!)).toBe('string');

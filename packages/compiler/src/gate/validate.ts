@@ -45,7 +45,8 @@ interface VariantShape {
   ordinal: boolean;
 }
 
-const EXACT = /^=\d+$/;
+// the exact cases a count can match, in both syntaxes: =0, =-1 and =1.5
+export const EXACT = /^=-?\d+(?:\.\d+)?$/;
 
 // param name → its plural/select block, when it has one; first block per name wins
 function shapes(nodes: MessageNode[]): Map<string, VariantShape> {

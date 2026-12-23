@@ -1,5 +1,5 @@
 import { parse, parseIcu, type MessageNode } from 'verbaly';
-import { PLURAL_CATEGORIES } from '../gate/validate';
+import { EXACT, PLURAL_CATEGORIES } from '../gate/validate';
 
 export type ParamType = 'number' | 'string' | 'date' | 'unknown';
 
@@ -21,7 +21,7 @@ function visit(nodes: MessageNode[], out: Map<string, Set<ParamType>>): void {
 
     if (node.variants) {
       for (const [key, body] of node.variants) {
-        if (PLURAL_CATEGORIES.has(key) || /^=\d+$/.test(key)) types.add('number');
+        if (PLURAL_CATEGORIES.has(key) || EXACT.test(key)) types.add('number');
         else if (key !== 'other') types.add('string');
         visit(body, out);
       }

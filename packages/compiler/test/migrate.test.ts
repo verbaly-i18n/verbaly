@@ -330,6 +330,8 @@ describe('what another library writes that Verbaly reads as text', () => {
     };
     const said = reasons(catalog, 'next-intl');
     expect(Object.keys(said).sort()).toEqual(['day', 'price']);
-    expect(said.price).toContain('::currency/EUR');
+    expect(said.price).toBe(
+      'uses the style of {n, number, ::currency/EUR}, which Verbaly does not have',
+    );
   });
 });

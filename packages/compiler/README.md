@@ -298,14 +298,17 @@ Catalogs are **plain JSON**, in whichever shape your file already has: most TMS 
 
 ```bash
 npx verbaly export                    # verbaly-export/<locale>.xlf (XLIFF 2.0, source + target per unit)
-npx verbaly export --format csv       # spreadsheet-friendly: key,source,target,location
+npx verbaly export --format excel     # a .csv Excel opens in columns with a double click
+npx verbaly export --format csv       # key,source,target,location, for any other tool
 npx verbaly export --format po        # gettext PO (msgctxt = key, works with any PO editor)
 npx verbaly import verbaly-export/es.xlf   # fill the catalog back
 ```
 
 `export` writes one file per target locale with the source text alongside the current translation (`--missing` exports only the untranslated entries). Every entry carries **where the text lives in your source** (XLIFF `location` notes, a `location` column in CSV, `#:` comments in PO), so translators and TMS tools see the context instead of guessing it. In XLIFF, `{params}` and rich tags travel as **protected inline codes with semantic ids** (`<ph id="name"/>`, `<pc id="em">`), so TMS editors show them as untouchable chips instead of editable raw syntax. `import` reads XLIFF 2.0/1.2, CSV or PO back (PO entries flagged `fuzzy` count as untranslated, and a CSV a spreadsheet saved with semicolons or tabs reads like one with commas) and **validates every entry like `translate` does**: a translation that drops a `{param}`, a variant block or an `<em>` tag is rejected, with what it lost, so a translator's typo can't break your UI. What was fine is saved, and the command exits 1 so a script hears about the rest. Existing translations are kept unless `--overwrite`; `--dry-run` previews everything.
 
-**A file comes back changed, and `import` reads it as it means.** A tool may split a text into segments, which are joined again in their order; its translation memory suggestions are never taken for the translation; and a text the file marks as not translated yet, with the source copied into it, is left out and named. A file that is not UTF-8 stops the import instead of losing its accents. The CSV `export` writes opens with its accents in Excel, which keeps them if you save it in place.
+**A file comes back changed, and `import` reads it as it means.** A tool may split a text into segments, which are joined again in their order; its translation memory suggestions are never taken for the translation; and a text the file marks as not translated yet, with the source copied into it, is left out and named. A file that is not UTF-8 stops the import instead of losing its accents.
+
+**For a translator who works in Excel, use `--format excel`.** A plain CSV opens in a single column where Windows separates lists with a semicolon, and Excel rewrites some of its cells when it saves: `1/2` becomes a date, and a key that starts with a hyphen becomes `#NAME?`. The file `--format excel` writes opens in columns in every country and comes back as it went. The translator saves it in place, and `import` reads it like any other `.csv`.
 
 A file names its language the way its tool writes it, so `import` reads that name as one of your locales: gettext's `pt_BR` (or a `PT-br`) fills the `pt-BR` you have. A file for a new language starts its catalog, under the tag's proper spelling, unless your config lists its `locales`: then a language outside that list is skipped with a warning and exit code 1, because the app would never load it. Add the locale to the list first, or pass `--locale`.
 

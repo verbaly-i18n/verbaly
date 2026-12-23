@@ -1,6 +1,6 @@
 import { mkdtempSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { join } from 'node:path';
+import { basename, join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import type { Catalogs } from '../src/catalog/catalog';
 import { resolveConfig } from '../src/config/config';
@@ -885,6 +885,84 @@ describe('XLIFF as a translation tool returns it', () => {
   it('asks the tool not to split what it exports', () => {
     const result = exportCatalogs(cfg(), { en: EN, es: {} });
     expect(readFileSync(result.files[0]!.path, 'utf8')).toMatch(/<file [^>]*canResegment="no"/);
+  });
+});
+
+describe('the file for Excel', () => {
+  const DASH = '-Ab3dE4f';
+  const exported = (source: Record<string, string>, target: Record<string, string> = {}) => {
+    const result = exportCatalogs(cfg(), { en: source, es: target }, { format: 'excel' });
+    const { path } = result.files[0]!;
+    return { path, text: readFileSync(path).toString('utf16le') };
+  };
+
+  it('is a .csv in UTF-16 with its mark and tabs, which no list separator changes', () => {
+    const { path, text } = exported({ save: 'Save, now' }, { save: 'Guardar ñ' });
+    expect(basename(path)).toBe('es.csv');
+    expect([...readFileSync(path).subarray(0, 2)]).toEqual([0xff, 0xfe]);
+    expect(text).toBe(
+      '\uFEFFkey\tsource\ttarget\tlocation\r\n"=""save"""\tSave, now\tGuardar ñ\t\r\n',
+    );
+  });
+
+  // read in a real Excel: raw, the key came back as #NAME?, 1/2 as 1-Feb and 007 as 7
+  it('writes as text what Excel would read as a formula, a number or a date, and only that', () => {
+    const cell = (text: string) => exported({ k: text }).text.split('\r\n')[1]!.split('\t')[1];
+    for (const text of [
+      '- one item',
+      '=1+1',
+      '+34',
+      '(5)',
+      '1/2',
+      'May 5',
+      '007',
+      '1e3',
+      'True',
+      'Falso',
+    ]) {
+      expect(cell(text), text).toBe(`"=""${text}"""`);
+    }
+    for (const text of ['Save', 'Hello {name}', 'Boarding closes 30 minutes before departure.']) {
+      expect(cell(text), text).toBe(text);
+    }
+  });
+
+  // in a real Excel a text of 309 characters came back as #NAME?, and joined pieces came back whole
+  it('joins a long text from pieces a formula can hold', () => {
+    const long = `- ${'one "word" after 😀 another '.repeat(20)}`;
+    const { path, text } = exported({ [`k.${'a'.repeat(300)}`]: long }, {});
+    const cells = text.split('\r\n')[1]!.split('\t').slice(0, 2);
+    for (const cell of cells) {
+      const formula = cell.slice(1, -1).replaceAll('""', '"');
+      expect(formula).toMatch(/^="/);
+      for (const [, piece] of formula.matchAll(/"((?:[^"]|"")*)"/g)) {
+        expect(piece!.length).toBeLessThanOrEqual(255);
+      }
+    }
+    expect(Object.values(parseExchangeFile(path).sources)).toEqual([long]);
+  });
+
+  it('comes back the same when nobody opened it', () => {
+    const texts = ['- a\n- b', 'say "hi"', '="x"', 'tab\there', '1/2', 'a, b; c', '日本 café'];
+    const source = Object.fromEntries(texts.map((text, i) => [i ? `k${i}` : DASH, text]));
+    const { path } = exported(source, source);
+    expect(parseExchangeFile(path)).toEqual({ locale: 'es', entries: source, sources: source });
+  });
+
+  it('comes back as Excel saves it, with the plain text in every cell', () => {
+    const file = scratch('es.csv', '');
+    const saved = `key\tsource\ttarget\tlocation\r\n${DASH}\t1/2\t"Di ""ya"""\tsrc/a.ts\r\n`;
+    writeFileSync(file, Buffer.from(`\uFEFF${saved}`, 'utf16le'));
+    const { entries, sources } = parseExchangeFile(file);
+    expect({ entries, sources }).toEqual({
+      entries: { [DASH]: 'Di "ya"' },
+      sources: { [DASH]: '1/2' },
+    });
+  });
+
+  it('leaves alone a text of another CSV that is written like a formula', () => {
+    const file = scratch('es.csv', 'key,source,target\r\ncode,"=""x""","=""y"""\r\n');
+    expect(parseExchangeFile(file).entries).toEqual({ code: '="y"' });
   });
 });
 

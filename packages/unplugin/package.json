@@ -55,7 +55,7 @@
   "devDependencies": {
     "esbuild": "^0.28.2",
     "verbaly": "workspace:^",
-    "webpack": "^5.114.1"
+    "webpack": "^5.114.2"
   },
   "scripts": {
     "build": "tsdown",

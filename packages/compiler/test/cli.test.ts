@@ -114,7 +114,7 @@ describe('runCli: dispatch and exit codes', () => {
   it('export rejects an unknown format', async () => {
     const root = makeProject({ en: { a: 'A' }, es: { a: '' } });
     await runCli(['export', '--root', root, '--format', 'yaml']);
-    expect(output(error)).toContain('unknown format "yaml"');
+    expect(output(error)).toContain('unknown format "yaml", use xliff, csv, excel, po,');
     expect(process.exitCode).toBe(1);
   });
 

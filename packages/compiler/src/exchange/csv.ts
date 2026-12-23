@@ -6,15 +6,64 @@ const BOM = '\uFEFF';
 
 // CSV (RFC 4180); import reads columns by header name, so location round-trips inert
 export function toCsv(entries: ExchangeEntry[]): string {
-  const rows = entries.map(
-    ({ key, source, target, location }) =>
-      `${csvField(key)},${csvField(source)},${csvField(target)},${csvField(location?.join('; ') ?? '')}`,
-  );
-  return `${BOM}${['key,source,target,location', ...rows, ''].join('\r\n')}`;
+  return table(entries, ',');
 }
 
-function csvField(text: string): string {
-  return /[",\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+// UTF-16 with tabs is what Excel opens in columns whatever list separator the country uses
+export function toExcel(entries: ExchangeEntry[]): Uint8Array {
+  const cells = entries.map((entry) => ({
+    ...entry,
+    key: asText(entry.key),
+    source: safeCell(entry.source),
+    target: safeCell(entry.target),
+  }));
+  return Buffer.from(table(cells, '\t'), 'utf16le');
+}
+
+function table(entries: ExchangeEntry[], separator: string): string {
+  const rows = entries.map(({ key, source, target, location }) => [
+    key,
+    source,
+    target,
+    location?.join('; ') ?? '',
+  ]);
+  const lines = [['key', 'source', 'target', 'location'], ...rows].map((row) =>
+    row.map((cell) => csvField(cell, separator)).join(separator),
+  );
+  return `${BOM}${[...lines, ''].join('\r\n')}`;
+}
+
+function csvField(text: string, separator: string): string {
+  return text.includes(separator) || /["\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+}
+
+// Excel saves what it shows: a key like -Ab3dE4f came back as #NAME?, 1/2 as 1-Feb and 007 as 7
+const REREAD = /^[-=+@(]|^(?=.*\d).{1,40}$/;
+// and it writes in capitals what its own language says for true and false
+const BOOLEANS = new Set(
+  (
+    'true false verdadero falso verdadeiro vrai faux wahr falsch vero waar onwaar sant falskt ' +
+    'sand falsk usann tosi epätosi prawda fałsz pravda nepravda igaz hamis doğru yanlış истина ложь'
+  ).split(' '),
+);
+
+function safeCell(text: string): string {
+  return REREAD.test(text) || BOOLEANS.has(text.toLowerCase()) ? asText(text) : text;
+}
+
+// a formula that is only a text: Excel shows it, and saves it, exactly as written
+function asText(text: string): string {
+  // a text inside a formula ends at 255 characters, so a longer one is joined from pieces
+  const pieces = text.match(/[^]{1,120}/gu) ?? [''];
+  return `=${pieces.map((piece) => `"${piece.replace(/"/g, '""')}"`).join('&')}`;
+}
+
+const AS_TEXT = /^="(?:[^"]|"")*"(?:&"(?:[^"]|"")*")*$/;
+
+function fromText(cell: string): string {
+  if (!AS_TEXT.test(cell)) return cell;
+  const pieces = cell.matchAll(/"((?:[^"]|"")*)"/g);
+  return Array.from(pieces, ([, piece]) => piece!.replace(/""/g, '"')).join('');
 }
 
 export function parseCsv(content: string): {
@@ -31,7 +80,9 @@ export function parseCsv(content: string): {
   }
   const entries = emptyCatalog();
   const sources = emptyCatalog();
-  for (const row of rows.slice(1)) {
+  for (const cells of rows.slice(1)) {
+    // our file for Excel, still as we wrote it: every key there is a text formula, and only there
+    const row = AS_TEXT.test(cells[keyCol] ?? '') ? cells.map(fromText) : cells;
     const key = row[keyCol];
     if (!key) continue;
     entries[key] = row[targetCol] ?? '';
