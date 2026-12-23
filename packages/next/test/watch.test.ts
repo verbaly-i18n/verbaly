@@ -154,7 +154,8 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     } as typeof compiler;
     await startLive(counting, cfg);
     writeFileSync(join(cfg.root, 'src', 'a.tsx'), 'export const a = t`One`;\n');
-    await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
+    // the first run saves en.json and so starts a second, later than quiet waits on a slow machine
+    await vi.waitFor(() => expect(runs).toBeGreaterThan(1), { timeout: EVENT });
     const settled = await quiet(() => runs);
     // .verbaly, .next, node_modules and .d.ts writes must never retrigger
     mkdirSync(join(cfg.root, '.next'), { recursive: true });

@@ -100,6 +100,8 @@ describe('watchProject', SEVERAL, () => {
     try {
       writeFileSync(join(cfg.root, 'src', 'app.ts'), 't`Hola`;');
       await vi.waitFor(() => expect(runs).toBeGreaterThan(0), { timeout: EVENT });
+      // one save can be told twice, further apart than this debounce
+      await quiet(() => runs);
       const settled = runs;
       writeFileSync(join(cfg.root, 'locales', 'en.json'), '{"a":"A"}');
       writeFileSync(join(cfg.root, 'verbaly.d.ts'), 'declare const x: string;');
