@@ -15,7 +15,7 @@
 </p>
 
 <p align="center">
-  <img src="https://raw.githubusercontent.com/verbaly-i18n/verbaly/develop/assets/hero.gif" alt="On the left, a component that writes t`Welcome back, ${name}`, t`You have ${count} new messages` and t`Open inbox`. On the right, the same page in a browser switching from English to Spanish to Portuguese. Below, the four steps: write, extract, translate, check." width="760" />
+  <img src="https://raw.githubusercontent.com/verbaly-i18n/verbaly/develop/assets/hero-light.svg" alt="One line of code, t`${name} sent you ${count} photos`, and under it the sentence people read, changing from English to Spanish, Japanese, German and Arabic. Two threads tie each value to its place, and the values move to where each language puts them." width="760" />
 </p>
 
 You write the sentence where it is used, and the compiler gives it a stable key, writes your translation files and types every param. This package is the runtime: **a 3.49 KB runtime** with zero dependencies, and a site with no framework ships **6.38 KB**, both measured on every release.

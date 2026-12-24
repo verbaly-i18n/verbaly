@@ -23,7 +23,7 @@
 </p>
 
 <p align="center">
-  <img src="assets/hero.gif" alt="On the left, a component that writes t`Welcome back, ${name}`, t`You have ${count} new messages` and t`Open inbox`. On the right, the same page in a browser switching from English to Spanish to Portuguese. Below, the four steps: write, extract, translate, check." width="860" />
+  <a href="https://verbaly.dev#gh-light-mode-only"><img src="assets/hero-light.svg" alt="One line of code, t`${name} sent you ${count} photos`, and under it the sentence people read, changing from English to Spanish, Japanese, German and Arabic. Two threads tie each value to its place, and the values move to where each language puts them." width="860" /></a><a href="https://verbaly.dev#gh-dark-mode-only"><img src="assets/hero-dark.svg" alt="One line of code, t`${name} sent you ${count} photos`, and under it the sentence people read, changing from English to Spanish, Japanese, German and Arabic. Two threads tie each value to its place, and the values move to where each language puts them." width="860" /></a>
 </p>
 
 <p align="center">
