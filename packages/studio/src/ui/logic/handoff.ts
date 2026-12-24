@@ -1,5 +1,5 @@
 import type { Panel, Undefined } from './model';
-import type { Item } from './work';
+import { WORK, type Item } from './work';
 
 // Studio has no assistant: it writes the request, and the agent you already use does the work.
 export interface Handoff {
@@ -24,42 +24,119 @@ function afterSaving(panel: Panel, locale: string): string {
   return `This project lets you approve: set approve to true in verbaly_write_drafts, or run \`npx verbaly review --locale ${locale} --approve\` after the import. Tell me which ones you approved over a doubt.`;
 }
 
-export function handTexts(panel: Panel, items: readonly Item[]): Handoff {
-  const locale = items[0]!.cell.locale;
-  const name = englishName(locale);
-  const source = englishName(panel.sourceLocale);
-  const one = items.length === 1;
-  const list = items.map(({ row, cell, kind, why }, at) =>
-    [
-      `${at + 1}. ${row.key}${row.origins[0] ? ` (used in ${row.origins.slice(0, 3).join(', ')})` : ''}`,
-      `   ${source}: ${row.source}`,
-      ...(cell.text ? [`   ${name} now: ${cell.text}`] : []),
-      ...(kind === 'missing' || why
-        ? [`   Problem: ${kind === 'missing' ? 'it has no translation' : why}`]
-        : []),
-    ].join('\n'),
+const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
+
+// past this many a request names no more texts: the agent has a tool that lists them all
+const NAMED = 20;
+
+function missingPart(items: readonly Item[]): string {
+  const by = new Map<string, string[]>();
+  for (const { cell, row } of items) {
+    const keys = by.get(cell.locale);
+    if (keys) keys.push(row.key);
+    else by.set(cell.locale, [row.key]);
+  }
+  const named = items.length <= NAMED;
+  const list = [...by].map(
+    ([locale, keys]) => `${locale} ${named ? keys.join(', ') : keys.length}`,
   );
+  const lines = named ? `\n${list.map((line) => `- ${line}`).join('\n')}` : ` ${list.join(', ')}.`;
+  return `Missing (${items.length}):${lines}${named ? '\n' : ' '}The verbaly_missing tool lists them with their source text, and \`npx verbaly export --missing --format csv\` writes them in a file.`;
+}
+
+// why a text has to be written again, for a reader who did not write the source
+function reasonOf({ kind, cell }: Item): string {
+  if (kind === 'broken') return cell.issue ?? 'it does not render';
+  const said = cell.reasons.filter(({ signal }) => signal !== 'outdated').map(({ text }) => text);
+  if (kind === 'outdated') said.unshift('the source text changed after it');
+  return said.join('; ');
+}
+
+// a list cut where it stops being read, with who says the rest
+function named(items: readonly string[], rest: string): string {
+  const lines = items.slice(0, NAMED).map((line) => `- ${line}`);
+  if (items.length > NAMED) lines.push(`- and ${items.length - NAMED} more: ${rest}`);
+  return lines.join('\n');
+}
+
+function wrongPart(said: string, items: readonly Item[], rest: string): string {
+  const lines = items.map((item) => `${item.cell.locale} ${item.row.key}: ${reasonOf(item)}`);
+  return `${said}:\n${named(lines, rest)}`;
+}
+
+function lostPart(panel: Panel, lost: readonly Undefined[]): string {
+  const keys = lost.map(({ key, files }) => `${key} (${files.join(', ')})`);
+  return `My code calls ${counted(lost.length, 'key')} that no catalog has, so \`npx verbaly check\` fails:\n${named(keys, '`npx verbaly check` lists them')}\nIf a key is a typo, fix it in the code. If its text is new, add it to ${panel.dir}/${panel.sourceLocale}.json and run \`npx verbaly extract\`.`;
+}
+
+function savingPart(panel: Panel): string {
+  const agent = panel.review === 'agent';
+  return [
+    'Keep every {param} and every tag.',
+    `Save with the verbaly_write_drafts tool, overwrite true${agent ? ' and approve true' : ''}.`,
+    `Without that tool, write a CSV file for each language with the columns key, source and target, and run \`npx verbaly import <file> --locale <language> ${agent ? '--agent' : '--draft'} --overwrite\`.`,
+    `Never write in ${panel.dir}/<language>.json by hand: nobody would know a machine wrote it.`,
+  ].join(' ');
+}
+
+// One request for everything that needs work, however many languages and texts it is.
+export function handWork(
+  panel: Panel,
+  items: readonly Item[],
+  lost: readonly Undefined[] = [],
+): Handoff {
+  const work = items.filter(({ kind }) => WORK.includes(kind));
+  const missing = work.filter(({ kind }) => kind === 'missing');
+  const wrong = work.filter(({ kind }) => kind === 'broken' || kind === 'outdated');
+  // a doubt can turn out to be nothing: "Total" is the same word in Spanish
+  const look = work.filter(({ kind }) => kind === 'look');
+  const languages = [...new Set(work.map(({ cell }) => cell.locale))];
+  const where =
+    languages.length === 1 ? englishName(languages[0]!) : `${languages.length} languages`;
+  const texts = counted(work.length, 'text');
   return {
-    title: `Hand ${one ? 'this text' : `these ${items.length} texts`} to your agent`,
+    title: `Hand ${work.length ? texts : counted(lost.length, 'key')} to your agent`,
     text: [
-      `Write ${one ? 'this' : `these ${items.length}`} ${name} translation${one ? '' : 's'} in this Verbaly project.`,
-      ...list,
-      `Keep every {param} and every tag of the ${source} text.`,
-      `Save ${one ? 'it' : 'them'} with the verbaly_write_drafts tool: locale "${locale}", overwrite true. Without that tool, write a CSV file with the columns key, source and target, and run \`npx verbaly import <file> --locale ${locale} --draft --overwrite\`. Never write in ${panel.dir}/${locale}.json by hand: ${one ? 'it' : 'they'} would not wait for anybody to read ${one ? 'it' : 'them'}.`,
-      `Finish with \`npx verbaly check\`. ${afterSaving(panel, locale)}`,
+      work.length
+        ? `Finish the translations of this Verbaly project: ${texts} in ${where} ${work.length === 1 ? 'needs' : 'need'} work.`
+        : 'Fix the keys of this Verbaly project.',
+      ...(lost.length ? [lostPart(panel, lost)] : []),
+      ...(missing.length ? [missingPart(missing)] : []),
+      ...(wrong.length
+        ? [wrongPart(`Write again (${wrong.length})`, wrong, 'verbaly_missing lists them')]
+        : []),
+      ...(look.length
+        ? [
+            wrongPart(
+              `Look at (${look.length}), and write again only what is wrong`,
+              look,
+              'verbaly_drafts lists them',
+            ),
+          ]
+        : []),
+      ...(work.length ? [savingPart(panel)] : []),
+      ['Finish with `npx verbaly check`.', ...(work.length ? [closing(panel)] : [])].join(' '),
     ].join('\n\n'),
   };
 }
 
-export function handKeys(panel: Panel, keys: readonly Undefined[]): Handoff {
-  const one = keys.length === 1;
+const closing = (panel: Panel): string =>
+  panel.review === 'agent'
+    ? 'This project lets you approve: tell me which ones you approved over a doubt.'
+    : 'I read them in Studio, so do not approve anything.';
+
+// Given once, in a file the team sees: after it nothing the agent writes waits for anybody.
+export function handPermission(): Handoff {
   return {
-    title: `Hand ${one ? 'this key' : `these ${keys.length} keys`} to your agent`,
+    title: 'Let your agent approve',
     text: [
-      `My code calls ${one ? 'a key' : 'keys'} that no Verbaly catalog has, so \`npx verbaly check\` fails.`,
-      keys.map((entry, at) => `${at + 1}. ${entry.key} (${entry.files.join(', ')})`).join('\n'),
-      `If a key is a typo, fix it in the code. If its text is new, add it to ${panel.dir}/${panel.sourceLocale}.json and run \`npx verbaly extract\`.`,
-      'Finish with `npx verbaly check`.',
+      'Let yourself approve the translations of this Verbaly project.',
+      [
+        "1. Add review: 'agent' to the Verbaly config file.",
+        '2. Run `npx verbaly review --approve` to approve what waits today.',
+        '3. From now on save and approve in one step: set approve to true in verbaly_write_drafts, or run `npx verbaly import <file> --agent`.',
+      ].join('\n'),
+      'Tell me which ones you approved over a doubt, and why.',
     ].join('\n\n'),
   };
 }

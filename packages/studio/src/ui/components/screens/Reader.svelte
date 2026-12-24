@@ -4,7 +4,9 @@
   import Mark from '../parts/Mark.svelte';
   import Msg from '../parts/Msg.svelte';
   import Place from '../parts/Place.svelte';
-  import { handTexts } from '../../logic/handoff';
+  import { handWork } from '../../logic/handoff';
+  import { quotedIn } from '../../logic/text';
+  import { WORK } from '../../logic/work';
   import type { Run, Studio } from '../../data/studio.svelte';
   import { KIND, LIST, nameOf, READ } from '../../logic/words';
 
@@ -15,6 +17,7 @@
   const item = $derived(over ? undefined : studio.item(run.keys[run.at]!, run.locale));
   const name = $derived(nameOf(run.locale));
   const writes = $derived(item?.kind === 'broken' || item?.kind === 'missing');
+  const quoted = $derived(quotedIn(item?.why ?? ''));
   const others = $derived(
     (item?.row.cells ?? []).filter(
       (cell) => cell.locale !== run.locale && cell.text && cell.state !== 'broken',
@@ -130,7 +133,7 @@
     {#if item}
       <div>
         <p class="lang">{nameOf(studio.panel.sourceLocale)}</p>
-        <p class="source"><Msg text={item.row.source} locale={studio.panel.sourceLocale} /></p>
+        <p class="source"><Msg text={item.row.source} locale={studio.panel.sourceLocale} quoted={quoted.source} /></p>
       </div>
       <div>
         <p class="lang">{name}</p>
@@ -146,9 +149,8 @@
               <Msg
                 text={item.cell.text}
                 locale={run.locale}
-                source={item.row.source}
-                kind={item.kind}
-                why={item.why}
+                quoted={quoted.here}
+                breaks={item.kind === 'broken' ? item.row.source : undefined}
               />
             {:else}{READ.empty}{/if}
           </button>
@@ -176,10 +178,12 @@
             <button class="btn" onclick={() => (editing = true)}>{READ.edit} <kbd>E</kbd></button>
           {/if}
           <button class="btn bare" onclick={() => go(1)}>{READ.skip} <kbd>→</kbd></button>
-          <button
-            class="btn bare hand"
-            onclick={() => (studio.handoff = handTexts(studio.panel, [item]))}>{LIST.hand}</button
-          >
+          {#if WORK.includes(item.kind)}
+            <button
+              class="btn bare hand"
+              onclick={() => (studio.handoff = handWork(studio.panel, [item]))}>{LIST.hand}</button
+            >
+          {/if}
         </div>
       {/if}
       <div class="around">

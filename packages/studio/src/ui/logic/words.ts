@@ -7,6 +7,8 @@ import type { Counts, Kind } from './work';
 // The words are a product decision: each names a checkable fact, never a stage of a workflow.
 const plural = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 
+const listed = new Intl.ListFormat('en');
+
 const cap = (text: string) => text.charAt(0).toUpperCase() + text.slice(1);
 
 // the language's own name, with the capital a title needs: "español" starts a line as "Español"
@@ -49,25 +51,24 @@ const PART: Record<Exclude<Kind, 'ready'>, (n: number) => string> = {
   outdated: (n) => `${n} of an older text`,
   look: SECTION.look.title,
   unread: SECTION.unread.title,
-  agent: SECTION.agent.title,
+  agent: (n) => `${n} approved by your agent`,
 };
 
 export interface Part {
   kind: Kind;
   text: string;
-  // said quietly after a ready language: what your agent approved, which opens those texts
-  aside?: string;
+  // said quietly after the rest: a text that asks for no work, and pressing it opens those
+  quiet?: boolean;
 }
 
 export function partsOf(counts: Counts): Part[] {
-  if (!counts.todo) {
-    const ready: Part = { kind: 'ready', text: 'Ready to ship' };
-    if (counts.agent) ready.aside = `${counts.agent} approved by your agent`;
-    return [ready];
-  }
-  return (Object.keys(PART) as (keyof typeof PART)[])
-    .filter((kind) => counts[kind])
-    .map((kind) => ({ kind: kind as Kind, text: PART[kind](counts[kind]) }));
+  const said = (kinds: readonly Exclude<Kind, 'ready'>[], quiet: boolean): Part[] =>
+    kinds
+      .filter((kind) => counts[kind])
+      .map((kind) => ({ kind, text: PART[kind](counts[kind]), ...(quiet && { quiet }) }));
+  const work = said(['broken', 'missing', 'outdated', 'look'], false);
+  const ready: Part = { kind: 'ready', text: 'Ready to ship' };
+  return [...(work.length ? work : [ready]), ...said(['unread', 'agent'], true)];
 }
 
 // one word per tick and per mark, for whoever does not see the colour or the shape
@@ -167,7 +168,7 @@ export function liveOf({ stopped, replaced, job, finding, arriving }: Flags): Li
 
 export const HOME = {
   todo: (n: number, languages: number) =>
-    `${plural(n, 'text needs', 'texts need')} you in ${plural(languages, 'language')}`,
+    `${plural(n, 'text needs', 'texts need')} work in ${plural(languages, 'language')}`,
   ready: 'Every language is ready to ship',
   single: (n: number, name: string) => `${plural(n, 'text')} in ${name}, and no other language yet`,
   singleWhy: 'Add a language and its texts show up here, next to the ones you wrote.',
@@ -176,16 +177,20 @@ export const HOME = {
     `Studio reads the catalogs in ${dir}. Write a text in your code and find it, or run npx verbaly init to start.`,
   find: 'Find new text',
   share: (ready: number, total: number) => `${ready} of ${total} ready`,
-  review: (n: number) => `Review ${n}`,
-  reviewIn: (n: number, name: string) => `Review ${n} in ${name}`,
+  hand: (n: number) => (n === 1 ? 'Hand it to your agent' : `Hand all ${n} to your agent`),
+  seeWork: (n: number) => `See ${n}`,
+  seeWorkIn: (n: number, name: string) => `See ${n} in ${name}`,
+  done: 'Ready to ship:',
+  unread: (n: number, more: boolean) =>
+    `${n}${more ? ' more' : ''} ${n === 1 ? 'is' : 'are'} unread, with nothing odd in ${n === 1 ? 'it' : 'them'}.`,
+  unreadWhy: (n: number) =>
+    `A machine wrote ${n === 1 ? 'it, and it keeps' : 'them, and they keep'} every value and tag of your text.`,
+  permit: 'Let your agent approve',
   unreadable: 'Cannot be read',
   unreadableWhy: (file: string) => `It comes back as soon as ${file} is fixed`,
   translating: (done: number, total: number) => `Translating ${done} of ${total}`,
   since: { commit: 'Since your last commit', start: 'Since you started Studio' },
-  changed: (n: number, unread: number) =>
-    n
-      ? `${plural(n, 'text')} changed${unread ? `, ${unread} unread` : ''}.`
-      : 'No text has changed.',
+  changed: (n: number) => (n ? `${plural(n, 'text')} changed.` : 'No text has changed.'),
   seeChanges: 'See the changes',
   setup: 'Your setup',
   setupFine: 'Everything is wired.',
@@ -198,24 +203,20 @@ export const HOME = {
   problem: (scope: string) => `${scope} cannot be read.`,
 } as const;
 
-export const NEWS = {
-  wrote: (n: number, name: string) => `${plural(n, 'new translation')} in ${name}.`,
-  why: 'A machine wrote them while Studio was open, and nobody has read them.',
-  read: 'Read them',
-  later: 'Later',
-} as const;
-
 export const LIST = {
-  todo: (todo: number, total: number) => `${todo} of ${total} need you.`,
+  todo: (todo: number, total: number) =>
+    `${todo} of ${total} ${todo === 1 ? 'needs' : 'need'} work.`,
+  waits: (unread: number) =>
+    `Nothing needs work, and ${unread} ${unread === 1 ? 'is' : 'are'} unread.`,
   done: (total: number) => `All ${total} are ready.`,
   every: 'Every area',
   area: 'Area',
   compare: 'Compare languages',
-  oneByOne: 'Go one by one',
+  oneByOne: 'Read one by one',
   hand: 'Hand to your agent',
+  handAll: (n: number) => `Hand ${n} to your agent`,
   provider: 'Translate with your provider',
-  read: (n: number) => `Read ${n}`,
-  readAll: 'Mark all as read',
+  readAll: (n: number) => `Mark ${n} as read`,
   wasRead: (n: number) => `${n} marked as read`,
   show: 'Show',
   hide: 'Hide',
@@ -240,6 +241,16 @@ export const EDIT = {
   cancel: 'Cancel',
   saved: (locale: string) => `Saved in ${locale}.json`,
   insert: (name: string) => `Insert ${name}`,
+  forms: 'One line for each number your language tells apart.',
+  hash: 'is the number.',
+  empty: 'Write it',
+  before: 'Before',
+  after: 'After',
+  reads: 'Your visitor reads',
+  gaps: (labels: readonly string[]) =>
+    `${labels.length === 1 ? 'A form is' : `${labels.length} forms are`} empty, so ${listed.format(labels)} ${labels.length === 1 ? 'reads' : 'read'} the last one.`,
+  brace: 'A line has a brace, a bar or a quote that ends it early',
+  code: 'Edit as code',
   clash: 'This text changed on disk while you were writing:',
   clashEmpty: 'This text was emptied on disk while you were writing.',
   use: 'Use it',
@@ -282,13 +293,22 @@ export const CHANGES = {
   broken: (n: number) => `${n} ${n === 1 ? 'breaks' : 'break'} your site.`,
   brokenWhy: (n: number, git: boolean) =>
     `Fix ${n === 1 ? 'it' : 'them'} before you ${git ? 'commit' : 'publish'}.`,
-  unread: (n: number) => `${n} ${n === 1 ? 'is' : 'are'} unread.`,
-  unreadWhy: (n: number, git: boolean) => {
-    const stay = n === 1 ? 'it stays marked' : 'they stay marked';
-    return git ? `You can commit, and ${stay}.` : `You can publish, and ${stay}.`;
-  },
+  look: (n: number) => `${n} ${n === 1 ? 'is' : 'are'} worth a look.`,
+  agent: (n: number) => `Your agent approved ${n} over a doubt.`,
+  rest: 'The rest needs nothing from you.',
   fine: 'Nothing in them needs you.',
   source: 'The texts you wrote',
+  by: 'How to list them',
+  byText: 'By text',
+  byLanguage: 'By language',
+  group: {
+    broken: 'Break your site',
+    look: 'Worth a look',
+    agent: 'Decided over a doubt',
+    new: 'New in your code',
+    rest: 'Changed',
+  },
+  whole: ', in every language',
   copy: 'Copy the commit',
   copied: 'Copied. Studio never commits for you.',
   back: 'Put it back',
@@ -303,14 +323,11 @@ export const CHANGES = {
   },
   before: 'Before',
   now: 'Now',
-  wasMissing: 'It was missing',
-  wasNew: 'It is new',
   removed: 'Removed',
   past: 'Your last commits',
   see: 'See',
   seeIn: (subject: string) => `See the texts of “${subject}”`,
   texts: (n: number, name: string) => `${n} ${name}`,
-  more: (left: number) => `Show more, ${left} left`,
 } as const;
 
 export const SETUP = {

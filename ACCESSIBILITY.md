@@ -14,8 +14,9 @@ Verbaly puts your text on the page in every language, so it shapes how your app 
 
 Studio (`@verbaly/studio`) is a page on your own machine for reviewing translations.
 
-- **The keyboard is enough.** Ctrl+K (⌘K on a Mac) opens the search, and the arrow keys and Enter pick a result. In a list, the arrow keys walk the texts and Enter opens one. On Home, the marks of a language are one stop: the arrow keys walk its areas, each with its name and how many texts it holds, and Enter opens the one that needs you most. While you edit, Enter saves and Escape leaves. When you read one by one, Enter says a text is good, E edits it, the right arrow skips it and Escape closes. A dialog gives the focus back to what opened it.
+- **The keyboard is enough.** Ctrl+K (⌘K on a Mac) opens the search, and the arrow keys and Enter pick a result. In a list, the arrow keys walk the texts and Enter opens one. On Home, the marks of a language are one stop: the arrow keys walk its areas, each with its name and how many texts it holds, and Enter opens the one that needs the most. A plural is one field for each number, and its label says the numbers. While you edit, Enter saves and Escape leaves. When you read one by one, Enter says a text is good, E edits it, the right arrow skips it and Escape closes. A dialog gives the focus back to what opened it.
 - **Each text is marked with its language**, so a screen reader can change its voice and Arabic or Hebrew is laid out from right to left.
+- **What changed is said in words too.** Changes strikes the old words and marks the new ones, and a screen reader gets both texts whole, one after the other.
 - **Every state has a word and a shape**, next to its color. Text has a contrast of at least 4.5:1 in the light and the dark theme, and Studio follows the theme of your system until you choose one.
 - **Nothing you can undo goes away by itself.** With reduced motion on, nothing moves.
 

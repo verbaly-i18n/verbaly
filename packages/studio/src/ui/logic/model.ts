@@ -72,6 +72,8 @@ export interface Panel {
   scanning: boolean;
   // who approves here: a person, or the agent as well
   review: 'person' | 'agent';
+  // a provider that can translate from here
+  provider: boolean;
   sourceLocale: string;
   locales: string[];
   // the languages you translate into, without the ones whose catalog cannot be read
@@ -98,6 +100,7 @@ export interface RawState {
   catalogs: Catalogs;
   origins: Record<string, string[]>;
   review?: 'person' | 'agent';
+  provider?: boolean;
   drafts: Record<string, string[]>;
   approvedByAgent?: Record<string, string[]>;
   triage: Record<string, Record<string, Reason[]>>;
@@ -222,6 +225,7 @@ export function toPanel(raw: RawState): Panel {
     dir: dir.startsWith(`${root}/`) ? dir.slice(root.length + 1) : dir,
     scanning: raw.scanning,
     review: raw.review ?? 'person',
+    provider: raw.provider ?? false,
     sourceLocale: raw.sourceLocale,
     locales: raw.locales,
     targets,

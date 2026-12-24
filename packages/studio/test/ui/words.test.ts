@@ -68,7 +68,6 @@ describe('what the changes are compared with', () => {
     for (const said of [CHANGES.startWhy(false), CHANGES.brokenWhy(1, false)]) {
       expect(said).not.toMatch(/commit/);
     }
-    expect(CHANGES.unreadWhy(2, false)).not.toMatch(/commit/);
   });
 });
 
@@ -124,20 +123,29 @@ describe('what a line says', () => {
 
   it('names what is left in a language worst first, and only what there is', () => {
     const none = { broken: 0, missing: 0, outdated: 0, look: 0, unread: 0, agent: 0, ready: 5 };
-    const some = { ...none, broken: 1, unread: 2, ready: 2, todo: 3, total: 5 };
-    expect(partsOf(some).map((part) => part.text)).toEqual(['1 breaks your site', '2 unread']);
+    const some = { ...none, broken: 1, unread: 2, ready: 2, todo: 1, total: 5 };
+    expect(partsOf(some)).toEqual([
+      { kind: 'broken', text: '1 breaks your site' },
+      { kind: 'unread', text: '2 unread', quiet: true },
+    ]);
+    // read by nobody and with nothing odd in it, a language ships as it is
+    expect(partsOf({ ...none, unread: 2, ready: 3, todo: 0, total: 5 })).toEqual([
+      { kind: 'ready', text: 'Ready to ship' },
+      { kind: 'unread', text: '2 unread', quiet: true },
+    ]);
     expect(partsOf({ ...none, todo: 0, total: 5 })).toEqual([
       { kind: 'ready', text: 'Ready to ship' },
     ]);
     // nothing waits, so it is ready, and the line still says whose word part of it is (ST-12)
     expect(partsOf({ ...none, agent: 3, ready: 2, todo: 0, total: 5 })).toEqual([
-      { kind: 'ready', text: 'Ready to ship', aside: '3 approved by your agent' },
+      { kind: 'ready', text: 'Ready to ship' },
+      { kind: 'agent', text: '3 approved by your agent', quiet: true },
     ]);
     // while something waits, what an agent approved is one more part of the line
     const waits = { ...none, missing: 1, agent: 2, ready: 2, todo: 1, total: 5 };
     expect(partsOf(waits).map((part) => part.text)).toEqual([
       '1 missing',
-      '2 approved by an agent',
+      '2 approved by your agent',
     ]);
   });
 

@@ -9,12 +9,12 @@ import {
   fitsName,
   itemsOf,
   lit,
-  MACHINE,
   READS,
   readingOf,
   sectionsOf,
   ticksOf,
-  UNREAD,
+  WORK,
+  worstFirst,
   zonesOf,
 } from '../../src/ui/logic/work';
 
@@ -85,15 +85,10 @@ describe('a text an agent approved', () => {
     expect(itemsOf(old, 'es').find((item) => item.row.key === 'pay.old')!.kind).toBe('outdated');
   });
 
-  it('is not news: nobody has to read it for the project to go on', () => {
-    const before = toPanel(raw({ catalogs: { en, es: { ...es, 'help.us': '' } }, drafts: {} }));
-    expect(arrived(before, mine).get('es')).toBeUndefined();
-  });
-
   // written and approved between two pulses, it came in as "Watching your files" (ST-21)
-  it('still arrives, for whoever watches the texts come in', () => {
+  it('arrives like any other, for whoever watches the texts come in', () => {
     const before = toPanel(raw({ catalogs: { en, es: { ...es, 'help.us': '' } }, drafts: {} }));
-    expect(arrived(before, mine, MACHINE).get('es')).toEqual(['help.us']);
+    expect(arrived(before, mine)).toBe(true);
   });
 
   it('lights its language up once nothing else waits (ST-12)', () => {
@@ -119,7 +114,25 @@ describe('what each text asks of you', () => {
       'pay.old': 'outdated',
       'help.us': 'unread',
     });
-    expect(countsOf(items)).toMatchObject({ broken: 1, look: 1, ready: 1, todo: 5, total: 6 });
+    expect(countsOf(items)).toMatchObject({ broken: 1, look: 1, ready: 1, unread: 1, total: 6 });
+  });
+
+  // "43 texts need you" when 29 of them had nothing odd: reading them was never needed to ship
+  it('is work only where something does not ship right, and unread is not that', () => {
+    expect(countsOf(items).todo).toBe(4);
+    expect(WORK).not.toContain('unread');
+    expect(readingOf(items, WORK)).not.toContain('help.us');
+  });
+
+  it('puts first the language with the worst, and then the one with more of it', () => {
+    const none = countsOf([]);
+    const list = [
+      { ...none, unread: 30 },
+      { ...none, missing: 2, todo: 2 },
+      { ...none, broken: 1, todo: 1 },
+      { ...none, missing: 5, todo: 5 },
+    ];
+    expect(list.sort(worstFirst).map(({ todo }) => todo)).toEqual([1, 5, 2, 0]);
   });
 
   // "Total: {amount}" is the same in Spanish: somebody read it, and it led the list for ever
@@ -197,7 +210,7 @@ describe('going one by one', () => {
       'nav.out',
       'help.us',
     ]);
-    expect(readingOf(items, UNREAD)).toEqual(['nav.out', 'help.us']);
+    expect(readingOf(items, ['unread'])).toEqual(['help.us']);
   });
 });
 
@@ -208,31 +221,30 @@ describe('what a machine wrote while the panel was open', () => {
       toPanel(raw({ catalogs: { en, es: catalog }, drafts: { es: drafts }, ...more })),
     );
 
-  it('is a text that is new or different, and that nobody has read', () => {
-    const found = after({ ...es, 'pay.now': 'Pagar', 'nav.home': 'Portada' }, ['pay.now']);
-    expect(Object.fromEntries(found)).toEqual({ es: ['pay.now'] });
+  it('is a text that is new or different, and that no person wrote', () => {
+    expect(after({ ...es, 'pay.now': 'Pagar' }, ['pay.now'])).toBe(true);
+    expect(after({ ...es, 'pay.now': 'Pagar', 'nav.home': 'Portada' }, [])).toBe(false);
   });
 
   it('is nothing when the disk says what the panel already shows', () => {
-    expect(after(es, ['nav.out', 'help.us']).size).toBe(0);
-    // the mark came back, the text did not change: an undo is not news
-    expect(after(es, ['nav.out', 'help.us', 'nav.home']).size).toBe(0);
+    expect(after(es, ['nav.out', 'help.us'])).toBe(false);
+    // the mark came back, the text did not change: an undo is not an arrival
+    expect(after(es, ['nav.out', 'help.us', 'nav.home'])).toBe(false);
   });
 
-  it('is a whole language when an agent adds one', () => {
-    const it = { 'nav.home': 'Inizio' };
+  it('is a language an agent adds', () => {
     const added = raw({
       locales: ['en', 'es', 'it'],
-      catalogs: { en, es, it },
+      catalogs: { en, es, it: { 'nav.home': 'Inizio' } },
       drafts: { es: ['nav.out'], it: ['nav.home'] },
     });
-    expect(Object.fromEntries(arrived(panel, toPanel(added)))).toEqual({ it: ['nav.home'] });
+    expect(arrived(panel, toPanel(added))).toBe(true);
   });
 
   // a catalog half written for an instant cannot be read, and the next read is not 44 new texts
   it('is nothing for a catalog that could not be read a moment ago', () => {
     const lost = toPanel(raw({ problems: [{ scope: 'es', message: 'not valid JSON' }] }));
-    expect(arrived(lost, panel).size).toBe(0);
+    expect(arrived(lost, panel)).toBe(false);
   });
 });
 
@@ -284,6 +296,33 @@ describe('the strip', () => {
     expect(ticks.filter((tick) => tick.kind === 'broken').map((tick) => tick.key)).toEqual([
       'a7.k907',
     ]);
+  });
+
+  // 71% of a language was ready and one tick in 132 said so: the worst of sixteen filled each
+  it('fills a shared tick with what waits in it, and one that breaks takes it whole', () => {
+    const texts = Object.fromEntries(Array.from({ length: 100 }, (_, i) => [`a.k${i}`, 'Text']));
+    const waits = { ...texts, 'a.k3': '', 'a.k4': '' };
+    const ticksFor = (over: Partial<RawState>) => {
+      const some = toPanel(raw({ drafts: {}, triage: {}, check: { broken: [] }, ...over }));
+      return ticksOf(itemsOf(some, 'es'), areasOf(some.rows), 10);
+    };
+    const catalogs = { en: texts, es: waits };
+    const [first, second] = ticksFor({ catalogs, drafts: { es: ['a.k5', 'a.k6', 'a.k7'] } });
+    expect(first).toMatchObject({ kind: 'missing', key: 'a.k3', more: 9 });
+    // the tallest first, so the shorter one is drawn over it: 3 unread and 2 missing of 10
+    expect(first!.fill).toEqual([
+      { kind: 'missing', to: 50 },
+      { kind: 'unread', to: 30 },
+    ]);
+    expect(second!.fill).toEqual([]);
+    const broken = [{ locale: 'es', key: 'a.k9', severity: 'error', issue: 'x' }];
+    expect(ticksFor({ catalogs, check: { broken } })[0]!.fill).toEqual([
+      { kind: 'broken', to: 100 },
+    ]);
+  });
+
+  it('has nothing to fill where every text has its own tick', () => {
+    expect(ticksOf(items, areas, 100).some((tick) => tick.fill)).toBe(false);
   });
 
   it('keeps a tick for every area, however little room there is', () => {

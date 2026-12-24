@@ -2,8 +2,9 @@
   import Mark from '../parts/Mark.svelte';
   import Strip from '../parts/Strip.svelte';
   import type { Studio } from '../../data/studio.svelte';
-  import { fitsName, UNREAD } from '../../logic/work';
-  import { HOME, LIVE, nameOf, NAV, NEWS, partsOf } from '../../logic/words';
+  import { handPermission } from '../../logic/handoff';
+  import { fitsName, worstFirst } from '../../logic/work';
+  import { HOME, LIST, LIVE, nameOf, NAV, partsOf } from '../../logic/words';
 
   const { studio }: { studio: Studio } = $props();
 
@@ -23,8 +24,16 @@
   );
   const lost = $derived(panel.undefined);
   const worse = $derived(studio.toFix);
-  const notes = $derived(panel.problems.length + lost.length + studio.news.length > 0);
-  const changed = $derived(studio.changes?.changes.length ?? 0);
+  const notes = $derived(panel.problems.length + lost.length + studio.unreadCount > 0);
+
+  // past these a line for each no longer fits a window, and the ready ones share one
+  const FEW = 6;
+  const sorted = $derived(
+    [...studio.languages].sort((a, b) => worstFirst(a.counts, b.counts)),
+  );
+  const many = $derived(sorted.length > FEW);
+  const done = $derived(many ? sorted.filter(({ counts }) => !counts.todo && !counts.unread) : []);
+  const names = new Intl.ListFormat('en');
 
   let width: number = $state(0);
   const crowded = $derived(studio.areas.length > 14);
@@ -36,11 +45,18 @@
 <div class="home scroll">
   <header>
     <h1>{title}</h1>
-    {#if panel.scanning}
-      <button class="btn" disabled={studio.finding} onclick={() => studio.find()}>
-        {studio.finding ? LIVE.finding : HOME.find}
-      </button>
-    {/if}
+    <div class="acts">
+      {#if panel.scanning}
+        <button
+          class={['btn', { bare: studio.todo }]}
+          disabled={studio.finding}
+          onclick={() => studio.find()}>{studio.finding ? LIVE.finding : HOME.find}</button
+        >
+      {/if}
+      {#if studio.todo}
+        <button class="btn go" onclick={() => studio.hand()}>{HOME.hand(studio.todo)}</button>
+      {/if}
+    </div>
   </header>
 
   {#if !total}
@@ -68,18 +84,23 @@
         <button class="btn" onclick={() => studio.go('setup')}>{HOME.see}</button>
       </div>
     {/if}
-    {#each studio.news as news (news.locale)}
+    {#if studio.unreadCount}
+      {const n = $derived(studio.unreadCount)}
       <div class="note machine" role="status">
         <Mark kind="unread" />
-        <p><b>{NEWS.wrote(news.keys.length, nameOf(news.locale))}</b> {NEWS.why}</p>
-        <button class="btn bare" onclick={() => studio.later(news.locale)}>{NEWS.later}</button>
-        <button class="btn go" onclick={() => studio.review(news.locale, UNREAD)}>{NEWS.read}</button>
+        <p><b>{HOME.unread(n, studio.todo > 0)}</b> {HOME.unreadWhy(n)}</p>
+        {#if panel.review !== 'agent'}
+          <button class="btn bare" onclick={() => (studio.handoff = handPermission())}
+            >{HOME.permit}</button
+          >
+        {/if}
+        <button class="btn" onclick={() => studio.approveUnread()}>{LIST.readAll(n)}</button>
       </div>
-    {/each}
+    {/if}
   </div>
 
   {#if total && !alone}
-    <div class="board">
+    <div class={['board', { many }]}>
       <div class="line areas" aria-hidden="true">
         <span></span>
         <div bind:clientWidth={width} style="gap:{crowded ? 3 : 9}px">
@@ -88,11 +109,11 @@
           {/each}
         </div>
       </div>
-      {#each studio.languages as { locale, items, counts } (locale)}
+      {#each sorted.filter((entry) => !done.includes(entry)) as { locale, items, counts } (locale)}
         <article class="line">
           <button class="lang" onclick={() => studio.open(locale)}>
             <b>{nameOf(locale)}</b>
-            <span>{HOME.share(counts.total - counts.todo, counts.total)}</span>
+            <span>{HOME.share(counts.ready + counts.agent, counts.total)}</span>
           </button>
           <div class="mid">
             <Strip
@@ -103,13 +124,11 @@
             />
             <p class="parts">
               {#each partsOf(counts) as part (part.kind)}
-                <span
-                  ><span data-kind={part.kind}>{part.text}</span>{#if part.aside}<span class="aside"
-                    >{' · '}<button class="link" onclick={() => studio.openKind(locale, 'agent')}
-                        >{part.aside}</button
-                      ></span
-                    >{/if}</span
-                >
+                {#if part.quiet}
+                  <button class="link" onclick={() => studio.openKind(locale, part.kind)}
+                    >{part.text}</button
+                  >
+                {:else}<span data-kind={part.kind}>{part.text}</span>{/if}
               {/each}
             </p>
           </div>
@@ -120,8 +139,8 @@
           {:else if counts.todo}
             <button
               class="btn"
-              aria-label={HOME.reviewIn(counts.todo, nameOf(locale))}
-              onclick={() => studio.review(locale)}>{HOME.review(counts.todo)}</button
+              aria-label={HOME.seeWorkIn(counts.todo, nameOf(locale))}
+              onclick={() => studio.open(locale)}>{HOME.seeWork(counts.todo)}</button
             >
           {/if}
         </article>
@@ -137,6 +156,12 @@
           </div>
         </article>
       {/each}
+      {#if done.length}
+        <p class="done">
+          <Mark kind="ready" />
+          <span><b>{HOME.done}</b> {names.format(done.map(({ locale }) => nameOf(locale)))}</span>
+        </p>
+      {/if}
     </div>
   {/if}
 
@@ -144,8 +169,8 @@
     <section>
       <h2>{HOME.since[studio.changes?.since ?? 'commit']}</h2>
       {#if studio.changes}
-        <p>{HOME.changed(changed, studio.unreadChanges)}</p>
-        {#if changed}
+        <p>{HOME.changed(studio.changed)}</p>
+        {#if studio.changed}
           <button class="btn sm" onclick={() => studio.go('changes')}>{HOME.seeChanges}</button>
         {/if}
       {/if}
@@ -178,8 +203,14 @@
   }
 
   h1 {
-    max-width: 20ch;
-    font-size: clamp(28px, 3.4cqi, 42px);
+    max-width: 30ch;
+    font-size: clamp(28px, 3cqi, 38px);
+  }
+
+  .acts {
+    display: flex;
+    flex-wrap: wrap;
+    gap: 8px;
   }
 
   .lead {
@@ -240,7 +271,7 @@
   }
 
   .board {
-    margin-top: 30px;
+    margin-top: 24px;
   }
 
   .line {
@@ -267,8 +298,25 @@
 
   article {
     align-items: start;
-    padding: 20px 0 18px;
+    padding: 14px 0 13px;
     border-top: 1px solid var(--line);
+  }
+
+  .many article {
+    padding: 9px 0 8px;
+  }
+
+  .done {
+    display: flex;
+    align-items: center;
+    gap: 12px;
+    padding: 14px 0;
+    border-top: 1px solid var(--line);
+  }
+
+  .done b {
+    color: var(--done);
+    font-weight: 600;
   }
 
   .lang b {
@@ -293,7 +341,7 @@
     display: flex;
     flex-wrap: wrap;
     gap: 2px 18px;
-    margin-top: 9px;
+    margin-top: 6px;
     font-size: 13px;
   }
 
@@ -302,12 +350,8 @@
     font-weight: 500;
   }
 
-  .aside {
-    color: var(--mute);
-  }
-
   .link {
-    color: inherit;
+    color: var(--mute);
     text-decoration: underline;
     text-decoration-color: var(--line-strong);
     text-decoration-thickness: 1px;

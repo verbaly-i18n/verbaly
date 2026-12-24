@@ -1,23 +1,21 @@
 <script lang="ts">
   import Bits from './Bits.svelte';
-  import { bitsOf, lostIn, quotedIn } from '../../logic/text';
-  import type { Kind } from '../../logic/work';
+  import { bitsOf, lostIn } from '../../logic/text';
 
   interface Props {
     text: string;
     // a screen reader changes its voice with it, and a browser its font and its direction
     locale: string;
-    source?: string;
-    kind?: Kind;
-    why?: string;
+    // the words a doubt is about, underlined
+    quoted?: readonly string[];
+    // the text it breaks: what it lost of it is shown
+    breaks?: string;
   }
 
-  const { text, locale, source, kind, why = '' }: Props = $props();
+  const { text, locale, quoted, breaks }: Props = $props();
 
-  const bits = $derived(
-    bitsOf(text, kind === 'look' || kind === 'outdated' ? quotedIn(why) : undefined),
-  );
-  const lost = $derived(kind === 'broken' && source ? lostIn(source, text) : []);
+  const bits = $derived(bitsOf(text, quoted));
+  const lost = $derived(breaks === undefined ? [] : lostIn(breaks, text));
 </script>
 
 <span class="msg" lang={locale} dir="auto"

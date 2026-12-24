@@ -42,9 +42,16 @@ describe('what the terminal says when Studio starts', () => {
     expect(said(raw)).toEqual([
       '  ✗ es   1 breaks your site · 1 missing',
       '  ⚠ pt   1 missing',
-      '  ⚠ de   2 unread',
-      '  ✓ fr is ready',
+      '  ✓ fr and de are ready',
+      '    2 more are unread, with nothing odd in them.',
     ]);
+  });
+
+  it('says what is unread of a language that needs work in its own line', () => {
+    const raw = state({ de: { ...DONE, c: '' } }, { drafts: { de: ['a'] } });
+    expect(said(raw)[0]).toBe('  ⚠ de   1 missing · 1 unread');
+    const calm = state({ de: DONE }, { drafts: { de: ['a'] } });
+    expect(said(calm)).toEqual(['  ✓ de is ready', '    1 is unread, with nothing odd in it.']);
   });
 
   it('is one line when there is nothing to do', () => {

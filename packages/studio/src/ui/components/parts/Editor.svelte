@@ -1,5 +1,8 @@
 <script lang="ts">
   import { onMount, tick, untrack } from 'svelte';
+  import Forms from './Forms.svelte';
+  import Msg from './Msg.svelte';
+  import { pluralOf } from '../../logic/plural';
   import { withSlot } from '../../logic/text';
   import { preview } from '../../logic/validate';
   import { EDIT, nameOf } from '../../logic/words';
@@ -29,12 +32,31 @@
   let saving: boolean = $state(false);
   let refused: string = $state('');
   let field: HTMLTextAreaElement | undefined = $state();
+  let lines: Forms | undefined = $state();
+  // somebody asked for the code, or the lines cannot say this message
+  let code: boolean = $state(false);
+  // what the lines are made of: with no translation yet, the shape of the text you wrote
+  let shape: string = $state(untrack(() => draft.trim() || item.row.source));
+  let blank: boolean = $state(untrack(() => !draft.trim()));
+  let fits: boolean = $state(true);
+  // the text of somebody else was taken: its lines are made again, whatever was typed in these
+  let round: number = $state(0);
 
   const live = $derived(preview(item.row.source, draft));
-  const problems = $derived(draft.trim() ? live.problems : []);
-  const slots = $derived(live.params.filter((param) => param.inSource));
+  const plural = $derived(code ? undefined : pluralOf(shape, locale));
+  const problems = $derived(!fits ? [EDIT.brace] : draft.trim() ? live.problems : []);
+  const slots = $derived(
+    live.params.filter((param) => param.inSource && param.name !== plural?.name),
+  );
   // an agent wrote it while you were typing: neither text is thrown away without you
   const theirs = $derived(item.cell.text === base ? null : item.cell.text);
+
+  async function asCode(): Promise<void> {
+    code = true;
+    fits = true;
+    await tick();
+    field?.focus();
+  }
 
   onMount(() => {
     field?.focus();
@@ -66,6 +88,7 @@
   }
 
   async function insert(name: string): Promise<void> {
+    if (lines) return lines.insert(name);
     const start = field?.selectionStart ?? draft.length;
     const put = withSlot(draft, start, field?.selectionEnd ?? start, name, locale);
     draft = put.text;
@@ -77,10 +100,16 @@
   function take(text: string): void {
     draft = text;
     base = text;
+    shape = text || item.row.source;
+    blank = !text;
+    fits = true;
+    round += 1;
     field?.focus();
   }
 
   function keys(event: KeyboardEvent): void {
+    // a shortcut of the page is still one here: Ctrl K looks for a text from inside another
+    if ((event.ctrlKey || event.metaKey) && event.key !== 'Enter') return;
     event.stopPropagation();
     // Enter closes the word an input method is composing, and that is not a save
     if (event.isComposing) return;
@@ -93,22 +122,44 @@
 </script>
 
 <div class={['editor', { big }]}>
-  <textarea
-    bind:this={field}
-    bind:value={draft}
-    rows={big ? 3 : 2}
-    lang={locale}
-    dir="auto"
-    aria-label="{nameOf(locale)}: {item.row.source}"
-    aria-invalid={problems.length > 0}
-    oninput={() => (refused = '')}
-    onkeydown={keys}
-  ></textarea>
+  {#if plural}
+    <!-- svelte-ignore a11y_no_static_element_interactions -->
+    <div onkeydown={keys}>
+      {#key round}
+        <Forms
+          bind:this={lines}
+          {plural}
+          message={shape}
+          {blank}
+          {locale}
+          source={item.row.source}
+          invalid={problems.length > 0}
+          onWrite={(message, says) => {
+            draft = message;
+            fits = says;
+            refused = '';
+          }}
+        />
+      {/key}
+    </div>
+  {:else}
+    <textarea
+      bind:this={field}
+      bind:value={draft}
+      rows={big ? 3 : 2}
+      lang={locale}
+      dir="auto"
+      aria-label="{nameOf(locale)}: {item.row.source}"
+      aria-invalid={problems.length > 0}
+      oninput={() => (refused = '')}
+      onkeydown={keys}
+    ></textarea>
+  {/if}
   {#if theirs !== null}
     <div class="clash" role="alert">
       <p>
         {theirs ? EDIT.clash : EDIT.clashEmpty}
-        {#if theirs}<b lang={locale}>{theirs}</b>{/if}
+        {#if theirs}<b><Msg text={theirs} {locale} /></b>{/if}
       </p>
       <button class="btn sm" onclick={() => take(theirs)}>{EDIT.use}</button>
       <button
@@ -137,6 +188,9 @@
         onclick={() => void insert(slot.name)}>{slot.inTarget ? '' : '+ '}{slot.name}</button
       >
     {/each}
+    {#if plural}
+      <button class="btn bare sm code" onclick={() => void asCode()}>{EDIT.code}</button>
+    {/if}
   </div>
 </div>
 
@@ -178,6 +232,10 @@
     flex-wrap: wrap;
     align-items: center;
     gap: 6px;
+  }
+
+  .code {
+    margin-inline-start: auto;
   }
 
   .bad {

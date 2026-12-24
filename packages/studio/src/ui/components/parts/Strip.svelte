@@ -27,6 +27,7 @@
   // the space between two ticks of one zone, which each zone keeps out of what it shares
   const inner = $derived(small || dense ? 1 : 2);
   const all = $derived(lit(items));
+  const shared = $derived(ticks.some((tick) => tick.fill));
 
   const sources = $derived(new Map(items.map(({ row }) => [row.key, row.source])));
 
@@ -87,14 +88,17 @@
 
 {#snippet marks(zone: Zone)}
   {#each zone.ticks as tick (tick.key)}
-    <i data-kind={tick.kind} data-key={tick.key} title={title(tick.key, tick.kind, tick.more)}></i>
+    <i data-kind={tick.kind} data-key={tick.key} title={title(tick.key, tick.kind, tick.more)}
+      >{#each tick.fill ?? [] as { kind, to } (kind)}<b data-kind={kind} style="height:{to}%"></b
+        >{/each}</i
+    >
   {/each}
 {/snippet}
 
 {#if onPick}
   <div class="held">
     <div
-      class={['strip', { dense, all }]}
+      class={['strip', { dense, all, shared }]}
       role="toolbar"
       tabindex="-1"
       aria-label={STRIP.label(name)}
@@ -126,7 +130,7 @@
   </div>
 {:else}
   <div
-    class={['strip', { small, dense, all }]}
+    class={['strip', { small, dense, all, shared }]}
     aria-hidden="true"
     style="--gap:{gap}px;--inner:{inner}px"
     bind:clientWidth={width}
@@ -244,6 +248,30 @@
 
   .small i {
     border-radius: 1px;
+  }
+
+  /* many texts in one tick: how much of it is coloured is how many of them wait */
+  .shared i,
+  .shared i[data-kind] {
+    position: relative;
+    height: 100%;
+    overflow: hidden;
+    background: var(--tick);
+    box-shadow: none;
+  }
+
+  /* the tallest is drawn first, so each shorter one leaves its end in sight */
+  .shared b {
+    pointer-events: none;
+    position: absolute;
+    inset: auto 0 0;
+    background: var(--kind);
+  }
+
+  .shared.all i,
+  .shared.all i[data-kind] {
+    height: 48%;
+    background: var(--tick-all);
   }
 
   .tip {

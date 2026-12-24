@@ -17,6 +17,9 @@ export interface Item {
   why: string;
 }
 
+// what does not ship right: the work an agent is handed, and what the numbers of the panel count
+export const WORK: readonly Kind[] = ['broken', 'missing', 'outdated', 'look'];
+
 // a signal only asks for a look while nobody has read the text: a person's reading settles it
 export function kindOf(cell: Cell): Kind {
   if (cell.state === 'broken') return 'broken';
@@ -38,6 +41,7 @@ export function itemsOf(panel: Panel, locale: string): Item[] {
 }
 
 export interface Counts extends Record<Kind, number> {
+  // the texts that need work: one nobody has read, with nothing odd in it, ships as it is
   todo: number;
   total: number;
 }
@@ -55,8 +59,17 @@ export function countsOf(items: readonly Item[]): Counts {
     total: items.length,
   };
   for (const { kind } of items) out[kind]++;
-  out.todo = out.total - out.ready - out.agent;
+  for (const kind of WORK) out.todo += out[kind];
   return out;
+}
+
+// the language that needs the most, first: by the worst it has, and then by how much of it
+export function worstFirst(a: Counts, b: Counts): number {
+  const worst = (counts: Counts) => {
+    const at = WORK.findIndex((kind) => counts[kind] > 0);
+    return at < 0 ? WORK.length : at;
+  };
+  return worst(a) - worst(b) || b.todo - a.todo;
 }
 
 // every text settled: the strip lights up, an agent's approvals among them
@@ -113,33 +126,20 @@ export function readingOf(items: readonly Item[], kinds: readonly Kind[]): strin
 export const ASKS: readonly Kind[] = ORDER.filter((kind) => !settled(kind));
 // what a person settles by reading a text: saving it as it was is reading it
 export const READS: readonly Kind[] = ['outdated', 'look', 'unread', 'agent'];
-export const UNREAD: readonly Kind[] = ['look', 'unread'];
 
-// what a machine leaves: news asks a person to read it, and an agent's approval still came in
-export const MACHINE: readonly Cell['state'][] = ['draft', 'agent'];
-
-// what a machine wrote between two reads: a text that is new or different, and that nobody read
-export function arrived(
-  before: Panel,
-  after: Panel,
-  states: readonly Cell['state'][] = ['draft'],
-): Map<string, string[]> {
+// a machine wrote between two reads: a text that is new or different, approved by it or not
+export function arrived(before: Panel, after: Panel): boolean {
   const had = new Map(before.rows.map((row) => [row.key, row]));
-  const out = new Map<string, string[]>();
-  after.targets.forEach((locale, at) => {
-    // a language that was not here is all news, and a catalog that came back to life is none
-    if (before.unreadable.includes(locale)) return;
+  return after.targets.some((locale, at) => {
+    // a language that was not here is all new, and a catalog that came back to life is not
+    if (before.unreadable.includes(locale)) return false;
     const then = before.targets.indexOf(locale);
-    const keys = after.rows
-      .filter((row) => {
-        const cell = row.cells[at]!;
-        if (!states.includes(cell.state)) return false;
-        return cell.text !== (had.get(row.key)?.cells[then]?.text ?? '');
-      })
-      .map((row) => row.key);
-    if (keys.length) out.set(locale, keys);
+    return after.rows.some((row) => {
+      const cell = row.cells[at]!;
+      if (cell.state !== 'draft' && cell.state !== 'agent') return false;
+      return cell.text !== (had.get(row.key)?.cells[then]?.text ?? '');
+    });
   });
-  return out;
 }
 
 // Doctor counts the texts too, and the home screen says it one by one: the setup is the rest.
@@ -150,9 +150,34 @@ export interface Tick {
   key: string;
   area: string;
   more: number;
+  // where the texts do not fit, how far up each kind reaches: the tallest is drawn first
+  fill?: Fill[];
 }
 
-// One tick per text. When they do not fit, neighbours of one area share one, and the worst shows.
+export interface Fill {
+  kind: Kind;
+  // where it ends, in percent of the tick
+  to: number;
+}
+
+// fewer than this and one text among many would not be seen
+const LEAST = 8;
+
+// what waits in a tick of many texts: a broken one takes it whole, and the rest take their share
+function fillOf(group: readonly Item[]): Fill[] {
+  if (group.some(({ kind }) => kind === 'broken')) return [{ kind: 'broken', to: 100 }];
+  const out: Fill[] = [];
+  let at = 0;
+  for (const kind of [...ORDER].reverse()) {
+    const n = settled(kind) ? 0 : group.filter((item) => item.kind === kind).length;
+    if (!n) continue;
+    at = Math.min(100, at + Math.max(LEAST, (n / group.length) * 100));
+    out.unshift({ kind, to: Math.round(at) });
+  }
+  return out;
+}
+
+// One tick per text, or one for a few neighbours: it opens the worst and fills with what waits.
 export function ticksOf(items: readonly Item[], areas: readonly Area[], room: number): Tick[] {
   const out: Tick[] = [];
   // no room yet is a strip nobody has measured: a tick per text there is drawn to be thrown away
@@ -167,7 +192,8 @@ export function ticksOf(items: readonly Item[], areas: readonly Area[], room: nu
       const group = mine.slice(from, Math.floor(((i + 1) * mine.length) / n));
       if (!group.length) continue;
       const worst = group.reduce((a, b) => (rank(b.kind) < rank(a.kind) ? b : a));
-      out.push({ kind: worst.kind, key: worst.row.key, area: area.name, more: group.length - 1 });
+      const tick = { kind: worst.kind, key: worst.row.key, area: area.name };
+      out.push({ ...tick, more: group.length - 1, ...(!fits && { fill: fillOf(group) }) });
     }
     at += area.n;
   }

@@ -102,10 +102,10 @@ npx verbaly studio
 ```
 
 <p align="center">
-  <img src="assets/studio.png" alt="Verbaly Studio: 31 texts need you in 4 languages, with a line for Spanish, Portuguese, German and French where each text is a mark that stands out when it breaks the site, is missing or nobody has read it" width="860" />
+  <img src="assets/studio.png" alt="Verbaly Studio: 15 texts need work in 4 languages and one button hands them all to your agent, with a line for Spanish, German, Portuguese and French where each text is a mark that stands out when it breaks the site, is missing or nobody has read it" width="860" />
 </p>
 
-Studio serves your project over localhost: what is missing, what is broken, what a machine wrote and what changed since your last commit. There is nothing to set up, and it works in a project with no git too. What your coding agent writes shows up while it is open, and one button hands it the texts you want fixed. Your JSON files are the database and git is the history, a save runs the same validations as `verbaly check`, and it never edits your source text.
+Studio serves your project over localhost: what is missing, what is broken, what a machine wrote and what changed since your last commit. There is nothing to set up, and it works in a project with no git too. One button hands all of that work to your coding agent, and what it writes shows up while Studio is open. Your JSON files are the database and git is the history, a save runs the same validations as `verbaly check`, and it never edits your source text.
 
 ## How it compares
 

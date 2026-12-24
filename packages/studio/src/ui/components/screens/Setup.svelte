@@ -1,10 +1,9 @@
 <script lang="ts">
   import Mark from '../parts/Mark.svelte';
   import type { Check } from '../../data/api';
-  import { copyText } from '../../browser/copy';
-  import { handKeys } from '../../logic/handoff';
+  import { handWork } from '../../logic/handoff';
   import type { Studio } from '../../data/studio.svelte';
-  import { HEALTH, LIST, nameOf, SETUP, TOAST } from '../../logic/words';
+  import { HEALTH, LIST, nameOf, SETUP } from '../../logic/words';
 
   // one question: is it wired? What the code asks for comes first, and what is fine stays folded
   const { studio }: { studio: Studio } = $props();
@@ -39,10 +38,7 @@
   // only a command the fix tells you to run: one it names in passing would fix nothing
   const command = (fix = '') => /\brun `(npx [^`]+)`/i.exec(fix)?.[1];
 
-  async function copy(text: string): Promise<void> {
-    if (await copyText(text)) studio.say(SETUP.copied);
-    else studio.fail(TOAST.noClipboard);
-  }
+  const copy = (text: string) => studio.copy(text, SETUP.copied);
 </script>
 
 <div class="setup scroll">
@@ -59,7 +55,7 @@
         </div>
         <button
           class="btn go"
-          onclick={() => (studio.handoff = handKeys(studio.panel, lost))}>{LIST.hand}</button
+          onclick={() => (studio.handoff = handWork(studio.panel, [], lost))}>{LIST.hand}</button
         >
       </div>
       <ul>

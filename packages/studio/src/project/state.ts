@@ -27,6 +27,7 @@ import type {
   TriageResult,
 } from '@verbaly/compiler';
 import { scrub } from '../util/errors';
+import { hasProvider } from './provider';
 
 export interface StudioProblem {
   scope: string;
@@ -45,6 +46,8 @@ export interface StudioState {
   check: CheckResult;
   // who approves in this project: what a request for your agent asks it to do
   review: ReviewMode;
+  // whether a translation run can work here at all
+  provider: boolean;
   // what waits for a person, and what an agent approved and no person has read
   drafts: Drafts;
   approvedByAgent: Drafts;
@@ -126,6 +129,7 @@ export async function buildState(cfg: ResolvedConfig): Promise<StudioState> {
     // check() names the files a key was used in by absolute path, origins already do not
     check: relativeCheck(cfg.root, found),
     review: cfg.review,
+    provider: hasProvider(cfg),
     drafts: waiting,
     approvedByAgent: byAgent,
     triage: perLocale,

@@ -31,10 +31,24 @@ function licenses(): Plugin {
   };
 }
 
+// keys, values and commands are drawn in this font, and those are written in Latin
+const DROPPED = /@font-face\s*\{[^}]*jetbrains-mono-(?:cyrillic|greek|vietnamese)[^}]*\}/g;
+
+function latinMono(): Plugin {
+  return {
+    name: 'verbaly-studio:latin-mono',
+    enforce: 'pre',
+    transform(code, id) {
+      if (!/jetbrains-mono\/index\.css/.test(id.replaceAll('\\', '/'))) return;
+      return { code: code.replace(DROPPED, ''), map: null };
+    },
+  };
+}
+
 // the panel is one page served from a local port, so it ships as flat files with no base path
 export default defineConfig({
   root: 'src/ui',
-  plugins: [svelte({ preprocess: vitePreprocess(), configFile: false }), licenses()],
+  plugins: [svelte({ preprocess: vitePreprocess(), configFile: false }), latinMono(), licenses()],
   build: {
     outDir: '../../dist/ui',
     emptyOutDir: true,

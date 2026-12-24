@@ -1,9 +1,9 @@
 import { describe, expect, it } from 'vitest';
 import {
   bitsOf,
+  changeBits,
   diff,
   lostIn,
-  partBits,
   withSlot,
   quotedIn,
   type Bit,
@@ -36,29 +36,56 @@ describe('a tag, as the visitor sees it', () => {
   });
 });
 
+const changed = (before: string, now: string, locale = 'es') =>
+  changeBits(before, now, locale).map(({ t, bits }) => `${t}:${toned(bits)}`);
+
 // ST-24: Changes showed <a>…</a> and {time} as text, beside a source drawn as the visitor sees it
 describe('a change, read as the list reads it', () => {
-  it('draws its slots and its tags, and leaves a plural block as it was written', () => {
-    const { fresh } = diff(
-      '',
-      'Ao pagar, aceita as <a>condições</a> às {time} de {n | one: # dia | other: # dias}',
-      'pt',
-    );
-    expect(partBits(fresh).map(({ t, bits }) => `${t}:${toned(bits)}`)).toEqual([
-      'new:Ao pagar, aceita as [link condições] às [slot time] de {n | one: # dia | other: # dias}',
+  it('is only itself when the text is new, with its slots, its tags and its forms', () => {
+    const now = 'Aceita as <a>condições</a> às {time} de {n | one: # dia | other: # dias}';
+    expect(changed('', now, 'pt')).toEqual([
+      'same:Aceita as [link condições] às [slot time] de [slot n] dia[or /]dias',
+    ]);
+    expect(changed('Hola {name}', '')).toEqual(['gone:Hola [slot name]']);
+  });
+
+  it('is one line, with what left beside what came', () => {
+    expect(changed('Read <b>the rules</b>', 'Read <b>our rules</b>', 'en')).toEqual([
+      'same:Read ',
+      'gone:[bold the]',
+      'new:[bold our]',
+      'same:[bold  rules]',
     ]);
   });
 
-  it('keeps a tag open across the parts of a diff', () => {
-    const { old, fresh } = diff('Read <b>the rules</b>', 'Read <b>our rules</b>', 'en');
-    expect(partBits(old).map(({ t, bits }) => `${t}:${toned(bits)}`)).toEqual([
-      'same:Read ',
-      'gone:[bold the]',
-      'same:[bold  rules]',
+  // Proved able to fail by one set of open tags for both: a word that lost its bold was still bold
+  it('names a tag that came or left, and draws the words as they are now', () => {
+    expect(changed('la <b>zona</b> de', 'la zona de')).toEqual([
+      'same:la ',
+      'gone:[slot <b>]',
+      'same:zona',
+      'same: de',
     ]);
-    expect(partBits(fresh).find((part) => part.t === 'new')!.bits).toEqual([
-      { t: 'rich', v: 'our', tones: ['bold'] },
+    expect(changed('la zona de', 'la <b>zona</b> de')).toEqual([
+      'same:la ',
+      'new:[slot <b>]',
+      'same:[bold zona]',
+      'same: de',
     ]);
+  });
+
+  // word by word it was {days, plural, one {# day}…, the code nobody has to read here
+  it('changes a plural whole, and never shows the code it is written in', () => {
+    const [one, two] = ['día', 'dia'].map((day) => `{n, plural, one {# ${day}} other {# ${day}s}}`);
+    expect(changed(one!, two!)).toEqual([
+      'gone:[slot n] día[or /]días',
+      'new:[slot n] dia[or /]dias',
+    ]);
+  });
+
+  it('underlines the evidence of a doubt in a text that is new', () => {
+    const [part] = changeBits('', 'Compare 24 ferries', 'en', ['24']);
+    expect(toned(part!.bits)).toBe('Compare [hit 24] ferries');
   });
 });
 
@@ -109,9 +136,24 @@ describe('a message as a person reads it', () => {
     expect(said('<b>Hi {name}</b> bye')).toBe('[rich Hi ][slot name] bye');
   });
 
-  it('underlines the evidence a reason names', () => {
-    const reason = 'the source says "42", this one says "24"';
-    expect(said('Compare 24 ferries', quotedIn(reason))).toBe('Compare [hit 24] ferries');
+  it('underlines the evidence a reason names, each side its own', () => {
+    const { source, here } = quotedIn('The source says "42", this one says "24".');
+    expect([source, here]).toEqual([['42'], ['24']]);
+    expect(said('Compare 24 ferries', here)).toBe('Compare [hit 24] ferries');
+    expect(said('Compare 42 ferries in 24 hours', source)).toBe(
+      'Compare [hit 42] ferries in 24 hours',
+    );
+    expect(quotedIn('This one says "7" and the source does not.')).toEqual({
+      source: [],
+      here: ['7'],
+    });
+    // another language that says it differently is not a word of the source
+    expect(quotedIn('Fr has the same source text and says "Salut".').source).toEqual([]);
+  });
+
+  // Proved able to fail with indexOf: the 4 of a reason was found inside 24
+  it('finds a number whole', () => {
+    expect(said('24 horas, 4 días', ['4'])).toBe('24 horas, [hit 4] días');
   });
 
   it('shows a message nobody can parse as it was written', () => {
@@ -132,45 +174,43 @@ const show = (parts: Part[]) =>
 
 describe('what changed, word by word', () => {
   it('points at the one word that is different', () => {
-    const { old, fresh } = diff('closes 30 minutes before', 'closes 60 minutes before', 'en');
-    expect(show(old)).toBe('closes -30- minutes before');
-    expect(show(fresh)).toBe('closes +60+ minutes before');
+    expect(show(diff('closes 30 minutes before', 'closes 60 minutes before', 'en'))).toBe(
+      'closes -30-+60+ minutes before',
+    );
   });
 
   // Proved able to fail by leaving each space on its own: five chips in a row for one sentence.
-  it('marks a stretch of new words as one', () => {
-    const { old, fresh } = diff('No se cobró.', 'No se cobró. Prueba otra vez.', 'es');
-    expect(show(old)).toBe('No se cobró.');
-    expect(show(fresh)).toBe('No se cobró. +Prueba otra vez.+');
+  it('marks a stretch of words as one, and never the space around it', () => {
+    expect(show(diff('No se cobró.', 'No se cobró. Prueba otra vez.', 'es'))).toBe(
+      'No se cobró. +Prueba otra vez.+',
+    );
+    expect(show(diff('El gato negro duerme', 'La gata blanca duerme', 'es'))).toBe(
+      '-El gato negro-+La gata blanca+ duerme',
+    );
+    expect(show(diff('a b c', 'a c', 'en'))).toBe('a -b- c');
   });
 
   it('keeps a value whole instead of cutting it at its braces', () => {
-    const { fresh } = diff('Hola {name}', 'Hola {user}', 'es');
-    expect(show(fresh)).toBe('Hola +{user}+');
+    expect(show(diff('Hola {name}', 'Hola {user}', 'es'))).toBe('Hola -{name}-+{user}+');
   });
 
   it('finds the word in a language that writes without spaces', () => {
-    const { old, fresh } = diff('猫が好きです', '犬が好きです', 'ja');
-    expect(show(old)).toBe('-猫-が好きです');
-    expect(show(fresh)).toBe('+犬+が好きです');
+    expect(show(diff('猫が好きです', '犬が好きです', 'ja'))).toBe('-猫-+犬+が好きです');
   });
 
   it('shows a text that is new or gone as one mark', () => {
-    expect(diff('', 'Hola a todos', 'es')).toEqual({
-      old: [],
-      fresh: [{ t: 'new', v: 'Hola a todos' }],
-    });
-    expect(show(diff('Hola', '', 'es').old)).toBe('-Hola-');
+    expect(show(diff('', 'Hola a todos', 'es'))).toBe('+Hola a todos+');
+    expect(show(diff('Hola', '', 'es'))).toBe('-Hola-');
   });
 
   it('does not compare two walls of text word by word', () => {
     const long = (word: string) => `${word} `.repeat(2000);
     const started = performance.now();
-    expect(diff(long('uno'), long('dos'), 'es').fresh).toHaveLength(1);
+    expect(diff(long('uno'), long('dos'), 'es')).toHaveLength(2);
     expect(performance.now() - started).toBeLessThan(1000);
   });
 
   it('takes a tag no language has without failing', () => {
-    expect(show(diff('a b', 'a c', 'not a tag').fresh)).toBe('a +c+');
+    expect(show(diff('a b', 'a c', 'not a tag'))).toBe('a -b-+c+');
   });
 });

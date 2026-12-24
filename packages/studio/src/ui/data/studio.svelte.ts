@@ -1,5 +1,6 @@
+import { copyText } from '../browser/copy';
 import type { Before, Change, Changes, Check, Job, KeyCommit, PastCommit, StudioApi } from './api';
-import type { Handoff } from '../logic/handoff';
+import { handWork, type Handoff } from '../logic/handoff';
 import {
   applyState,
   keptCell,
@@ -15,16 +16,15 @@ import {
   arrived,
   ASKS,
   COUNTED,
-  MACHINE,
   countsOf,
   itemsOf,
-  kindOf,
   readingOf,
   type Area,
   type Counts,
   type Held,
   type Item,
   type Kind,
+  WORK,
 } from '../logic/work';
 import { BILL, CHANGES, EDIT, extractNews, LIST, TOAST } from '../logic/words';
 
@@ -80,8 +80,7 @@ export class Studio {
   // the row a search or a tick points at: the list scrolls to it and lets go
   focus: string | null = $state(null);
   toast: Toast | null = $state(null);
-  // what a machine wrote while the panel was open, by language, until you read it or say later
-  news: { locale: string; keys: string[] }[] = $state([]);
+  // a machine is writing while the panel is open
   arriving: boolean = $state(false);
   // the server answers no more
   stopped: boolean = $state(false);
@@ -116,6 +115,10 @@ export class Studio {
   readonly todo: number = $derived.by(() =>
     this.languages.reduce((n, { counts }) => n + counts.todo, 0),
   );
+  // written by a machine, read by nobody and with nothing odd in them
+  readonly unreadCount: number = $derived.by(() =>
+    this.languages.reduce((n, { counts }) => n + counts.unread, 0),
+  );
   readonly setup: Check[] = $derived.by(() =>
     (this.checks ?? []).filter((entry) => !COUNTED.includes(entry.check)),
   );
@@ -126,8 +129,9 @@ export class Studio {
   );
   // what doctor found and the keys with no text: the setup is fine when there is neither
   readonly toFix: number = $derived.by(() => this.setupIssues.length + this.panel.undefined.length);
-  readonly unreadChanges: number = $derived.by(
-    () => (this.changes?.changes ?? []).filter((change) => this.unread(change)).length,
+  // texts, and not translations: one text in four languages is one
+  readonly changed: number = $derived.by(
+    () => new Set(this.changes?.changes.map(({ key }) => key)).size,
   );
 
   readonly #api: StudioApi;
@@ -197,6 +201,12 @@ export class Studio {
     this.toast = { text, bad: true };
   }
 
+  // what Studio copies, and what it says when the browser keeps the clipboard to itself
+  async copy(text: string, said = ''): Promise<void> {
+    if (!(await copyText(text))) this.fail(TOAST.noClipboard);
+    else if (said) this.say(said);
+  }
+
   go(view: View): void {
     this.view = view;
     this.held = null;
@@ -242,11 +252,20 @@ export class Studio {
     this.held = null;
     this.run = { locale, keys, at: 0, kept: 0, changed: 0, back };
     this.view = 'read';
-    this.later(locale);
   }
 
-  review(locale: string, kinds: readonly Kind[] = ASKS): void {
-    this.read(locale, readingOf(this.language(locale)?.items ?? [], kinds));
+  // what waits, worst first, and with nothing waiting what an agent approved
+  review(locale: string): void {
+    const items = this.language(locale)?.items ?? [];
+    const asked = readingOf(items, ASKS);
+    this.read(locale, asked.length ? asked : readingOf(items, ['agent']));
+  }
+
+  // everything that needs work in one request: of a language, or of them all with the lost keys
+  hand(locale?: string): void {
+    const some = this.languages.filter((entry) => !locale || entry.locale === locale);
+    const work = some.flatMap(({ items }) => items.filter(({ kind }) => WORK.includes(kind)));
+    this.handoff = handWork(this.panel, work, locale ? [] : this.panel.undefined);
   }
 
   step(by: number): void {
@@ -268,15 +287,6 @@ export class Studio {
 
   leave(): void {
     this.go(this.run?.back ?? 'home');
-  }
-
-  later(locale: string): void {
-    this.news = this.news.filter((entry) => entry.locale !== locale);
-  }
-
-  unread({ locale, key }: { locale: string; key: string }): boolean {
-    const cell = this.cell(locale, key);
-    return !!cell && ['look', 'unread'].includes(kindOf(cell));
   }
 
   // once a second while somebody looks: a mark that did not move costs one small answer
@@ -319,38 +329,23 @@ export class Studio {
     this.#rev = value.rev ?? '';
     this.#asked.clear();
     const next = toPanel(value);
-    const found = arrived(this.panel, next);
-    // an agent may approve between two pulses: it still came in, though nobody is asked to read it
-    const came = found.size > 0 || arrived(this.panel, next, MACHINE).size > 0;
+    const came = arrived(this.panel, next);
     applyState(this.panel, value);
     if (!this.panel.targets.includes(this.locale)) this.locale = this.panel.targets[0] ?? '';
     // a run of your provider says what it wrote when it ends
-    if (!this.job) this.#tell(found, came);
+    if (came && !this.job) this.#tell();
     this.#forget();
     await this.#around();
   }
 
-  #tell(found: Map<string, string[]>, came: boolean): void {
-    if (!came) return;
+  #tell(): void {
     this.arriving = true;
     clearTimeout(this.#quiet);
     this.#quiet = setTimeout(() => (this.arriving = false), QUIET);
-    if (!found.size) return;
-    const news = new Map(this.news.map(({ locale, keys }) => [locale, keys]));
-    for (const [locale, keys] of found) {
-      news.set(locale, [...new Set([...(news.get(locale) ?? []), ...keys])]);
-    }
-    this.news = [...news].map(([locale, keys]) => ({ locale, keys }));
   }
 
-  // news somebody else already settled, and a reading whose texts are gone
+  // a reading whose texts are gone
   #forget(): void {
-    this.news = this.news
-      .map(({ locale, keys }) => ({
-        locale,
-        keys: keys.filter((key) => this.unread({ locale, key })),
-      }))
-      .filter(({ keys }) => keys.length);
     if (!this.run) return;
     const rows = this.#rows;
     if (!this.panel.targets.includes(this.run.locale)) this.leave();
@@ -454,12 +449,27 @@ export class Studio {
     return { done, byAgent: approved?.value?.byAgent ?? {} };
   }
 
-  async approveAll(locale: string, keys: string[]): Promise<void> {
-    const { done, byAgent } = await this.#approve(locale, keys);
-    if (done.length < keys.length) return;
-    this.say(LIST.wasRead(done.length), async () => {
-      const { error } = await this.#write(() => this.#api.unapprove(locale, done, byAgent));
-      if (error) this.fail(error);
+  // the texts with nothing odd in them: of all the project, a language or an area. One undo
+  async approveUnread(locale?: string, area = ''): Promise<void> {
+    const lots = this.languages
+      .filter((entry) => !locale || entry.locale === locale)
+      .map((entry) => {
+        const items = entry.items.filter(({ row }) => !area || row.area === area);
+        return { locale: entry.locale, keys: readingOf(items, ['unread']) };
+      })
+      .filter(({ keys }) => keys.length);
+    const read: { locale: string; done: string[]; byAgent: Record<string, string> }[] = [];
+    for (const lot of lots) {
+      const { done, byAgent } = await this.#approve(lot.locale, lot.keys);
+      if (done.length) read.push({ locale: lot.locale, done, byAgent });
+      // the reason is on screen, and saying "marked as read" over it would hide it
+      if (done.length < lot.keys.length) return;
+    }
+    this.say(LIST.wasRead(read.reduce((n, { done }) => n + done.length, 0)), async () => {
+      for (const { locale: from, done, byAgent } of read) {
+        const { error } = await this.#write(() => this.#api.unapprove(from, done, byAgent));
+        if (error) return this.fail(error);
+      }
     });
   }
 

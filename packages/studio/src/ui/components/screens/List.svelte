@@ -1,20 +1,19 @@
 <script lang="ts">
   import { tick } from 'svelte';
+  import Cap from '../parts/Cap.svelte';
   import Editor from '../parts/Editor.svelte';
-  import Mark from '../parts/Mark.svelte';
   import Msg from '../parts/Msg.svelte';
   import Place from '../parts/Place.svelte';
-  import { handTexts } from '../../logic/handoff';
+  import Slice from '../parts/Slice.svelte';
   import type { Studio } from '../../data/studio.svelte';
+  import { quotedIn } from '../../logic/text';
   import { sectionsOf, settled, type Item, type Kind } from '../../logic/work';
   import { LIST, nameOf, SECTION } from '../../logic/words';
 
   const { studio }: { studio: Studio } = $props();
 
-  // a window is a slice: past this many rows a part of the list asks before it draws the rest
-  const STEP = 60;
-  const limits: Partial<Record<Kind, number>> = $state({});
-  const limit = (kind: Kind) => limits[kind] ?? STEP;
+  // how far down a part a search or a tick took somebody: those rows stay drawn
+  const reached: Partial<Record<Kind, number>> = $state({});
 
   let area: string = $state('');
   // what asks nothing of you is folded until you open it
@@ -30,7 +29,6 @@
   const named = $derived(studio.areas.filter((entry) => entry.name));
 
   const second = (items: Item[]) => items.filter((item) => item.why).length;
-  const keysOf = (items: Item[]) => items.map((item) => item.row.key);
 
   function edit(item: Item | undefined, kind: Kind = 'ready'): void {
     studio.held = item ? { key: item.row.key, kind } : null;
@@ -71,8 +69,7 @@
       return;
     }
     shown[section.kind] = true;
-    const at = section.items.findIndex((item) => item.row.key === key);
-    if (at >= limit(section.kind)) limits[section.kind] = at + STEP;
+    reached[section.kind] = section.items.findIndex((item) => item.row.key === key);
     void tick().then(() => {
       const row = rowOf(key);
       if (row && body) body.scrollTop = row.offsetTop - body.clientHeight / 2;
@@ -88,7 +85,13 @@
     <div>
       <h1>{nameOf(locale)}</h1>
       {#if counts}
-        <p>{counts.todo ? LIST.todo(counts.todo, counts.total) : LIST.done(counts.total)}</p>
+        <p>
+          {counts.todo
+            ? LIST.todo(counts.todo, counts.total)
+            : counts.unread
+              ? LIST.waits(counts.unread)
+              : LIST.done(counts.total)}
+        </p>
       {/if}
     </div>
     <div class="go-row">
@@ -103,28 +106,29 @@
           >{LIST.compare}</button
         >
       {/if}
+      {#if counts && counts.total > counts.ready}
+        <button class="btn" onclick={() => studio.review(locale)}>{LIST.oneByOne}</button>
+      {/if}
       {#if counts?.todo}
-        <button class="btn go" onclick={() => studio.review(locale)}>{LIST.oneByOne}</button>
+        <button class="btn go" onclick={() => studio.hand(locale)}>{LIST.handAll(counts.todo)}</button>
       {/if}
     </div>
   </header>
 
   {#each sections as { kind, items } (kind)}
     <section data-kind={kind} aria-label={SECTION[kind].title(items.length)}>
-      <div class="cap">
-        <Mark {kind} />
-        <h2>{SECTION[kind].title(items.length)}</h2>
-        <p>{settled(kind) && second(items) ? LIST.second(second(items)) : SECTION[kind].why}</p>
-        {#if kind === 'broken' || kind === 'missing'}
-          {#if kind === 'missing'}
-            <button
-              class="btn sm bare"
-              disabled={!!studio.job}
-              onclick={() => studio.price(locale)}>{LIST.provider}</button
-            >
-          {/if}
-          <button class="btn sm" onclick={() => (studio.handoff = handTexts(panel, items))}
-            >{LIST.hand}</button
+      <Cap
+        {kind}
+        title={SECTION[kind].title(items.length)}
+        note={settled(kind) && second(items) ? LIST.second(second(items)) : SECTION[kind].why}
+      >
+        {#if kind === 'missing' && panel.provider}
+          <button class="btn sm bare" disabled={!!studio.job} onclick={() => studio.price(locale)}
+            >{LIST.provider}</button
+          >
+        {:else if kind === 'unread'}
+          <button class="btn sm" onclick={() => studio.approveUnread(locale, area)}
+            >{LIST.readAll(items.length)}</button
           >
         {:else if settled(kind)}
           <button
@@ -132,29 +136,16 @@
             aria-expanded={open(kind)}
             onclick={() => (shown[kind] = !shown[kind])}>{open(kind) ? LIST.hide : LIST.show}</button
           >
-          {#if kind === 'agent'}
-            <button class="btn sm" onclick={() => studio.read(locale, keysOf(items))}
-              >{LIST.read(items.length)}</button
-            >
-          {/if}
-        {:else}
-          {#if kind === 'unread'}
-            <button class="btn sm bare" onclick={() => studio.approveAll(locale, keysOf(items))}
-              >{LIST.readAll}</button
-            >
-          {/if}
-          <button class="btn sm" onclick={() => studio.read(locale, keysOf(items))}
-            >{LIST.read(items.length)}</button
-          >
         {/if}
-      </div>
+      </Cap>
       {#if open(kind)}
-        <ul>
-          {#each items.slice(0, limit(kind)) as item (item.row.key)}
+        <Slice {items} by={(item) => item.row.key} reach={reached[kind]}>
+          {#snippet row(item)}
             {const held = $derived(studio.held?.key === item.row.key)}
+            {const quoted = $derived(quotedIn(item.why))}
             <li data-row={item.row.key}>
               <div class="source">
-                <Msg text={item.row.source} locale={panel.sourceLocale} />
+                <Msg text={item.row.source} locale={panel.sourceLocale} quoted={quoted.source} />
                 {#if held}<Place {studio} row={item.row} />{/if}
               </div>
               <div class="target">
@@ -174,9 +165,8 @@
                       <Msg
                         text={item.cell.text}
                         {locale}
-                        source={item.row.source}
-                        kind={item.kind}
-                        why={item.why}
+                        quoted={quoted.here}
+                        breaks={item.kind === 'broken' ? item.row.source : undefined}
                       />
                     {:else}{LIST.write}{/if}
                   </button>
@@ -204,13 +194,8 @@
                 {/if}
               </div>
             </li>
-          {/each}
-        </ul>
-        {#if items.length > limit(kind)}
-          <button class="btn sm rest" onclick={() => (limits[kind] = limit(kind) + STEP * 2)}
-            >{LIST.more(items.length - limit(kind))}</button
-          >
-        {/if}
+          {/snippet}
+        </Slice>
       {/if}
     </section>
   {:else}
@@ -224,6 +209,8 @@
     min-width: 0;
     height: 100%;
     background: var(--sheet);
+
+    --pad: 28px;
   }
 
   header {
@@ -255,36 +242,6 @@
     max-width: 180px;
     font-family: var(--sans);
     cursor: pointer;
-  }
-
-  .cap {
-    position: sticky;
-    z-index: 1;
-    top: 0;
-    display: flex;
-    align-items: center;
-    gap: 10px;
-    min-height: 52px;
-    margin-top: -1px;
-    padding: 8px 28px;
-    border-block: 1px solid var(--line);
-    background: var(--bg);
-  }
-
-  h2 {
-    font: 600 14.5px/1.3 var(--sans);
-    letter-spacing: 0;
-    white-space: nowrap;
-  }
-
-  .cap p {
-    flex: 1;
-    min-width: 0;
-    overflow: hidden;
-    color: var(--mute);
-    font-size: 13px;
-    text-overflow: ellipsis;
-    white-space: nowrap;
   }
 
   li {
@@ -336,10 +293,6 @@
     margin-top: 8px;
   }
 
-  .rest {
-    margin: 14px 28px 24px;
-  }
-
   .empty {
     padding: 24px 28px;
     color: var(--mute);
@@ -364,12 +317,12 @@
   }
 
   @container studio (max-width: 900px) {
-    header {
-      padding: 20px 18px 16px;
+    .list {
+      --pad: 18px;
     }
 
-    .cap {
-      padding: 8px 18px;
+    header {
+      padding: 20px 18px 16px;
     }
 
     li {
@@ -381,24 +334,8 @@
       font-size: 13.5px;
     }
 
-    .rest,
     .empty {
       margin-inline: 18px;
-    }
-  }
-
-  @container studio (max-width: 620px) {
-    .cap {
-      flex-wrap: wrap;
-    }
-
-    .cap p {
-      display: none;
-    }
-
-    h2 {
-      flex: 1;
-      white-space: normal;
     }
   }
 </style>

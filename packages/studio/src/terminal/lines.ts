@@ -1,7 +1,7 @@
 import { styleText } from 'node:util';
 import { toPanel, type RawState } from '../ui/logic/model';
-import { partsOf } from '../ui/logic/words';
-import { countsOf, itemsOf, ORDER, type Counts, type Kind } from '../ui/logic/work';
+import { HOME, partsOf } from '../ui/logic/words';
+import { countsOf, itemsOf, worstFirst, type Counts, type Kind } from '../ui/logic/work';
 
 // The terminal says what the first screen says, in the same words: which language needs you.
 
@@ -28,8 +28,6 @@ interface Language {
   counts: Counts;
 }
 
-const worst = ({ counts }: Language): number => ORDER.findIndex((kind) => counts[kind] > 0);
-
 // every mark sits next to words that say the same, so nothing is lost where there is no color
 const MARKS = { bad: ['red', '✗'], look: ['yellow', '⚠'], good: ['green', '✓'] } as const;
 const marked = (mark: keyof typeof MARKS, text: string): string => {
@@ -52,7 +50,7 @@ export function projectLines(state: RawState): string[] {
   }));
   const waiting = languages
     .filter(({ counts }) => counts.todo > 0)
-    .sort((a, b) => worst(a) - worst(b) || b.counts.todo - a.counts.todo);
+    .sort((a, b) => worstFirst(a.counts, b.counts));
   const ready = languages.filter(({ counts }) => counts.todo === 0).map(({ locale }) => locale);
   const shown = waiting.slice(0, MOST);
   const width = Math.max(0, ...shown.map(({ locale }) => locale.length));
@@ -69,6 +67,8 @@ export function projectLines(state: RawState): string[] {
   else if (ready.length) {
     out.push(marked('good', `${listed.format(ready)} ${ready.length === 1 ? 'is' : 'are'} ready`));
   }
+  const unread = languages.reduce((n, { counts }) => n + counts.unread, 0);
+  if (unread) out.push(dim(`    ${HOME.unread(unread, waiting.length > 0)}`));
   if (!languages.length && !out.length && panel.rows.length) {
     out.push(`    ${panel.rows.length} texts in ${panel.sourceLocale}, and no other language yet`);
   }

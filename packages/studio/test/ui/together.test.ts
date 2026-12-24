@@ -155,13 +155,6 @@ describe('the panel on the real server', () => {
     expect(studio.language('es')!.counts).toMatchObject({ todo: 2, agent: 1 });
     expect(studio.panel.review).toBe('agent');
 
-    await studio.approveAll('es', ['nav.home']);
-    expect(loadState(cfg).drafts.es).toBeUndefined();
-    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home ready'));
-    await studio.undo();
-    expect(lock()).toBe(before);
-    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home agent'));
-
     expect(await studio.save('es', 'nav.home', 'Portada', 'Inicio')).toBeNull();
     expect(loadState(cfg).approvedByAgent).toBeUndefined();
     await studio.undo();
@@ -171,6 +164,33 @@ describe('the panel on the real server', () => {
     config(['en', 'es']);
     await studio.pulse();
     await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home unread'));
+  });
+
+  // Proved able to fail by undoing the first language only: the second stayed marked as read.
+  it('marks as read what has nothing odd in every language at once, and gives it all back', async () => {
+    put('it', {});
+    config(['en', 'es', 'it']);
+    writeDrafts(await loadConfig(root), 'it', [{ key: 'nav.home', text: 'Inizio' }], {});
+    const before = lock();
+    await studio.pulse();
+    expect(studio.unreadCount).toBe(2);
+    await studio.approveUnread();
+    expect(studio.toast?.text).toBe('2 marked as read');
+    expect(loadState(await loadConfig(root)).drafts).toEqual({});
+    await studio.undo();
+    expect(lock()).toBe(before);
+    await vi.waitFor(() => expect(studio.unreadCount).toBe(2));
+  });
+
+  // the list shows one area and its button says how many: the rest of the language is not in it
+  it('marks as read the area on screen, and nothing else of the language', async () => {
+    const cfg = await loadConfig(root);
+    writeDrafts(cfg, 'es', [{ key: 'pay.hi', text: 'Hola, {name}' }], {});
+    await studio.pulse();
+    expect(studio.unreadCount).toBe(2);
+    await studio.approveUnread('es', 'pay');
+    expect(studio.toast?.text).toBe('1 marked as read');
+    expect(loadState(cfg).drafts.es).toEqual(['nav.home']);
   });
 
   it('finds a language somebody adds to the config, without a restart', async () => {

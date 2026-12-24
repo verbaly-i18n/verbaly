@@ -85,12 +85,12 @@ export function bitsOf(message: string, quoted: readonly string[] = []): Bit[] {
   const out: Bit[] = [];
   const open = new Open();
   const say = (value: string) => {
-    const hit = open.depth ? undefined : quoted.find((word) => value.includes(word));
+    const hit = open.depth ? undefined : quoted.find((word) => placeOf(value, word) >= 0);
     if (hit === undefined) {
       out.push(open.depth ? { t: 'rich', v: value, tones: open.tones() } : { t: 'text', v: value });
       return;
     }
-    const at = value.indexOf(hit);
+    const at = placeOf(value, hit);
     if (at) out.push({ t: 'text', v: value.slice(0, at) });
     out.push({ t: 'hit', v: hit });
     if (at + hit.length < value.length) out.push({ t: 'text', v: value.slice(at + hit.length) });
@@ -111,8 +111,20 @@ export function bitsOf(message: string, quoted: readonly string[] = []): Bit[] {
   return out;
 }
 
-export function quotedIn(reason: string): string[] {
-  return [...reason.matchAll(/"([^"]{1,24})"/g)].map((match) => match[1]!);
+const SAID = /"([^"]{1,24})"/g;
+const SOURCE_SAID = /\bthe source (?!text)[^",]*"([^"]{1,24})"/gi;
+
+// what a reason quotes of each side: `the source says "42", this one says "24"` names the two
+export function quotedIn(reason: string): { source: string[]; here: string[] } {
+  const all = (shape: RegExp) => [...reason.matchAll(shape)].map((match) => match[1]!);
+  const source = all(SOURCE_SAID);
+  return { source, here: all(SAID).filter((word) => !source.includes(word)) };
+}
+
+// a 4 is not in 24: a number is found whole, and anything else wherever it is
+function placeOf(text: string, word: string): number {
+  if (!/^\d+$/.test(word)) return text.indexOf(word);
+  return text.search(new RegExp(`(?<!\\d)${word}(?!\\d)`));
 }
 
 function tagNames(message: string): string[] {
@@ -167,12 +179,15 @@ function words(text: string, locale: string): string[] {
 const LIMIT = 90_000;
 
 // Word by word, so a 30 that became a 60 is the only thing that stands out.
-export function diff(before: string, now: string, locale: string): { old: Part[]; fresh: Part[] } {
+export function diff(before: string, now: string, locale: string): Part[] {
   const a = words(before, locale).filter(Boolean);
   const b = words(now, locale).filter(Boolean);
   // two pages of text: comparing every pair would freeze the list to show a wall of marks
   if (a.length * b.length > LIMIT) {
-    return { old: [{ t: 'gone', v: before }], fresh: [{ t: 'new', v: now }] };
+    return [
+      { t: 'gone', v: before },
+      { t: 'new', v: now },
+    ];
   }
   const common = Array.from({ length: a.length + 1 }, () => new Uint16Array(b.length + 1));
   for (let i = a.length - 1; i >= 0; i--) {
@@ -183,42 +198,56 @@ export function diff(before: string, now: string, locale: string): { old: Part[]
           : Math.max(common[i + 1]![j]!, common[i]![j + 1]!);
     }
   }
-  const old: Part[] = [];
-  const fresh: Part[] = [];
+  const out: Part[] = [];
+  const push = (t: Part['t'], v: string) => {
+    const last = out.at(-1);
+    if (last?.t === t) last.v += v;
+    else if (v) out.push({ t, v });
+  };
+  // what left and what came since the last word both have: all of one, and then all of the other
+  let gone = '';
+  let fresh = '';
+  const flush = () => {
+    // a mark covers words, never the space around them
+    push('same', /^\s*/.exec(fresh || gone)![0]);
+    push('gone', gone.trim());
+    push('new', fresh.trim());
+    if ((fresh || gone).trim()) push('same', /\s*$/.exec(fresh || gone)![0]);
+    gone = '';
+    fresh = '';
+  };
   let i = 0;
   let j = 0;
   while (i < a.length || j < b.length) {
     if (i < a.length && j < b.length && a[i] === b[j]) {
-      old.push({ t: 'same', v: a[i++]! });
-      fresh.push({ t: 'same', v: b[j++]! });
+      // a lone space between two changed words changed with them: one mark, and not two chips
+      if (!a[i]!.trim() && gone && fresh && a[i + 1] !== b[j + 1]) {
+        gone += a[i++]!;
+        fresh += b[j++]!;
+        continue;
+      }
+      flush();
+      push('same', a[i++]!);
+      j++;
     } else if (j >= b.length || (i < a.length && common[i + 1]![j]! >= common[i]![j + 1]!)) {
-      old.push({ t: 'gone', v: a[i++]! });
-    } else fresh.push({ t: 'new', v: b[j++]! });
+      gone += a[i++]!;
+    } else fresh += b[j++]!;
   }
-  return { old: joined(old), fresh: joined(fresh) };
-}
-
-// the space between two changed words changed with them: one mark, and not a row of chips
-function joined(parts: Part[]): Part[] {
-  const out: Part[] = [];
-  parts.forEach((part, at) => {
-    const last = out.at(-1);
-    const blank = !part.v.trim();
-    const bridge = blank && last && last.t !== 'same' && parts[at + 1]?.t === last.t;
-    const t = bridge ? last.t : blank ? 'same' : part.t;
-    if (last?.t === t) last.v += part.v;
-    else out.push({ t, v: part.v });
-  });
+  flush();
   return out;
 }
 
-// The parts of a diff, drawn as the list draws a message: a tag opens in one and closes in another.
-export function partBits(parts: readonly Part[]): { t: Part['t']; bits: Bit[] }[] {
-  const open = new Open();
+// Drawn as the list draws a message: a tag that left opens nothing now, so each side has its own.
+function partBits(parts: readonly Part[]): { t: Part['t']; bits: Bit[] }[] {
+  const old = new Open();
+  const now = new Open();
   return parts.map(({ t, v }) => {
     const bits: Bit[] = [];
+    const open = t === 'gone' ? old : now;
     for (const piece of v.split(ATOM)) {
-      if (!piece || open.take(piece)) continue;
+      if (!piece) continue;
+      if (t === 'same') old.take(piece);
+      if (open.take(piece)) continue;
       const slot = SLOT.exec(piece);
       if (slot) bits.push({ t: 'slot', v: slot[1]! });
       else {
@@ -229,8 +258,29 @@ export function partBits(parts: readonly Part[]): { t: Part['t']; bits: Bit[] }[
         else bits.push(tones ? { t: 'rich', v: piece, tones } : { t: 'text', v: piece });
       }
     }
+    // only a tag came or left: its name is what changed, and its end says nothing more
+    const tag = t !== 'same' && !bits.length && /^<[a-zA-Z][\w-]*/.exec(v);
+    if (tag) bits.push({ t: 'slot', v: `${tag[0]}>` });
     return { t, bits };
   });
+}
+
+const hasForms = (message: string) =>
+  nodesOf(message).some((node) => node.kind === 'param' && node.variants?.length);
+
+// Before and now in one line. A plural changes whole: word by word it would show its code.
+export function changeBits(
+  before: string,
+  now: string,
+  locale: string,
+  quoted?: readonly string[],
+): { t: Part['t']; bits: Bit[] }[] {
+  if (!before) return [{ t: 'same', bits: bitsOf(now, quoted) }];
+  if (now && !hasForms(before) && !hasForms(now)) {
+    return partBits(diff(before, now, locale)).filter(({ bits }) => bits.length);
+  }
+  const gone = { t: 'gone' as const, bits: bitsOf(before) };
+  return now ? [gone, { t: 'new', bits: bitsOf(now) }] : [gone];
 }
 
 // the languages that write words with no space between them

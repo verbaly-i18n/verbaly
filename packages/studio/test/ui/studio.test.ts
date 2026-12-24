@@ -130,22 +130,21 @@ beforeEach(() => {
 afterEach(() => vi.useRealTimers());
 
 describe('an agent that writes while Studio is open', () => {
-  it('shows on the next pulse, unread, and is announced by language', async () => {
+  it('shows on the next pulse, unread, and Studio says that it arrives', async () => {
     host.agent('new', 'Nuevo');
     await studio.pulse();
     expect(text('new')).toBe('Nuevo');
     expect(state('new')).toBe('draft');
-    expect(studio.news).toEqual([{ locale: 'es', keys: ['new'] }]);
     expect(studio.arriving).toBe(true);
+    expect(studio.unreadCount).toBe(2);
   });
 
   // ST-21: it came in already approved, and the panel said "Watching your files" all along
-  it('arrives too when the agent approved it before the pulse, though it is not news', async () => {
+  it('arrives too when the agent approved it before the pulse', async () => {
     host.approves('new', 'Nuevo');
     await studio.pulse();
     expect(state('new')).toBe('agent');
     expect(studio.arriving).toBe(true);
-    expect(studio.news).toEqual([]);
   });
 
   it('asks for nothing more while the mark holds', async () => {
@@ -155,24 +154,13 @@ describe('an agent that writes while Studio is open', () => {
     expect(spy).not.toHaveBeenCalled();
   });
 
-  it('adds to the news it already gave, and drops them once they are read', async () => {
-    host.agent('new', 'Nuevo');
-    await studio.pulse();
-    host.agent('hi', 'Buenas');
-    await studio.pulse();
-    expect(studio.news).toEqual([{ locale: 'es', keys: ['new', 'hi'] }]);
-    studio.read('es', ['new', 'hi']);
-    expect(studio.news).toEqual([]);
-  });
-
-  it('never reports as news what you just did yourself', async () => {
+  it('never says that something arrives for what you just did yourself', async () => {
     await studio.save('es', 'hi', 'Buenas', 'Hola');
     await studio.undo();
-    await studio.putBack({ locale: 'es', key: 'hi', before: 'x', now: 'Hola' });
     await studio.pulse();
     await calm();
-    expect(text('hi')).toBe('From the commit');
-    expect(studio.news).toEqual([]);
+    expect(text('hi')).toBe('Hola');
+    expect(studio.arriving).toBe(false);
   });
 
   it('follows a language that appears, and lets go of one that leaves', async () => {
@@ -246,7 +234,7 @@ describe('every write can be taken back', () => {
   });
 
   it('puts back the marks after reading them all at once', async () => {
-    await studio.approveAll('es', ['bye']);
+    await studio.approveUnread('es');
     expect(host.disk.drafts).toEqual([]);
     await studio.undo();
     expect(host.disk.drafts).toEqual(['bye']);
@@ -271,6 +259,39 @@ describe('a notice', () => {
   });
 });
 
+// one screen, one button, one paste: eight requests for fourteen texts was the heavy part
+describe('what is handed to an agent', () => {
+  it('is everything that needs work, and nothing that only waits to be read', () => {
+    studio.hand();
+    expect(studio.handoff!.title).toBe('Hand 1 text to your agent');
+    expect(studio.handoff!.text).toContain('- es new');
+    expect(studio.handoff!.text).not.toContain('bye');
+  });
+
+  it('can be one language, and then it says nothing of the others', async () => {
+    host.disk.locales = ['en', 'es', 'it'];
+    host.disk.rev += 1;
+    await studio.pulse();
+    studio.hand('es');
+    expect(studio.handoff!.title).toBe('Hand 1 text to your agent');
+    studio.hand();
+    expect(studio.handoff!.title).toBe('Hand 4 texts to your agent');
+    expect(studio.handoff!.text).toContain('- it hi, bye, new');
+  });
+});
+
+describe('reading one by one', () => {
+  it('goes through what waits and, with nothing waiting, through what an agent approved', async () => {
+    studio.review('es');
+    expect(studio.run!.keys).toEqual(['new', 'bye']);
+    host.approves('new', 'Nuevo');
+    host.approves('bye', 'Adiós');
+    await studio.pulse();
+    studio.review('es');
+    expect(studio.run!.keys).toEqual(['bye', 'new']);
+  });
+});
+
 describe('a reading', () => {
   it('is a fixed list, and goes back to the screen it was opened from', () => {
     studio.go('changes');
@@ -284,6 +305,20 @@ describe('a reading', () => {
   it('is not opened for nothing', () => {
     studio.read('es', []);
     expect(studio.view).toBe('home');
+  });
+});
+
+// "33 texts changed" was 19 of them, each once for every language it is in
+describe('what changed since the last commit', () => {
+  it('counts texts and not translations', async () => {
+    const some = (locale: string, key: string) => ({ locale, key, before: '', now: 'x' });
+    const changes = [some('en', 'new'), some('es', 'new'), some('es', 'hi')];
+    host.api.changes = async () => ({
+      value: { git: true, since: 'commit', changes, files: [] },
+      status: 200,
+    });
+    await studio.start();
+    expect(studio.changed).toBe(2);
   });
 });
 
@@ -358,12 +393,12 @@ describe('a run of your provider', () => {
     expect(studio.job).toMatchObject({ state: 'running', locale: 'es' });
   });
 
-  it('says what it wrote when it ends, and not as news of somebody else', async () => {
+  it('says what it wrote when it ends, and not as something that arrives', async () => {
     await studio.price('es');
     await studio.translate();
     host.agent('new', 'Nuevo');
     await studio.pulse();
-    expect(studio.news).toEqual([]);
+    expect(studio.arriving).toBe(false);
     Object.assign(host.disk.job!, { state: 'done', written: 1 });
     await studio.pulse();
     expect(studio.job).toBeNull();

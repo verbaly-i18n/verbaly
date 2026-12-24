@@ -1,22 +1,16 @@
 <script lang="ts">
-  import { copyText } from '../../browser/copy';
   import type { Row } from '../../logic/model';
   import type { Studio } from '../../data/studio.svelte';
-  import { LIST, TOAST } from '../../logic/words';
+  import { LIST } from '../../logic/words';
 
   // where a text lives: its key, the files that use it and the commit that last touched it
   const { studio, row }: { studio: Studio; row: Row } = $props();
 
   const change = $derived(studio.lastChange(row.key));
-
-  async function copy(): Promise<void> {
-    if (await copyText(row.key)) studio.say(LIST.copied);
-    else studio.fail(TOAST.noClipboard);
-  }
 </script>
 
 <div class="place">
-  <button class="key" title={LIST.copyKey} onclick={copy}>{row.key}</button>
+  <button class="key" title={LIST.copyKey} onclick={() => studio.copy(row.key, LIST.copied)}>{row.key}</button>
   <p>
     {#if row.origins.length}
       {LIST.usedIn} <code>{row.origins.slice(0, 4).join(', ')}</code>{row.origins.length > 4
