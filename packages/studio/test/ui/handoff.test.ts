@@ -79,7 +79,7 @@ describe('the one request an agent gets', () => {
     const { some, items: all } = workOf({ catalogs: { en: texts, es }, check: { broken } });
     const request = handWork(some, all).text;
     expect(request).toContain('Missing (1500): es 1500. The verbaly_missing tool');
-    expect(request).toContain('- and 480 more: verbaly_missing lists them');
+    expect(request).toContain('- and 480 more: verbaly_missing or `npx verbaly check` lists them');
     expect(request.length).toBeLessThan(2500);
   });
 
@@ -111,11 +111,35 @@ describe('the one request an agent gets', () => {
     expect(request).not.toContain('--draft');
     const language = handLanguage(mine, 'es').text;
     expect(language).toContain('set approve to true in verbaly_write_drafts');
-    expect(language).toContain('`npx verbaly review --locale es --approve`');
+    expect(language).toContain('`npx verbaly review --locale es --approve --agent`');
     for (const one of [request, language]) {
       expect(one).toContain('which ones you approved over a doubt');
       expect(one).not.toContain('do not approve');
     }
+  });
+
+  // a doubt that holds is written by nobody, so without this it stayed as work for ever
+  it('says how to approve a doubt that holds, and only where the agent may', () => {
+    const doubt = {
+      catalogs: { en: { hi: 'Total' }, es: { hi: 'Total' } },
+      drafts: { es: ['hi'] },
+      triage: { es: { hi: [{ signal: 'echo', text: 'still the source text' }] } },
+      check: { broken: [] },
+    };
+    const { some, items: all } = workOf(doubt);
+    const mine = handWork({ ...some, review: 'agent' }, all).text;
+    expect(mine).toContain('approve what holds with verbaly_approve');
+    expect(mine).toContain('`npx verbaly review <key> --locale <language> --approve --agent`');
+    expect(handWork(some, all).text).not.toContain('--approve');
+  });
+
+  // a terminal that names no agent signs as a person without it, and nobody had read them
+  it('never names an approval that could be signed as a person', () => {
+    const mine = { ...panel, review: 'agent' as const };
+    const said = [handWork(mine, items), handLanguage(mine, 'es'), handPermission()];
+    const lines = said.flatMap(({ text: one }) => one.match(/`npx verbaly review[^`]*`/g) ?? []);
+    expect(lines.length).toBeGreaterThan(1);
+    for (const line of lines) expect(line).toContain('--approve --agent');
   });
 
   // a person approves unless the config says an agent does, and a request never says otherwise
@@ -128,7 +152,7 @@ describe('the one request an agent gets', () => {
 
   it('gives the permission by the line of the config, and not by word', () => {
     expect(handPermission().text).toContain("review: 'agent'");
-    expect(handPermission().text).toContain('`npx verbaly review --approve`');
+    expect(handPermission().text).toContain('`npx verbaly review --approve --agent`');
   });
 
   it('names tools and commands that exist', () => {

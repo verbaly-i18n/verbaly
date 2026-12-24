@@ -14,6 +14,7 @@ import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { startStudio, type StudioServer } from '../../src/server/server';
 import { serverApi, type StudioApi } from '../../src/ui/data/api';
 import { Studio } from '../../src/ui/data/studio.svelte';
+import { EDIT } from '../../src/ui/logic/words';
 
 // The panel's store on the real server over a real project: the two halves agree or this fails.
 let root: string;
@@ -180,6 +181,28 @@ describe('the panel on the real server', () => {
     await studio.undo();
     expect(lock()).toBe(before);
     await vi.waitFor(() => expect(studio.unreadCount).toBe(2));
+  });
+
+  // an agent wrote "6 days" for 60 in the second language while the first was being saved
+  it('never marks as read a text that came after the press', async () => {
+    put('it', {});
+    config(['en', 'es', 'it']);
+    const cfg = await loadConfig(root);
+    writeDrafts(cfg, 'it', [{ key: 'nav.home', text: 'Inizio' }], {});
+    await studio.pulse();
+    const real = api.approve;
+    api.approve = async (locale, texts) => {
+      const answer = await real(locale, texts);
+      if (locale === 'es') {
+        writeDrafts(cfg, 'it', [{ key: 'nav.home', text: 'Inizio 6' }], { overwrite: true });
+        await studio.refresh();
+        expect(studio.cell('it', 'nav.home')!.text).toBe('Inizio 6');
+      }
+      return answer;
+    };
+    await studio.approveUnread();
+    expect(loadState(cfg).drafts).toEqual({ it: ['nav.home'] });
+    expect(studio.toast).toMatchObject({ text: EDIT.moved, bad: true });
   });
 
   // the list shows one area and its button says how many: the rest of the language is not in it

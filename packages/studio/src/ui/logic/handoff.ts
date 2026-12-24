@@ -21,7 +21,7 @@ export function englishName(locale: string): string {
 // what happens once they are saved: you read them, or the project lets the agent approve them
 function afterSaving(panel: Panel, locale: string): string {
   if (panel.review !== 'agent') return 'I read them in Studio, so do not approve anything.';
-  return `This project lets you approve: set approve to true in verbaly_write_drafts, or run \`npx verbaly review --locale ${locale} --approve\` after the import. Tell me which ones you approved over a doubt.`;
+  return `This project lets you approve: set approve to true in verbaly_write_drafts, or run \`npx verbaly review --locale ${locale} --approve --agent\` after the import. Tell me which ones you approved over a doubt.`;
 }
 
 const counted = (n: number, one: string, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
@@ -103,14 +103,14 @@ export function handWork(
       ...(lost.length ? [lostPart(panel, lost)] : []),
       ...(missing.length ? [missingPart(missing)] : []),
       ...(wrong.length
-        ? [wrongPart(`Write again (${wrong.length})`, wrong, 'verbaly_missing lists them')]
+        ? [wrongPart(`Write again (${wrong.length})`, wrong, listedBy('verbaly_missing', 'check'))]
         : []),
       ...(look.length
         ? [
             wrongPart(
-              `Look at (${look.length}), and write again only what is wrong`,
+              `Look at (${look.length}), and write again only what is wrong${approving(panel)}`,
               look,
-              'verbaly_drafts lists them',
+              listedBy('verbaly_drafts', 'review'),
             ),
           ]
         : []),
@@ -119,6 +119,16 @@ export function handWork(
     ].join('\n\n'),
   };
 }
+
+// an agent with no MCP tools has the command
+const listedBy = (tool: string, command: string) =>
+  `${tool} or \`npx verbaly ${command}\` lists them`;
+
+// a doubt that holds is not written again, so its approval is a step of its own
+const approving = (panel: Panel): string =>
+  panel.review === 'agent'
+    ? '. Then approve what holds with verbaly_approve or `npx verbaly review <key> --locale <language> --approve --agent`'
+    : '';
 
 const closing = (panel: Panel): string =>
   panel.review === 'agent'
@@ -133,7 +143,7 @@ export function handPermission(): Handoff {
       'Let yourself approve the translations of this Verbaly project.',
       [
         "1. Add review: 'agent' to the Verbaly config file.",
-        '2. Run `npx verbaly review --approve` to approve what waits today.',
+        '2. Run `npx verbaly review --approve --agent` to approve what waits today.',
         '3. From now on save and approve in one step: set approve to true in verbaly_write_drafts, or run `npx verbaly import <file> --agent`.',
       ].join('\n'),
       'Tell me which ones you approved over a doubt, and why.',

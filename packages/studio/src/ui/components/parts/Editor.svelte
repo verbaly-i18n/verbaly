@@ -2,7 +2,7 @@
   import { onMount, tick, untrack } from 'svelte';
   import Forms from './Forms.svelte';
   import Msg from './Msg.svelte';
-  import { pluralOf } from '../../logic/plural';
+  import { pluralOf, type Slip } from '../../logic/plural';
   import { withSlot } from '../../logic/text';
   import { preview } from '../../logic/validate';
   import { EDIT, nameOf } from '../../logic/words';
@@ -38,13 +38,16 @@
   // what the lines are made of: with no translation yet, the shape of the text you wrote
   let shape: string = $state(untrack(() => draft.trim() || item.row.source));
   let blank: boolean = $state(untrack(() => !draft.trim()));
-  let fits: boolean = $state(true);
+  let slip: Slip | undefined = $state();
   // the text of somebody else was taken: its lines are made again, whatever was typed in these
   let round: number = $state(0);
 
   const live = $derived(preview(item.row.source, draft));
   const plural = $derived(code ? undefined : pluralOf(shape, locale));
-  const problems = $derived(!fits ? [EDIT.brace] : draft.trim() ? live.problems : []);
+  const last = $derived(plural?.forms.find(({ key: form }) => form === 'other')?.label ?? '');
+  const problems = $derived(
+    slip ? [EDIT.slip[slip](last)] : draft.trim() ? live.problems : [],
+  );
   const slots = $derived(
     live.params.filter((param) => param.inSource && param.name !== plural?.name),
   );
@@ -53,7 +56,7 @@
 
   async function asCode(): Promise<void> {
     code = true;
-    fits = true;
+    slip = undefined;
     await tick();
     field?.focus();
   }
@@ -102,7 +105,7 @@
     base = text;
     shape = text || item.row.source;
     blank = !text;
-    fits = true;
+    slip = undefined;
     round += 1;
     field?.focus();
   }
@@ -134,9 +137,9 @@
           {locale}
           source={item.row.source}
           invalid={problems.length > 0}
-          onWrite={(message, says) => {
+          onWrite={(message, why) => {
             draft = message;
-            fits = says;
+            slip = why;
             refused = '';
           }}
         />

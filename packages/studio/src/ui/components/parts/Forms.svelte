@@ -5,9 +5,10 @@
   import {
     emptyPlural,
     readForm,
-    saysPlural,
+    slipOf,
     writePlural,
     type Plural,
+    type Slip,
   } from '../../logic/plural';
   import { EDIT, nameOf } from '../../logic/words';
 
@@ -21,8 +22,8 @@
     locale: string;
     source: string;
     invalid: boolean;
-    // the message as it stands, and whether it says what the lines do
-    onWrite: (message: string, fits: boolean) => void;
+    // the message as it stands, and why it does not say what the lines do
+    onWrite: (message: string, slip?: Slip) => void;
   }
 
   const { plural, message, blank, locale, source, invalid, onWrite }: Props = $props();
@@ -47,7 +48,7 @@
 
   function write(): void {
     const said = writePlural(message, next);
-    onWrite(said, saysPlural(said, next, locale));
+    onWrite(said, slipOf(said, next, locale));
   }
 
   // a value goes in the line somebody is in

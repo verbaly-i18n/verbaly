@@ -1,12 +1,6 @@
 import { describe, expect, it } from 'vitest';
 import { createVerbaly, parseIcu } from 'verbaly';
-import {
-  emptyPlural,
-  pluralOf,
-  readForm,
-  saysPlural,
-  writePlural,
-} from '../../src/ui/logic/plural';
+import { emptyPlural, pluralOf, readForm, slipOf, writePlural } from '../../src/ui/logic/plural';
 
 const ICU = '{count, plural, one {# passageiro} other {# passageiros}}';
 const NATIVE = '{count | one: # passageiro | other: # passageiros}';
@@ -141,12 +135,24 @@ describe('writing it back', () => {
       [NATIVE, 'a } b'],
     ] as const) {
       const { next, said } = typed(message, 'pt', { other: bad });
-      expect(saysPlural(said, next, 'pt'), `${message} ${bad}`).toBe(false);
+      expect(slipOf(said, next, 'pt'), `${message} ${bad}`).toBe('brace');
     }
     const { next, said } = typed(ICU, 'pt', { other: "# d'{name}" });
-    expect(saysPlural(said, next, 'pt')).toBe(false);
+    expect(slipOf(said, next, 'pt')).toBe('brace');
     const good = typed(ICU, 'pt', { other: 'l’avion de {name}, #' });
-    expect(saysPlural(good.said, good.next, 'pt')).toBe(true);
+    expect(slipOf(good.said, good.next, 'pt')).toBeUndefined();
+  });
+
+  // it blamed a brace nobody had typed, from the first letter of a plural still to be written
+  it('says that the last line is empty when that is all that is wrong', () => {
+    for (const message of [ICU, NATIVE]) {
+      const first = typed(message, 'es', { one: '# cosa', other: '' });
+      expect(slipOf(first.said, first.next, 'es'), message).toBe('last');
+      const none = typed(message, 'es', { one: '', other: '' });
+      expect(slipOf(none.said, none.next, 'es')).toBeUndefined();
+      const only = typed(message, 'es', { one: '' });
+      expect(slipOf(only.said, only.next, 'es')).toBeUndefined();
+    }
   });
 
   // the runtime is the judge: what the lines say is what a page renders with that number

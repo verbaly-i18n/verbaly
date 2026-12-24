@@ -36,6 +36,15 @@ export interface Toast {
   undo?: () => Promise<void>;
 }
 
+// texts somebody read, with their words and the ones they were read next to
+interface Seen {
+  locale: string;
+  cells: Cell[];
+  old: Record<string, string>;
+  read: Record<string, string>;
+  sources: Record<string, string>;
+}
+
 // a fixed list of texts: one that is settled stays in it, so the count never jumps under you
 export interface Run {
   locale: string;
@@ -422,21 +431,29 @@ export class Studio {
 
   // A person read them and they hold. The mark moves at once, and comes back if the disk disagrees.
   async approve(locale: string, keys: string[]): Promise<string[]> {
-    return (await this.#approve(locale, keys)).done;
+    return (await this.#approve(this.#seen(locale, keys))).done;
   }
 
-  // what an agent had approved comes back with it, so undoing a whole list is exact
-  async #approve(
-    locale: string,
-    keys: string[],
-  ): Promise<{ done: string[]; byAgent: Record<string, string> }> {
+  // The words on screen when somebody said they hold: the server refuses one that changed after.
+  #seen(locale: string, keys: string[]): Seen {
     const items = keys.map((key) => this.item(key, locale)).filter((item) => item !== undefined);
     const texts = (kind: (item: Item) => boolean) =>
       Object.fromEntries(items.filter(kind).map(({ row, cell }) => [row.key, cell.text]));
     const old = texts((item) => item.kind === 'outdated');
     const sources = Object.fromEntries(items.map(({ row }) => [row.key, row.source]));
     const read = texts(({ kind }) => kind === 'look' || kind === 'unread' || kind === 'agent');
-    for (const { cell } of items) keptCell(cell);
+    return { locale, cells: items.map(({ cell }) => cell), old, read, sources };
+  }
+
+  // what an agent had approved comes back with it, so undoing a whole list is exact
+  async #approve({
+    locale,
+    cells,
+    old,
+    read,
+    sources,
+  }: Seen): Promise<{ done: string[]; byAgent: Record<string, string> }> {
+    for (const cell of cells) keptCell(cell);
 
     const [kept, approved] = await this.#write(async () => [
       Object.keys(old).length ? await this.#api.keep(locale, old, sources) : undefined,
@@ -445,7 +462,7 @@ export class Studio {
     const done = [...(kept?.value?.keys ?? []), ...(approved?.value?.keys ?? [])];
     const error = kept?.error ?? approved?.error;
     if (error) this.fail(error);
-    else if (done.length < items.length) this.fail(EDIT.moved);
+    else if (done.length < cells.length) this.fail(EDIT.moved);
     return { done, byAgent: approved?.value?.byAgent ?? {} };
   }
 
@@ -455,15 +472,15 @@ export class Studio {
       .filter((entry) => !locale || entry.locale === locale)
       .map((entry) => {
         const items = entry.items.filter(({ row }) => !area || row.area === area);
-        return { locale: entry.locale, keys: readingOf(items, ['unread']) };
+        return this.#seen(entry.locale, readingOf(items, ['unread']));
       })
-      .filter(({ keys }) => keys.length);
+      .filter(({ cells }) => cells.length);
     const read: { locale: string; done: string[]; byAgent: Record<string, string> }[] = [];
     for (const lot of lots) {
-      const { done, byAgent } = await this.#approve(lot.locale, lot.keys);
+      const { done, byAgent } = await this.#approve(lot);
       if (done.length) read.push({ locale: lot.locale, done, byAgent });
       // the reason is on screen, and saying "marked as read" over it would hide it
-      if (done.length < lot.keys.length) return;
+      if (done.length < lot.cells.length) return;
     }
     this.say(LIST.wasRead(read.reduce((n, { done }) => n + done.length, 0)), async () => {
       for (const { locale: from, done, byAgent } of read) {

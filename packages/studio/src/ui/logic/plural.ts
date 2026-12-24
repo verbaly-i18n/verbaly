@@ -218,13 +218,16 @@ export function writePlural(message: string, next: Plural): string {
   return `${before}${cut.head}${bodies.join('')}}${after}`;
 }
 
-// whether the message says the words of the lines: a brace typed alone would end a form early
-export function saysPlural(message: string, next: Plural, locale: string): boolean {
-  if (!message) return true;
+// `last`: the form the empty ones read is empty too. `brace`: one typed alone ends a form early
+export type Slip = 'last' | 'brace';
+
+export function slipOf(message: string, next: Plural, locale: string): Slip | undefined {
+  if (!message) return;
+  if (!next.forms.some(({ key, text }) => key === 'other' && text.trim())) return 'last';
   const back = pluralOf(message, locale);
   const words = (plural: Plural) =>
     plural.forms.flatMap(({ key, text }) => (text.trim() ? [`${key} ${text.trim()}`] : []));
-  return !!back && String(words(back)) === String(words(next));
+  return back && String(words(back)) === String(words(next)) ? undefined : 'brace';
 }
 
 // what a visitor reads with the number of this form in it

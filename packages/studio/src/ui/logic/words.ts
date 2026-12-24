@@ -249,7 +249,10 @@ export const EDIT = {
   reads: 'Your visitor reads',
   gaps: (labels: readonly string[]) =>
     `${labels.length === 1 ? 'A form is' : `${labels.length} forms are`} empty, so ${listed.format(labels)} ${labels.length === 1 ? 'reads' : 'read'} the last one.`,
-  brace: 'A line has a brace, a bar or a quote that ends it early',
+  slip: {
+    brace: () => 'A line has a brace, a bar or a quote that ends it early',
+    last: (label: string) => `Write the line of ${label} too: an empty line reads that one`,
+  },
   code: 'Edit as code',
   clash: 'This text changed on disk while you were writing:',
   clashEmpty: 'This text was emptied on disk while you were writing.',

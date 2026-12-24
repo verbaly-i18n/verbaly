@@ -77,7 +77,8 @@ export function claudeProvider(options: ClaudeProviderOptions = {}): TranslatePr
     }
     // a decline is about the content, so asking again gets the same answer: a 400 is never retried
     if (response.stop_reason === 'refusal') {
-      const category = response.stop_details?.category;
+      const details = response.stop_details;
+      const category = details?.type === 'refusal' ? details.category : undefined;
       throw Object.assign(
         new Error(
           `[verbaly] the model declined a batch of ${batch}${category ? ` (${category})` : ''}, so they stay untranslated: translate them by hand or with another provider`,
