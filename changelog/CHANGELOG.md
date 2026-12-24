@@ -8,6 +8,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.104.0] · 2026-12-24
+
+**Verbaly Studio hands everything that is left to translate to your agent in one request.** You notice it when your site has several languages and a coding agent writes the translations: you read the ones you want to, and nothing waits for you to do it. Nothing breaks.
+
+### Highlights
+
+- **One button covers every language.** You paste one request, and it says what is missing and what is wrong with each text. Before, it was one request for each part of each language.
+- **Reading each translation is optional.** What a machine wrote with nothing odd in it no longer counts as work, and one button marks all of it as read.
+- **A text that depends on a number has a line for each case.** You write "1 day" and "2 days" in their own fields, with no code to break.
+- **The list of changes shows each text once.** Its languages are beside it, and what your agent approved over a doubt comes first.
+
+### Added
+
+- **A plural is edited one line per form (`@verbaly/studio`)**, each named by the numbers your language says it with, and under them what your visitor reads. A message nobody changed keeps its bytes, and what is not one plural alone opens as code.
+- **"Let your agent approve" (`@verbaly/studio`)** copies the request that adds `review: 'agent'` to the config, and approves what waits signed as the agent's.
+- **`provider` in `GET /api/state` and in `--json` (`@verbaly/studio`)**: whether a translation run can work here.
+
+### Changed
+
+- **One request for everything (`@verbaly/studio`)**, from Home or from a language, with the keys your code calls and no catalog has. Past 20 texts of a kind it names the tool and the command that list the rest, so it has a ceiling.
+- **"Need work" counts what is broken, missing, written for an older text or doubtful (`@verbaly/studio`).** What nobody has read, with nothing odd in it, is counted apart, on Home and in the terminal, and is marked as read in one go for all the languages, one or an area, with one undo.
+- **Changes goes by text, or by language if you choose (`@verbaly/studio`)**, with what breaks and what is doubtful first, and the old and the new words in one line.
+- **Home puts the language with the worst first (`@verbaly/studio`)**, and from seven languages on the ready ones share a line.
+- **"Read one by one" is no longer the main button (`@verbaly/studio`)**, and "Translate with your provider" shows only where a provider can run.
+
+### Fixed
+
+- **Changes said "Nothing in them needs you" with a number changed (`@verbaly/studio`)**, when an agent had approved it over a doubt.
+- **"33 texts changed" were 19 (`@verbaly/studio`)**: it counted each one once per language.
+- **"Read them", next to 3 new translations, opened 19 (`@verbaly/studio`).**
+- **The strip of a language looked calm with work in it (`@verbaly/studio`).** Where the texts do not fit, a mark stands for a few of them and now fills with the ones that wait.
+- **What does not match is marked in both texts (`@verbaly/studio`)**, and a 4 is no longer found inside 24.
+- **Changes did not show that a tag had changed, and showed a plural as code (`@verbaly/studio`).**
+- **Ctrl K did nothing with a text open (`@verbaly/studio`).**
+- **The request for a new language could sign its approvals as a person's (`@verbaly/studio`).** It named `review --approve` without `--agent`, which is only told apart in a terminal that says an agent is using it.
+
+### Notes
+
+- **What Aron chose:** points 2 to 8 of a board of eight, with three more that came out of his question: agents work more and more on their own, so a screen that asks to read text by text is in the way. The agent's report on Home stayed out, and the strips of the sidebar stay.
+- **Measured:** requests to hand everything over, 8 with 4 languages, 14 with 12 and 7 with 2 166 texts (the longest, of 23 133 letters); now it is 1. With 2 166 texts, Home shows in 274 ms (270 in 0.103.0), a language in 53 (49) and Changes in 87 (114).
+- **Weight:** the package of Studio goes from 300 759 to 277 401 bytes, without the Greek, Cyrillic and Vietnamese letters of the font that only draws code. The script of the panel grows from 155.6 to 170.8 KB: the editor of plurals and the view by text are in it.
+- **The code:** a function of 162 lines is now a table of 16 routes, and `App.svelte` goes from 726 lines to 195. That step alone was held against 0.103.0 before any redesign: 52 requests with the same answer, and 80 827 elements in three projects, two themes and three widths, where only hidden marks and one late line differed.
+- **The review** (`/code-review`, high, two passes over the whole diff) found, among others, that a text an agent wrote after the press could be marked as read, that two requests could sign an approval as a person's, and that the editor of plurals blamed a brace nobody had typed. Fixed before this entry.
+- **Accessibility:** Lighthouse gives 100 to Home, the editor of plurals and Changes. Nobody has listened to the panel with a screen reader yet, as `ACCESSIBILITY.md` says. The request was followed with its own commands, played by a script, and not by a real agent.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone stays at 3.49 KB, a real app at 6.38 KB, every export at 8.25 KB and devtools at 1.60 KB. File by file against npm, only Studio changes, and one file of the compiler, by a type.
+- **The differential** (0.103.0 from npm against this build): nothing differs on verbaly-web (6 651 renders), the portfolio (638) and the fixture (35).
+- **From the canonical tarballs:** verbaly-web builds and passes `pnpm check`, the portfolio checks and builds, and the bins of Studio and the MCP answer. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **First contact** (`pnpm first-contact`): green under pnpm and npm. **The starters**, from the canonical tarballs: the seven green, with Vite 8.4.5, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.7.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.3. The support matrix did not run: no integration, adapter or bundler plugin changes.
+- **Dependencies:** `magic-string` 1.5.3 (`@verbaly/compiler`); for development, `@anthropic-ai/sdk` 1.25.0, whose types ask to say which stop is read, and `@sveltejs/kit` 3.7.0. `pnpm outdated -r` is empty and `pnpm audit` has nothing.
+- **Pins seen red:** 27 by breaking the new code on purpose, and 8 more on the code the review found wrong.
+- **Tests:** 2 908 under `pnpm test` and 1 skipped, on Windows with Node 24: 42 more than 0.103.0 (2 866), all of Studio. **2 912 under `pnpm coverage`** and 1 skipped, with 97.2% of lines covered.
+- **Bench:** 10.9x, 9.9x, 4.1x and 4.2x against i18next on plain lookup, two params, a plural and a currency. The build receipt at 1 500 modules is +698 to +783 ms, and 0.103.0 built and measured in turns with it on the same day gives +687 to +771: the machine is slower today, and the code is as fast.
+
+### Docs impact
+
+- **`/docs/guide/studio` (`p_read`, `li_hand`, `li_translate`, `li_changes`, `p_approve`, `li_live`):** one request for everything, the batch that marks as read, reading as an option, Changes by text, the editor of plurals, the permission from Home, and the provider only where it can run. "Go one by one" is now "Read one by one".
+- **The agents scene of the home (`_home/Agents.astro`, `st_mark`, `st_todo`):** "Mark all as read" is "Mark N as read", and "{n} of {total} need you." is "{n} of {total} need work.".
+- **`/studio` (`_studio/`):** the window it draws (its title, its main button and the order of the languages) and its text.
+- **The Studio pane of the menu (`VNavStudio`):** the same words.
+- **`/docs/reference`, if it names the fields of `/api/state`:** `provider`.
+- **Figures, the CLI and the names of the MCP tools:** nothing.
+
 ## [0.103.0] · 2026-12-23
 
 **The command that prepares an existing app no longer writes code that fails.** You notice it the first time you bring Verbaly to a project that already has its text, or while you move off another translation library. Nothing breaks.
