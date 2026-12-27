@@ -1,4 +1,4 @@
-import { existsSync, readdirSync, readFileSync, statSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { fileURLToPath } from 'node:url';
 import { describe, expect, it } from 'vitest';
@@ -123,15 +123,11 @@ describe('the plugin for Cursor, in the same folder as the one for Claude Code',
     }
   });
 
-  it("shows the directory's icon on a plate: Cursor asks for a square logo with a background", () => {
+  it("shows the brand's icon on a plate: Cursor asks for a square logo with a background", () => {
     const logo = readFileSync(join(repo, CURSOR, cursor.logo));
-    const icon = readFileSync(join(repo, DIRECTORY, '.claude-plugin/icon.png'));
     expect(logo.subarray(1, 4).toString('latin1')).toBe('PNG');
-    // the same size as the icon it was made from, and RGB with no alpha: nothing shows through
-    expect([logo.readUInt32BE(16), logo.readUInt32BE(20)]).toEqual([
-      icon.readUInt32BE(16),
-      icon.readUInt32BE(20),
-    ]);
+    // RGB with no alpha: nothing shows through
+    expect([logo.readUInt32BE(16), logo.readUInt32BE(20)]).toEqual([1024, 1024]);
     expect(logo[25]).toBe(2);
   });
 
@@ -255,17 +251,12 @@ describe('the plugin for Anthropic directory, the skill alone', () => {
     expect(run).toMatch(/import: \[.*'agent'\]/);
   });
 
-  it('names the icon its listing shows: a square PNG from 512 to 2048 px, under 2 MB', () => {
-    // the directory reads the icon from this field, a path inside the plugin
-    expect(directory.icon).toBe('./.claude-plugin/icon.png');
-    const icon = join(repo, DIRECTORY, directory.icon);
-    const bytes = readFileSync(icon);
-    expect(bytes.subarray(1, 4).toString('latin1')).toBe('PNG');
-    const [width, height] = [bytes.readUInt32BE(16), bytes.readUInt32BE(20)];
-    expect(width).toBe(height);
-    expect(width).toBeGreaterThanOrEqual(512);
-    expect(width).toBeLessThanOrEqual(2048);
-    expect(statSync(icon).size).toBeLessThan(2 * 1024 * 1024);
+  // its review refuses any version that changes a word while the plugin holds an image or a font
+  it('holds only text, the listing icon included, so a new version can be read whole', () => {
+    expect(directory).not.toHaveProperty('icon');
+    const files = readdirSync(join(repo, DIRECTORY), { recursive: true, withFileTypes: true });
+    const names = files.filter((file) => file.isFile()).map((file) => file.name);
+    expect(names.filter((name) => !/\.(md|json)$/.test(name))).toEqual([]);
   });
 
   it('stays out of the marketplace and of skills/, so the other stores still find one skill', () => {

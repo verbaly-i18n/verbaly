@@ -7,9 +7,9 @@ import {
   writeFileSync,
 } from 'node:fs';
 import { tmpdir } from 'node:os';
-import { dirname, join } from 'node:path';
+import { delimiter, dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
-import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
+import { afterEach, beforeEach, describe, expect, it, vi, onTestFinished } from 'vitest';
 import { generateDts } from '../src/emit/codegen';
 import { stableKey } from '../src/util/key';
 import { COMMAND_FLAGS, formatCliError, runCli } from '../src/cli/run';
@@ -272,6 +272,25 @@ describe('runCli: pseudo', () => {
     // the pseudo text of "Hello there" is longer than the one of "Hello"
     expect(pseudo.greet!.length).toBeGreaterThan('[Ĥéļļö]'.length + 4);
     expect(pseudo.greet).toContain('ţĥéŕé');
+  });
+});
+
+describe('runCli: extract after a key changed', () => {
+  it('says which translations followed their text, and names three at most', async () => {
+    const texts = ['One', 'Two', 'Three', 'Four'];
+    const catalog = (words: string[]) =>
+      Object.fromEntries(words.map((word, i) => [`old${i}`, word]));
+    const code = texts.map((text, i) => `t.id('new${i}')\`${text}\`;`).join('\n');
+    const root = makeProject(
+      { en: catalog(texts), es: catalog(['Uno', 'Dos', 'Tres', '4']) },
+      code,
+    );
+    await runCli(['extract', '--root', root, '--dry-run']);
+    expect(output(log)).toContain('es: 4 translations would follow the text to a new key');
+    await runCli(['extract', '--root', root]);
+    expect(output(log)).toContain(
+      'es: 4 translations followed the text to a new key: new0 (was old0), new1 (was old1), new2 (was old2) and 1 more',
+    );
   });
 });
 
@@ -840,13 +859,58 @@ describe('runCli: init', () => {
   it('scaffolds config and catalogs, reports the detected host and next steps', async () => {
     const root = mkdtempSync(join(tmpdir(), 'verbaly-cli-'));
     writeFileSync(join(root, 'package.json'), JSON.stringify({ devDependencies: { vite: '^8' } }));
-    await runCli(['init', '--root', root, '--locales', 'es,pt']);
+    await runCli(['init', '--root', root, '--locales', 'es,pt', '--no-install']);
     expect(process.exitCode).toBeUndefined();
     const text = output(log);
     expect(text).toContain('created:');
     expect(text).toContain('detected: vite');
     expect(text).toContain('next steps:');
+    expect(text).toContain('1. npm install verbaly @verbaly/vite');
     expect(existsSync(join(root, 'locales', 'es.json'))).toBe(true);
+  });
+
+  // a package manager of our own on the PATH: a test that reaches the registry fails with it
+  function withPnpm(exit: number): { root: string; ran: () => string[] } {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-cli-'));
+    const bin = join(root, 'bin');
+    const said = join(root, 'said.txt');
+    mkdirSync(bin);
+    writeFileSync(join(bin, 'pnpm.cmd'), `@echo %*>>"${said}"\r\n@exit /b ${exit}\r\n`);
+    const script = `#!/bin/sh\necho "$@" >> "${said}"\nexit ${exit}\n`;
+    writeFileSync(join(bin, 'pnpm'), script, { mode: 0o755 });
+    const manifest = {
+      type: 'module',
+      packageManager: 'pnpm@12.0.0',
+      dependencies: { vite: '^8' },
+    };
+    writeFileSync(join(root, 'package.json'), JSON.stringify(manifest));
+    writeFileSync(join(root, 'vite.config.js'), 'export default { plugins: [] };\n');
+    vi.stubEnv('PATH', `${bin}${delimiter}${process.env.PATH}`);
+    onTestFinished(() => void vi.unstubAllEnvs());
+    return {
+      root,
+      ran: () =>
+        readFileSync(said, 'utf8')
+          .trim()
+          .split(/\s*\r?\n/),
+    };
+  }
+
+  it('installs with the package manager of the project, and says what it connected', async () => {
+    const { root, ran } = withPnpm(0);
+    await runCli(['init', '--root', root]);
+    expect(ran()).toEqual(['add verbaly @verbaly/vite', 'add -D @verbaly/compiler']);
+    expect(output(log)).toContain('installed: verbaly, @verbaly/vite, @verbaly/compiler');
+    expect(output(log)).toContain('connected: vite.config.js');
+  });
+
+  it('stops at an install that fails, with the project as it was', async () => {
+    const { root, ran } = withPnpm(1);
+    await runCli(['init', '--root', root]);
+    expect(ran()).toEqual(['add verbaly @verbaly/vite']);
+    expect(output(log)).not.toContain('connected:');
+    expect(output(log)).toContain('1. pnpm add verbaly @verbaly/vite');
+    expect(readFileSync(join(root, 'vite.config.js'), 'utf8')).toContain('plugins: []');
   });
 
   it('says which file now tells a coding agent about the cycle', async () => {

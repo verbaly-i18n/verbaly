@@ -20,6 +20,12 @@ Server-rendered pages arrive already translated in the visitor's language (the a
 ## 🚀 Install
 
 ```bash
+npx @verbaly/compiler init --locales es   # the languages you translate to
+```
+
+That one command installs the packages, writes `verbaly.config` and does every step of "Wire it up" below, except the ones for URLs that carry the language (3b). What it cannot read for sure it leaves as it is, and it tells you the line to add. By hand it is:
+
+```bash
 pnpm add verbaly @verbaly/sveltekit @verbaly/svelte @verbaly/vite
 pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
 npx verbaly init

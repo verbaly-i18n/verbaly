@@ -21,7 +21,7 @@ import { fail } from './output';
 const HELP = `verbaly · i18n compiler
 
 Usage:
-  verbaly init       scaffold config + locale catalogs (detects your framework)
+  verbaly init       set a project up: config, catalogs, packages and your build (detects your framework)
   verbaly doctor     diagnose the setup (config, catalogs, plugin, types, keys)
   verbaly wrap       find hardcoded JSX text and wrap it in t\`…\` (report; --write applies)
   verbaly migrate    port catalogs from another i18n library (report; --write applies)
@@ -49,6 +49,7 @@ Options:
   --json             machine-readable output (status, studio)
   --port <n>         start on another port than 4747 (studio)
   --no-open          do not open the browser (studio)
+  --no-install       connect the project and leave the packages for you to install (init)
   --drafts           also fail on unreviewed machine translations (check)
   --outdated         also fail on translations written for an older source text (check)
   --approve          accept what review lists, drafts and outdated, or only the keys given (review)
@@ -163,7 +164,7 @@ export function formatCliError(error: unknown): string {
 // flags shared by every command (config overrides)
 const COMMON_FLAGS = new Set(['root', 'dir', 'source', 'locales', 'help', 'version']);
 export const COMMAND_FLAGS: Record<string, string[]> = {
-  init: [],
+  init: ['no-install'],
   doctor: [],
   extract: ['prune', 'dry-run', 'watch'],
   typegen: [],

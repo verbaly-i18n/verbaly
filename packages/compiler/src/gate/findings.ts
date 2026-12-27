@@ -1,3 +1,4 @@
+import type { HeldText, MovedText } from '../catalog/state';
 import type { SkippedText, TaggedMessage } from '../scan/analyze';
 import type { ResolvedConfig } from '../config/config';
 import type { ReplacedText } from '../scan/sync';
@@ -224,6 +225,33 @@ function findingId(finding: Finding): string {
     case 'lock':
       return `lock:${finding.merged ? 'merged:' : ''}${finding.file}`;
   }
+}
+
+const MOVED_SHOWN = 3;
+
+// the translations that went to another key, and the ones prune left, for the CLI and the agent
+export function formatMoves(
+  { moved, kept }: { moved: Record<string, MovedText[]>; kept: Record<string, HeldText[]> },
+  dryRun?: boolean,
+): string[] {
+  const lines = Object.entries(moved).map(([locale, moves]) => {
+    const shown = moves.slice(0, MOVED_SHOWN).map(({ key, from }) => `${key} (was ${from})`);
+    const rest = moves.length - shown.length;
+    const verb = dryRun ? 'would follow' : 'followed';
+    return `${locale}: ${counted(moves.length, 'translation')} ${verb} the text to a new key: ${shown.join(', ')}${rest > 0 ? ` and ${rest} more` : ''}`;
+  });
+  for (const [locale, texts] of Object.entries(kept)) {
+    for (const { key, from, blocked } of texts) {
+      const verb = from.length > 1 ? 'translate' : 'translates';
+      const fix = blocked
+        ? 'it goes there by itself once verbaly.lock can be read and written'
+        : 'fill that one and the next prune takes the rest';
+      lines.push(
+        `${locale}: prune left ${from.join(' and ')}, which ${verb} the text of "${key}": ${fix}`,
+      );
+    }
+  }
+  return lines;
 }
 
 // what a dev write-back hands its reporter: syncProject's result, or the part of it that speaks

@@ -31,6 +31,20 @@ export interface WrittenTranslation {
   source?: string;
 }
 
+// a translation copied to the key its text has now, from one nothing uses any more
+export interface MovedText {
+  key: string;
+  from: string;
+}
+
+// words an empty key could take, with no sure way to say which or no lock to say what they are
+export interface HeldText {
+  key: string;
+  from: string[];
+  // the lock is in the way, and once it is fixed the words go by themselves
+  blocked?: true;
+}
+
 export interface TranslationWrite {
   locale: string;
   entries: WrittenTranslation[];
@@ -201,6 +215,26 @@ export function recordTranslations(
   }
   saveState(cfg, state);
   return state;
+}
+
+// a text that changed key keeps what is known about it: a draft, who approved it, its older source
+export function recordMoves(cfg: ResolvedConfig, moved: Record<string, MovedText[]>): void {
+  const state = loadState(cfg);
+  for (const [locale, moves] of Object.entries(moved)) {
+    const drafts = new Set(own(state.drafts, locale));
+    const keys = moves.filter(({ from }) => drafts.has(from)).map(({ key }) => key);
+    if (keys.length) markDrafts(state.drafts, locale, keys);
+    for (const prints of [state.fingerprints, state.approvedByAgent]) {
+      const known = prints && own(prints, locale);
+      if (!known) continue;
+      for (const { key, from } of moves) {
+        const print = own(known, from);
+        if (print === undefined) delete known[key];
+        else known[key] = print;
+      }
+    }
+  }
+  saveState(cfg, state);
 }
 
 // a draft counts only while its translation is present: a pruned key is missing, not a draft

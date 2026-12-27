@@ -159,6 +159,7 @@ afterAll(() => {
 
 // an Astro site with the ClientRouter: one virtual:verbaly per page tree, a binding that lives on
 interface VirtualModule {
+  createRequestInstance(locale: string): Promise<Verbaly>;
   verbaly: Verbaly;
   setLocale(locale: string): Promise<void>;
 }
@@ -180,8 +181,11 @@ function open(html: string, path: string): void {
   document.documentElement.lang = /<html lang="([^"]+)"/.exec(html)?.[1] ?? '';
 }
 
-// a later test must not start on the url the last one opened
-afterEach(() => history.replaceState(null, '', '/'));
+// a later test must not start on the url the last one opened, nor in the language it chose
+afterEach(() => {
+  history.replaceState(null, '', '/');
+  localStorage.clear();
+});
 
 // which locale modules the bundle evaluated: a catalog never asked for is never run
 const evaluated = (): string[] => (globalThis as { verbalyLoaded?: string[] }).verbalyLoaded ?? [];
@@ -216,14 +220,22 @@ async function astroSite(
 }
 
 // what the vite plugin serves as verbaly/app, its locale modules as files, run in this document
-async function runModule<M>(cfg: ResolvedConfig, lazySource = false, hot = false): Promise<M> {
+async function runModule<M>(
+  cfg: ResolvedConfig,
+  lazySource = false,
+  hot = false,
+  // runs at the top of every translated module
+  top = '',
+): Promise<M> {
   const client = clientCatalogs(cfg, loadCatalogs(cfg));
   const out = join(cfg.root, 'module');
   mkdirSync(out);
   (globalThis as { verbalyLoaded?: string[] }).verbalyLoaded = [];
   for (const locale of cfg.locales) {
     const mark = `globalThis.verbalyLoaded.push(${JSON.stringify(locale)});\n`;
-    writeFileSync(join(out, `${locale}.js`), mark + generateLocaleModule(client[locale] ?? {}));
+    const first = locale === cfg.sourceLocale ? '' : top;
+    const code = first + mark + generateLocaleModule(client[locale] ?? {});
+    writeFileSync(join(out, `${locale}.js`), code);
   }
   const code = generateRuntimeModule(cfg, {
     localeImport: (locale) => `./${locale}.js`,
@@ -260,6 +272,117 @@ function swap(html: string, url: string): void {
 
 const settle = (): Promise<void> => new Promise((resolve) => setTimeout(resolve, 0));
 const shown = (selector: string): string => document.querySelector(selector)!.textContent ?? '';
+
+describe('a visitor who comes back to an app that keeps one address', () => {
+  async function comeBack(choice?: string, top = ''): Promise<VirtualModule> {
+    document.documentElement.lang = 'en';
+    localStorage.clear();
+    if (choice) localStorage.setItem('verbaly-locale', choice);
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-app-'));
+    mkdirSync(join(root, 'locales'));
+    for (const [locale, catalog] of Object.entries(CATALOGS)) {
+      writeFileSync(join(root, 'locales', `${locale}.json`), JSON.stringify(catalog));
+    }
+    return runModule<VirtualModule>(resolveConfig({ root, sourceLocale: 'en' }), false, false, top);
+  }
+  const loaded = () => (globalThis as { verbalyLoaded?: string[] }).verbalyLoaded;
+
+  it('reads it in the language they chose, with nothing written in the app', async () => {
+    const mod = await comeBack('es');
+    await settle();
+    expect(mod.verbaly.t('title')).toBe('Documentación');
+    expect(document.documentElement.lang).toBe('es');
+  });
+
+  it('starts as the page arrived, and changes when the words are here', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const mod = await comeBack('es');
+    // what a server wrote in the source, or a page bound now, still matches
+    expect(mod.verbaly.locale).toBe('en');
+    document.body.innerHTML = '<h1 data-verbaly="title">Documentation</h1>';
+    const unbind = bindDom(mod.verbaly, { root: document });
+    expect(warn).not.toHaveBeenCalled();
+    await settle();
+    expect(shown('h1')).toBe('Documentación');
+    unbind();
+    warn.mockRestore();
+  });
+
+  it('reads the source when they chose nothing, whatever their browser speaks', async () => {
+    const languages = vi.spyOn(navigator, 'languages', 'get').mockReturnValue(['es']);
+    const mod = await comeBack();
+    await settle();
+    expect(mod.verbaly.locale).toBe('en');
+    expect(loaded()).toEqual(['en']);
+    languages.mockRestore();
+  });
+
+  it('forgets a language the app no longer has', async () => {
+    const mod = await comeBack('fr');
+    await settle();
+    expect(mod.verbaly.locale).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('gives way to an app that picks the language itself', async () => {
+    const mod = await comeBack('es');
+    await mod.setLocale('pt');
+    await settle();
+    expect(mod.verbaly.t('title')).toBe('Documentação');
+    expect(document.documentElement.lang).toBe('pt');
+    // the source too, which moves nothing and is a decision all the same
+    const source = await comeBack('es');
+    await source.setLocale('en');
+    await settle();
+    expect(source.verbaly.locale).toBe('en');
+  });
+
+  it('leaves lang alone in an app that makes its own instance, mounted later or not', async () => {
+    const mod = await comeBack('es');
+    const own = await mod.createRequestInstance('pt');
+    await settle();
+    expect(own.locale).toBe('pt');
+    expect(mod.verbaly.locale).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
+  });
+
+  it('says so when the language they chose cannot load', async () => {
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const broken = (globalThis as { verbalyBroken?: boolean }).verbalyBroken;
+    (globalThis as { verbalyBroken?: boolean }).verbalyBroken = true;
+    const mod = await comeBack('es', 'if (globalThis.verbalyBroken) throw new Error("404");\n');
+    await settle();
+    (globalThis as { verbalyBroken?: boolean }).verbalyBroken = broken;
+    expect(mod.verbaly.locale).toBe('en');
+    expect(warn.mock.calls.flat().join()).toContain('failed to load catalog for "es"');
+    warn.mockRestore();
+  });
+
+  it('stays in the source when the visitor picks it while the saved one is loading', async () => {
+    const control = await comeBack('es');
+    // what the setter of useLocale calls, on the instance and not on the module
+    const choose = (control.verbaly as unknown as Record<symbol, (to: string) => Promise<void>>)[
+      Symbol.for('verbaly.switch')
+    ]!;
+    await choose('en');
+    await settle();
+    expect(control.verbaly.locale).toBe('en');
+    const direct = await comeBack('es');
+    direct.verbaly.setLocale('en');
+    await settle();
+    expect(direct.verbaly.locale).toBe('en');
+  });
+
+  it('leaves the page to the provider that put its own instance on it', async () => {
+    const page = globalThis as Record<symbol, unknown>;
+    const mod = await comeBack('es');
+    page[Symbol.for('verbaly.page')] = [createVerbaly({ locale: 'en', messages: CATALOGS })];
+    await settle();
+    expect(document.documentElement.lang).toBe('en');
+    expect(mod.verbaly.locale).toBe('en');
+    delete page[Symbol.for('verbaly.page')];
+  });
+});
 
 describe('a visitor whose client router swaps the page under a live binding', () => {
   it('leaves a translated page for the source one and reads it in the source language', async () => {

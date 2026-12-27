@@ -20,6 +20,12 @@ Vue 3 composables for [Verbaly](https://github.com/verbaly-i18n/verbaly): a thin
 ## 🚀 Install
 
 ```bash
+npx @verbaly/compiler init --locales es   # the languages you translate to
+```
+
+That one command installs the packages, adds the plugin to your `vite.config` and writes `verbaly.config`. What it cannot read for sure it leaves as it is, and it tells you the line to add. By hand it is:
+
+```bash
 pnpm add verbaly @verbaly/vue @verbaly/vite   # @verbaly/unplugin on webpack, Rollup, esbuild or Rspack
 pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
 npx verbaly init
@@ -49,7 +55,7 @@ app.use(verbalyPlugin(verbaly));
 
 **The plugin is optional in the browser.** With none above it, a hook reads the instance `verbaly/app` creates, so a single-page app can skip it and a component test renders with no wrapper. The Vite plugin and unplugin load `verbaly/app` in every file that imports `@verbaly/vue`, so that instance is there before the first render. On a server it is required, since every request has its own instance.
 
-**Switching languages.** Writing `locale.value` switches every component, and the page follows: `<html lang>`, `<html dir>` and the choice, saved in the browser and in the cookie a server reads. Where your URLs carry the language, it goes to the same page in the new one instead. A single-page app starts in its source language, so read that choice back before mounting:
+**Switching languages.** Writing `locale.value` switches every component, and the page follows: `<html lang>`, `<html dir>` and the choice, saved in the browser and in the cookie a server reads. Where your URLs carry the language, it goes to the same page in the new one instead. A single-page app starts in that language the next time, with nothing to write. When you also want to follow the browser's language, or to load the catalog before anything paints, wait for it in your entry:
 
 ```ts
 // main.ts: the saved choice, else the browser's, loaded before anything renders

@@ -22,6 +22,12 @@ One line in `astro.config` wires everything: the Vite plugin (live extraction, t
 ## 🚀 Install
 
 ```bash
+npx @verbaly/compiler init --locales es   # the languages you translate to
+```
+
+That one command installs the packages, adds the integration to your `astro.config` and writes `verbaly.config`. What it cannot read for sure it leaves as it is, and it tells you the line to add. By hand it is:
+
+```bash
 pnpm add verbaly @verbaly/astro
 pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
 ```

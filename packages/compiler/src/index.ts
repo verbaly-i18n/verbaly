@@ -72,7 +72,7 @@ export { DRAFTS_WAIT } from './gate/report';
 // relativeCheck is public because the MCP server and Studio both show a result against the project
 export { relativeCheck } from './gate/check';
 // public because the dev servers and the MCP server word every finding the way extract does
-export { createDevReporter, formatFinding } from './gate/findings';
+export { createDevReporter, formatFinding, formatMoves } from './gate/findings';
 export type { DevReporter, Finding } from './gate/findings';
 export type {
   BrokenEntry,

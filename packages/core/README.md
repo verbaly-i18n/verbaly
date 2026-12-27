@@ -31,17 +31,10 @@ t('ESsQIvlA', { name });
 ## Install
 
 ```bash
-pnpm add verbaly @verbaly/vite
-pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
-npx verbaly init
+npx @verbaly/compiler init --locales es   # the languages you translate to
 ```
 
-```ts
-// vite.config.ts
-import verbaly from '@verbaly/vite';
-
-export default { plugins: [verbaly()] };
-```
+It finds your framework, installs what it needs and connects it. Then write text:
 
 ```ts
 // verbaly/app is your project's module: the plugin writes it from your config

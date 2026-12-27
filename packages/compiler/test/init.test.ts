@@ -163,12 +163,14 @@ describe('init in a project that already translates', () => {
     expect(cfg.locales).toEqual(['en', 'es']);
   });
 
-  it('names migrate for those catalogs, and installs nothing that is already installed', async () => {
+  it('names migrate for those catalogs, and only the packages that are not there', async () => {
     const result = await init({ root: moving() });
 
     expect(result.next).toEqual([
+      'npm install -D @verbaly/compiler',
       'add verbaly() to the plugins in vite.config',
       'port the i18next and react-i18next catalogs: npx verbaly migrate reports, --write applies',
+      'write t`…` in your app and start your dev server: it fills the catalogs',
       'using a coding agent? npx skills add verbaly-i18n/verbaly teaches it this cycle',
     ]);
   });

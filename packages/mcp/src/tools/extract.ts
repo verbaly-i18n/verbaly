@@ -1,5 +1,5 @@
 import type { McpServer } from '@modelcontextprotocol/server';
-import { counted, formatFinding, syncProject } from '@verbaly/compiler';
+import { counted, formatFinding, formatMoves, syncProject } from '@verbaly/compiler';
 import { z } from 'zod';
 import {
   byLocale,
@@ -41,6 +41,23 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
         locales: z.array(z.string()),
         dryRun: z.boolean(),
         added: perLocale,
+        moved: z
+          .array(z.object({ locale: z.string(), key: z.string(), from: z.string() }))
+          .describe(
+            'Translations that went to the key their text has now, because the code gave the same text another key: nothing to translate again',
+          ),
+        kept: z
+          .array(
+            z.object({
+              locale: z.string(),
+              key: z.string(),
+              from: z.array(z.string()),
+              blocked: z.boolean().optional(),
+            }),
+          )
+          .describe(
+            'Unused keys that prune left in, because key is still empty and they translate its text: fill key and the next prune takes them. With blocked, do not translate it again: fix verbaly.lock and the next run fills it',
+          ),
         pruned: perLocale,
         unparsed: z
           .array(z.object({ file: z.string(), message: z.string() }))
@@ -107,6 +124,12 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
         locales: cfg.locales,
         dryRun: dryRun === true,
         added: byLocale(result.added),
+        moved: Object.entries(result.moved).flatMap(([locale, moves]) =>
+          moves.map(({ key, from }) => ({ locale, key, from })),
+        ),
+        kept: Object.entries(result.kept).flatMap(([locale, texts]) =>
+          texts.map((text) => ({ locale, ...text })),
+        ),
         pruned: byLocale(result.pruned),
         unparsed: [] as { file: string; message: string }[],
         collisions: [] as { key: string; sites: ReturnType<typeof at>[] }[],
@@ -156,6 +179,7 @@ export function registerExtract(server: McpServer, ctx: ToolContext): void {
       for (const { locale, keys } of data.added) {
         lines.push(`${locale}: ${dryRun ? `would add ${keys.length}` : `+${keys.length} added`}`);
       }
+      lines.push(...formatMoves(result, dryRun));
       for (const finding of result.findings) lines.push(formatFinding(finding, cfg.root));
       if (result.stateProblem) {
         lines.push(`${result.stateProblem}, so drafts and outdated translations were not updated`);

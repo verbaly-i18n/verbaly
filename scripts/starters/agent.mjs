@@ -153,7 +153,7 @@ async function studio(dir, drafts) {
       await sleep(200);
     }
     // a draft is said as unread, or as worth a look when a signal points at it
-    const said = [...output.matchAll(/(\d+) (?:unread|worth a look)/g)];
+    const said = [...output.matchAll(/(\d+) (?:is |are )?(?:unread|worth a look)/g)];
     if (said.reduce((sum, [, n]) => sum + Number(n), 0) !== drafts)
       throw new Failure('studio', output);
     const browser = await launch();

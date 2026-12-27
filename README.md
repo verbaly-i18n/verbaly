@@ -58,17 +58,10 @@ The runtime that ships is **3.49 KB gzip** with zero dependencies, measured on e
 ## Quick start
 
 ```bash
-pnpm add verbaly @verbaly/vite
-pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
-npx verbaly init
+npx @verbaly/compiler init --locales es   # the languages you translate to
 ```
 
-```ts
-// vite.config.ts
-import verbaly from '@verbaly/vite';
-
-export default { plugins: [verbaly()] };
-```
+That one command finds your framework, installs the packages it needs, connects them in its config and writes `verbaly.config` with a file per language. It works in React, Vue, Svelte, Next.js, Nuxt, SvelteKit, Astro and plain Vite, and on webpack, Rollup, esbuild and Rspack it leaves you one line to add. Then write text:
 
 ```ts
 // anywhere in your app: extracted and typed on save
@@ -78,7 +71,7 @@ t`Hello ${name}`;
 await setLocale('es'); // loads only the Spanish module
 ```
 
-`verbaly/app` is your project's own module: the plugin writes it from your config, with your languages and catalogs already in it. Next.js, Nuxt, SvelteKit and Astro have their own one-line setup: pick yours in the row above, or read the full docs at **https://verbaly.dev/docs**.
+`verbaly/app` is your project's own module: the plugin writes it from your config, with your languages and catalogs already in it. To see what each framework gets, or to set it up by hand, pick yours in the row above, or read the full docs at **https://verbaly.dev/docs**.
 
 ## Why Verbaly
 
@@ -125,6 +118,10 @@ Studio serves your project over localhost: what is missing, what is broken, what
 Every cell about another tool is the best true thing its own documentation says, read on 2026-11-15 (i18next 27.1.2, Lingui 6.12.0, Paraglide 3.2.2). Sizes are min+gzip of what an app imports, with React external, measured on 2026-12-14 with the same method (i18next 27.2.12, Lingui 6.13.0). The same table is on [verbaly.dev](https://verbaly.dev/#compare).
 
 ## Coding agents
+
+<a href="https://claude.ai/customize/plugins/id/26ebebec-4feb-4be7-9844-4714f81036e3%40anthropic-plugin-directory?via=directory"><img src="https://img.shields.io/badge/Claude_plugin_directory-listed-3fb950?logo=claude&logoColor=white" alt="Listed in Claude's plugin directory" /></a>
+
+Verbaly is in Claude's plugin directory: [add it to Claude](https://claude.ai/customize/plugins/id/26ebebec-4feb-4be7-9844-4714f81036e3%40anthropic-plugin-directory?via=directory) and it knows the whole cycle, in Claude Code, Cowork and the Claude apps. That plugin is the skill, with the rules. The server, which gives your agent the cycle as tools, is one line more:
 
 ```bash
 claude mcp add verbaly -- npx -y @verbaly/mcp

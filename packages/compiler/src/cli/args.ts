@@ -32,6 +32,7 @@ const OPTIONS = {
   overwrite: { type: 'boolean' },
   port: { type: 'string' },
   'no-open': { type: 'boolean' },
+  'no-install': { type: 'boolean' },
   help: { type: 'boolean', short: 'h' },
   version: { type: 'boolean', short: 'v' },
 } as const;

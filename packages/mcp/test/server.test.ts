@@ -306,6 +306,18 @@ describe('createVerbalyMcp', () => {
     expect(existsSync(join(root, 'verbaly.d.ts'))).toBe(false);
   });
 
+  it('extract names the translations that followed their text to a new key', async () => {
+    const root = makeProject();
+    mkdirSync(join(root, 'locales'));
+    writeFileSync(join(root, 'locales', 'en.json'), JSON.stringify({ old: 'Hello {name}' }));
+    writeFileSync(join(root, 'locales', 'es.json'), JSON.stringify({ old: 'Hola {name}' }));
+    const client = await connect(root);
+    const result = await client.callTool({ name: 'verbaly_extract', arguments: {} });
+    const { moved } = structured(result) as { moved: { locale: string; from: string }[] };
+    expect(moved).toEqual([{ locale: 'es', key: expect.any(String), from: 'old' }]);
+    expect(resultText(result)).toContain('1 translation followed the text to a new key');
+  });
+
   // Proved able to fail by leaving lock out of the answer: the agent had no field to act on.
   it('extract tells the agent the lock it moved in, so the user commits it', async () => {
     const root = makeProject();

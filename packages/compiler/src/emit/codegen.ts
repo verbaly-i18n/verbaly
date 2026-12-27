@@ -144,12 +144,14 @@ export function generateRuntimeModule(
     : 'Object.keys(page.slices).filter((l) => l !== sourceLocale)';
   const partial = inline ? `\n    partial: page ? ${carriedList} : undefined,` : '';
 
+  const saved = keepsChoice(cfg, inline);
+
   return `import {
   createVerbaly,
   localeFromPath as readPath,
   localePath as writePath,
   persistLocale,
-  switchLocale as runSwitch${icu}${rel}${slice},
+  switchLocale as runSwitch${saved ? ',\n  LOCALE_STORAGE_KEY' : ''}${icu}${rel}${slice},
 } from 'verbaly';
 ${sourceImport}
 export const sourceLocale = ${src};
@@ -204,8 +206,8 @@ export async function loadMessages(locale) {${lazy ? '' : `\n  if (locale === ${
   return loader ? (await loader()).default : {};
 }
 
-${slices}${options.hot ? HOT_MODULE : ''}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
-export function createInstance(options) {${inline ? '\n  const page = readSlice();' : ''}
+${slices}${options.hot ? HOT_MODULE : ''}${saved ? '// an instance the app makes, or a language it sets, wins over the saved one\nlet decided = false;\n\n' : ''}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
+export function createInstance(options) {${inline ? '\n  const page = readSlice();' : ''}${saved ? '\n  decided = true;' : ''}
   const made = ${options.hot ? 'track(' : ''}createVerbaly({
     locale: ${inline ? `page ? page.locale : ${src}` : src},
     fallback: ${src},
@@ -230,7 +232,7 @@ export async function createRequestInstance(locale) {
 }
 
 const v = createInstance(${startLocale(cfg, inline)});
-
+${saved ? FOLLOW_CHOICE : ''}
 // a hook with no provider above it (a test, a story) reads this one; a server never registers it
 if (typeof document !== 'undefined') globalThis[Symbol.for('verbaly.app')] = v;
 ${followSwap(cfg, options.inlineCatalog === true)}
@@ -269,6 +271,46 @@ function startLocale(cfg: ResolvedConfig, inline: boolean): string {
   if (inline || cfg.routing === 'no-prefix' || PER_REQUEST.has(cfg.host)) return '';
   return `{ locale: ${readAddress(cfg)} ?? sourceLocale }`;
 }
+
+// one address for every language and nothing on it but this instance: only the browser remembers
+function keepsChoice(cfg: ResolvedConfig, inline: boolean): boolean {
+  return (
+    !inline && cfg.routing === 'no-prefix' && !PER_REQUEST.has(cfg.host) && cfg.host !== 'astro'
+  );
+}
+
+// never the browser's own language: only a choice says a half translated one is wanted
+const FOLLOW_CHOICE = `// what this visitor chose last time, which useLocale and switchLocale save
+function readChoice() {
+  try {
+    const choice = typeof document !== 'undefined' && localStorage.getItem(LOCALE_STORAGE_KEY);
+    return choice !== sourceLocale && locales.includes(choice) ? choice : undefined;
+  } catch {
+    return undefined; // a browser can refuse its storage
+  }
+}
+
+// once its words are here: until then the page is as it arrived, also when a server wrote it
+const choice = readChoice();
+if (choice) {
+  // every way to set a language ends here, the source included, which moves nothing
+  const set = v.setLocale;
+  decided = false;
+  v.setLocale = (locale) => {
+    decided = true;
+    set(locale);
+  };
+  v.loadLocale(choice).then(
+    () => {
+      // the app or the visitor picked one meanwhile, or a provider has its own instance on the page
+      if (decided || onPage() !== v) return;
+      set(choice);
+      persistLocale(choice, false);
+    },
+    () => {},
+  );
+}
+`;
 
 // a live binding would paint the page the ClientRouter swaps in with the language being left
 function followSwap(cfg: ResolvedConfig, inline: boolean): string {

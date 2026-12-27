@@ -22,6 +22,12 @@ Works with **Turbopack** (the Next 16 default) and webpack: the config wrapper g
 ## 🚀 Install
 
 ```bash
+npx @verbaly/compiler init --locales es   # the languages you translate to
+```
+
+That one command installs the packages, wraps your `next.config`, adds the provider to your root layout and writes `verbaly.config`. The layout then reads the request, so its pages render on each visit: to keep them static, put the language in the URL (step 5). What it cannot read for sure it leaves as it is, and it tells you the line to add. By hand it is:
+
+```bash
 pnpm add verbaly @verbaly/next @verbaly/react
 pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
 ```

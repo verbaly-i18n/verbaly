@@ -1,4 +1,4 @@
-// the official starters, as their READMEs teach: what to create, install, wire and write
+// the official starters, as their READMEs teach: `verbaly init` connects, a person writes text
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { Failure, pages, server, spa } from './read.mjs';
@@ -31,18 +31,12 @@ export function edit(dir, file, pairs) {
   writeFileSync(path, code);
 }
 
-export const VITE_PLUGIN = [
-  ['import ', "import verbaly from '@verbaly/vite';\nimport "],
-  ['plugins: [', 'plugins: [verbaly(), '],
-];
-
 export const HOSTS = {
   'vite-react': {
     create: ['create-vite@latest', 'app', '--template', 'react-ts', '--no-interactive'],
     createFlags: ['--no-immediate'],
     add: ['verbaly', '@verbaly/react', '@verbaly/vite'],
     show: ['vite', 'react'],
-    wire: (dir) => edit(dir, 'vite.config.ts', VITE_PLUGIN),
     files: {
       'src/App.tsx': lines(
         "import { useLocale, useT } from '@verbaly/react';",
@@ -60,21 +54,6 @@ export const HOSTS = {
         '  );',
         '}',
       ),
-      'src/main.tsx': lines(
-        "import { StrictMode } from 'react';",
-        "import { createRoot } from 'react-dom/client';",
-        "import { resolveLocale } from 'verbaly';",
-        "import { locales, setLocale } from 'verbaly/app';",
-        "import App from './App.tsx';",
-        '',
-        'setLocale(resolveLocale({ supported: locales, path: false })).then(() => {',
-        "  createRoot(document.getElementById('root')!).render(",
-        '    <StrictMode>',
-        '      <App />',
-        '    </StrictMode>,',
-        '  );',
-        '});',
-      ),
     },
     builds: [{ steps: [['pnpm', 'run', 'build']] }],
     read: spa,
@@ -84,7 +63,6 @@ export const HOSTS = {
     createFlags: ['--no-immediate'],
     add: ['verbaly', '@verbaly/vue', '@verbaly/vite'],
     show: ['vite', 'vue'],
-    wire: (dir) => edit(dir, 'vite.config.ts', VITE_PLUGIN),
     files: {
       'src/App.vue': lines(
         '<script setup lang="ts">',
@@ -102,15 +80,6 @@ export const HOSTS = {
         '  </main>',
         '</template>',
       ),
-      'src/main.ts': lines(
-        "import { createApp } from 'vue';",
-        "import { resolveLocale } from 'verbaly';",
-        "import { locales, setLocale } from 'verbaly/app';",
-        "import App from './App.vue';",
-        '',
-        'const app = createApp(App);',
-        "setLocale(resolveLocale({ supported: locales, path: false })).then(() => app.mount('#app'));",
-      ),
     },
     builds: [{ steps: [['pnpm', 'run', 'build']] }],
     read: spa,
@@ -120,7 +89,6 @@ export const HOSTS = {
     createFlags: ['--no-immediate'],
     add: ['verbaly', '@verbaly/svelte', '@verbaly/vite'],
     show: ['vite', 'svelte'],
-    wire: (dir) => edit(dir, 'vite.config.ts', VITE_PLUGIN),
     files: {
       'src/App.svelte': lines(
         '<script lang="ts">',
@@ -135,16 +103,6 @@ export const HOSTS = {
         '  <p>{$t`Hello ${name}`}</p>',
         "  <button data-switch onclick={() => locale.set('es')}>es</button>",
         '</main>',
-      ),
-      'src/main.ts': lines(
-        "import { mount } from 'svelte';",
-        "import { resolveLocale } from 'verbaly';",
-        "import { locales, setLocale } from 'verbaly/app';",
-        "import App from './App.svelte';",
-        '',
-        'setLocale(resolveLocale({ supported: locales, path: false })).then(() =>',
-        "  mount(App, { target: document.getElementById('app')! }),",
-        ');',
       ),
     },
     builds: [
@@ -162,44 +120,7 @@ export const HOSTS = {
     createFlags: ['--no-add-ons', '--no-install'],
     add: ['verbaly', '@verbaly/sveltekit', '@verbaly/svelte', '@verbaly/vite'],
     show: ['@sveltejs/kit', 'svelte', 'vite'],
-    wire: (dir) => {
-      edit(dir, 'vite.config.ts', VITE_PLUGIN);
-      edit(dir, 'src/app.html', [
-        ['<html lang="en">', '<html lang="%verbaly.lang%" dir="%verbaly.dir%">'],
-      ]);
-      edit(dir, 'src/app.d.ts', [
-        ['// interface Locals {}', 'interface Locals {\n\t\t\tverbalyLocale: string;\n\t\t}'],
-      ]);
-    },
     files: {
-      'src/hooks.server.ts': lines(
-        "import { verbalyHandle } from '@verbaly/sveltekit';",
-        "import { locales, routing } from 'verbaly/app';",
-        '',
-        'export const handle = verbalyHandle({ locales, routing });',
-      ),
-      'src/routes/+layout.server.ts': lines(
-        'export const load = ({ locals }) => ({ locale: locals.verbalyLocale });',
-      ),
-      'src/routes/+layout.ts': lines(
-        "import { createRequestInstance } from 'verbaly/app';",
-        '',
-        'export const load = async ({ data }) => ({',
-        '  ...data,',
-        '  verbaly: await createRequestInstance(data.locale),',
-        '});',
-      ),
-      'src/routes/+layout.svelte': lines(
-        '<script>',
-        "  import { provideVerbaly } from '@verbaly/svelte';",
-        '',
-        '  let { data, children } = $props();',
-        '  // svelte-ignore state_referenced_locally',
-        '  provideVerbaly(data.verbaly);',
-        '</script>',
-        '',
-        '{@render children()}',
-      ),
       'src/routes/+page.svelte': lines(
         '<script lang="ts">',
         "  import { useT } from '@verbaly/svelte';",
@@ -232,31 +153,7 @@ export const HOSTS = {
     createFlags: ['--no-agent-feedback', '--skip-install'],
     add: ['verbaly', '@verbaly/next', '@verbaly/react'],
     show: ['next', 'react'],
-    wire: (dir) =>
-      edit(dir, 'next.config.ts', [
-        ['import ', "import { withVerbaly } from '@verbaly/next';\nimport "],
-        ['export default nextConfig;', 'export default withVerbaly(nextConfig);'],
-      ]),
     files: {
-      'app/layout.tsx': lines(
-        "import { getRequestLocale, getVerbalyProps } from '@verbaly/next/server';",
-        "import { VerbalyProvider } from '@verbaly/next/client';",
-        "import { localeDirection } from 'verbaly';",
-        '',
-        'export const instant = false;',
-        '',
-        'export default async function RootLayout({ children }: { children: React.ReactNode }) {',
-        '  const locale = await getRequestLocale();',
-        '  const props = await getVerbalyProps();',
-        '  return (',
-        '    <html lang={locale} dir={localeDirection(locale)}>',
-        '      <body>',
-        '        <VerbalyProvider {...props}>{children}</VerbalyProvider>',
-        '      </body>',
-        '    </html>',
-        '  );',
-        '}',
-      ),
       'app/page.tsx': lines(
         "import { getT } from '@verbaly/next/server';",
         "import { Counter } from './counter';",
@@ -295,10 +192,6 @@ export const HOSTS = {
     createFlags: ['--gitInit', 'false', '--install', 'false'],
     add: ['verbaly', '@verbaly/nuxt', '@verbaly/vue'],
     show: ['nuxt', 'vue'],
-    wire: (dir) =>
-      edit(dir, 'nuxt.config.ts', [
-        ['defineNuxtConfig({', "defineNuxtConfig({\n  modules: ['@verbaly/nuxt'],"],
-      ]),
     files: {
       'app/app.vue': lines(
         '<script setup lang="ts">',
@@ -324,10 +217,9 @@ export const HOSTS = {
     show: ['astro'],
     wire: (dir) =>
       edit(dir, 'astro.config.mjs', [
-        ['import ', "import verbaly from '@verbaly/astro';\nimport "],
         [
           'defineConfig({',
-          "defineConfig({\n  integrations: [verbaly()],\n  i18n: { locales: ['en', 'es'], defaultLocale: 'en' },",
+          "defineConfig({\n  i18n: { locales: ['en', 'es'], defaultLocale: 'en' },",
         ],
       ]),
     files: {

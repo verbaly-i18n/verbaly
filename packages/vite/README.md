@@ -20,6 +20,12 @@ The Vite plugin for [Verbaly](https://github.com/verbaly-i18n/verbaly). Write na
 ## 🚀 Install
 
 ```bash
+npx @verbaly/compiler init --locales es   # the languages you translate to
+```
+
+That one command installs the packages, with the adapter of your UI library, adds the plugin to your `vite.config` and writes `verbaly.config`. What it cannot read for sure it leaves as it is, and it tells you the line to add. By hand it is:
+
+```bash
 pnpm add verbaly @verbaly/vite
 pnpm add -D @verbaly/compiler   # the verbaly command: init, extract, check
 npx verbaly init
@@ -50,7 +56,7 @@ import { t, setLocale } from 'verbaly/app';
 - **Typed keys**: the types go to `src/verbaly.d.ts` (the root when there is no `src/`), the folder the Vite and SvelteKit templates' `tsconfig` includes, so `tsc -b` sees them with nothing to configure. The dev server and every `vite build` write them. A script that checks types before it builds (`tsc -b && vite build`, as the React template does) runs before either, so on a fresh clone run `npx verbaly typegen` first.
 - **Per-locale code-splitting**: `setLocale` lazy-loads only what's used.
 - **Hooks with no provider**: a file that imports `@verbaly/react`, `@verbaly/vue` or `@verbaly/svelte` also loads `verbaly/app`, so `useT()` finds its instance in a single-page app with no provider, plugin or `provideVerbaly` above it.
-- **The language a visitor chose**: `switchLocale` and the adapters' `useLocale` save it in the browser and in a cookie, or go to the page in that language where your URLs carry it, and they and `setLocale` set `<html lang>` and `<html dir>`. A single-page app starts in its source language, so read the choice back before the first render: `setLocale(resolveLocale({ supported: locales, path: false })).then(render)`, with `resolveLocale` from `verbaly` and the rest from `verbaly/app`.
+- **The language a visitor chose**: `switchLocale` and the adapters' `useLocale` save it in the browser and in a cookie, or go to the page in that language where your URLs carry it, and they and `setLocale` set `<html lang>` and `<html dir>`. A single-page app starts in the language its visitor chose last time, with nothing to write. To follow the browser's language too, or to load the catalog before anything paints, render inside `setLocale(resolveLocale({ supported: locales, path: false })).then(render)`, with `resolveLocale` from `verbaly` and the rest from `verbaly/app`.
 - **Build report**: every `vite build` says what `verbaly check` would fail on (broken translations first, then missing ones and keys no catalog has) and goes on, since a text never stops a deploy; `verbaly check` is the gate for CI. `failOnMissing: true` stops the build instead.
 - **Files outside `include`**: when the dev server or the build starts, it names once every file outside your `include` that writes a `` t`…` ``, since that text is never extracted and shows in the source language.
 

@@ -3,7 +3,7 @@
     {
       "name": "verbaly_init",
       "title": "Set up Verbaly in a project",
-      "description": "Create the config file and the locale catalogs, and detect the bundler or meta-framework so the answer names the package to add and the line to wire (what `verbaly init` does). A file already there is kept, never overwritten, so running it again is safe; an AGENTS.md or CLAUDE.md at the root gets a short section on the cycle added at its end, once. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.",
+      "description": "Create the config file and the locale catalogs, detect the bundler or meta-framework and connect Verbaly to its config (what `verbaly init --no-install` does). It installs nothing: next opens with the install command for the packages the project lacks, which its config now imports, so run it right after. A config or a catalog already there is kept, a build config it cannot read for sure is left alone with the line to add in next, and running it again changes nothing; an AGENTS.md or CLAUDE.md at the root gets a short section on the cycle added at its end, once. Use it when verbaly_doctor finds no config; once the project is set up, verbaly_doctor is the one to run.",
       "inputSchema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -53,6 +53,20 @@
             },
             "description": "Files already there, left untouched"
           },
+          "installed": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Always empty here: the install is the first of next"
+          },
+          "connected": {
+            "type": "array",
+            "items": {
+              "type": "string"
+            },
+            "description": "Files of the project edited to connect Verbaly: the build config and, in Next.js and SvelteKit, the layout"
+          },
           "host": {
             "description": "Bundler or meta-framework detected from the dependencies",
             "type": "string"
@@ -65,7 +79,7 @@
             "items": {
               "type": "string"
             },
-            "description": "What a human still has to do, in order"
+            "description": "What is still to do, in order"
           },
           "renamed": {
             "type": "array",
@@ -109,6 +123,8 @@
         "required": [
           "created",
           "skipped",
+          "installed",
+          "connected",
           "configFile",
           "next",
           "renamed",
@@ -397,6 +413,60 @@
               ],
               "additionalProperties": false
             }
+          },
+          "moved": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "locale",
+                "key",
+                "from"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Translations that went to the key their text has now, because the code gave the same text another key: nothing to translate again"
+          },
+          "kept": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "locale": {
+                  "type": "string"
+                },
+                "key": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "blocked": {
+                  "type": "boolean"
+                }
+              },
+              "required": [
+                "locale",
+                "key",
+                "from"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Unused keys that prune left in, because key is still empty and they translate its text: fill key and the next prune takes them. With blocked, do not translate it again: fix verbaly.lock and the next run fills it"
           },
           "pruned": {
             "type": "array",
@@ -716,6 +786,8 @@
           "locales",
           "dryRun",
           "added",
+          "moved",
+          "kept",
           "pruned",
           "unparsed",
           "collisions",

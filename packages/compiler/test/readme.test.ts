@@ -31,6 +31,9 @@ describe('the example the READMEs open with', () => {
 
 // a README naming the verbaly command installs the package that provides it, or npx finds nothing
 describe('the install line of every README', () => {
+  // init installs what the project lacks, so a README may teach that alone
+  const INIT = '```bash\nnpx @verbaly/compiler init';
+  const byHand = (text: string) => /```bash\n([^`]*?pnpm add [^`]*?)```/.exec(text)?.[1];
   const readmes = [
     'README.md',
     ...readdirSync(join(repo, 'packages')).map((p) => `packages/${p}/README.md`),
@@ -41,7 +44,8 @@ describe('the install line of every README', () => {
     it(`${file} installs @verbaly/compiler when it names npx verbaly`, () => {
       const text = readFileSync(join(repo, file), 'utf8');
       if (!text.includes('npx verbaly ')) return;
-      const install = /```bash\n([^`]*?pnpm add [^`]*?)```/.exec(text)?.[1] ?? '';
+      const install = byHand(text);
+      if (install === undefined) return expect(text).toContain(INIT);
       expect(install).toContain('@verbaly/compiler');
     });
 
@@ -49,7 +53,8 @@ describe('the install line of every README', () => {
     it(`${file} installs what generates verbaly/app, and the CLI, when its code imports it`, () => {
       const text = readFileSync(join(repo, file), 'utf8');
       if (!text.includes("from 'verbaly/app'")) return;
-      const install = /```bash\n([^`]*?pnpm add [^`]*?)```/.exec(text)?.[1] ?? '';
+      const install = byHand(text);
+      if (install === undefined) return expect(text).toContain(INIT);
       expect(install).toMatch(/@verbaly\/(?:vite|unplugin|next|nuxt|astro)\b/);
       expect(install).toContain('@verbaly/compiler');
       expect(install).toMatch(/pnpm add verbaly /);

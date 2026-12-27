@@ -1,6 +1,6 @@
 import type { ResolvedConfig } from '../../config/config';
 import { watchProject } from '../../emit/watch';
-import { createDevReporter, formatFinding } from '../../gate/findings';
+import { createDevReporter, formatFinding, formatMoves } from '../../gate/findings';
 import { syncProject } from '../../project/project';
 import { counted } from '../../util/text';
 import type { CliValues } from '../args';
@@ -44,6 +44,7 @@ export async function extractCommand(cfg: ResolvedConfig, values: CliValues): Pr
     for (const [locale, keys] of Object.entries(result.added)) {
       say(`  ${locale}: ${dryRun ? `would add ${keys.length}` : `+${keys.length}`}`);
     }
+    for (const line of formatMoves(result, dryRun)) say(`  ${line}`);
     // news either way: an edit the code made or undid, or the lock appearing
     const warnings = result.findings.filter((finding) => {
       if (finding.kind !== 'replaced' && finding.kind !== 'lock') return true;

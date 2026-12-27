@@ -7,6 +7,7 @@ import { isLocaleTag, suggestTag } from '../util/tag';
 import { singleQuoted } from '../util/text';
 import { relativePath } from '../util/path';
 import { tellAgents } from './agents';
+import { wireHost } from './wire';
 
 export type { Host };
 
@@ -15,11 +16,16 @@ export interface InitOptions {
   dir?: string;
   sourceLocale?: string;
   locales?: string[];
+  // runs one install command in the project, false when it failed; without it they are steps
+  install?: (command: string) => Promise<boolean>;
 }
 
 export interface InitResult {
   created: string[];
   skipped: string[];
+  // packages this run installed, and files of the project it connected them in
+  installed: string[];
+  connected: string[];
   host: Host | undefined;
   configFile: string;
   next: string[];
@@ -55,6 +61,13 @@ function existingCatalogs(root: string): string | undefined {
       return false;
     }
   });
+}
+
+function isInstalled(root: string, name: string): boolean {
+  return (
+    Boolean(readDependencies(root)[name]) &&
+    existsSync(join(root, 'node_modules', name, 'package.json'))
+  );
 }
 
 function configSource(options: InitOptions, typescript: boolean): string {
@@ -141,16 +154,46 @@ export async function init(input: InitOptions = {}): Promise<InitResult> {
 
   const host = detectHost(root);
   const deps = readDependencies(root);
-  // the line its README teaches, in the project's own package manager, for what is not there yet
-  const missing = host?.install.filter((pkg) => !deps[pkg]) ?? [];
-  const next = host
-    ? [...(missing.length ? [installCommand(root, missing)] : []), host.wire]
-    : ['run "verbaly extract" after writing your first t`…` message'];
+  // the lines its README teaches, in the project's own package manager, for what is not there yet
+  const lacks = (pkg: string): boolean => !deps[pkg];
+  const groups = host
+    ? [
+        { packages: host.install.filter(lacks), dev: false },
+        // a dependency of its own: pnpm links no bin for one that came with another package
+        { packages: ['@verbaly/compiler'].filter(lacks), dev: true },
+      ].filter(({ packages }) => packages.length > 0)
+    : [];
+  const installed: string[] = [];
+  const next: string[] = [];
+  let failed = false;
+  for (const { packages, dev } of groups) {
+    const command = installCommand(root, packages, dev);
+    // pnpm ends in 1 over a build script nobody approved, with the packages already in
+    if (!failed && input.install) {
+      failed =
+        !(await input.install(command)) && !packages.every((name) => isInstalled(root, name));
+    }
+    if (failed || !input.install) next.push(command);
+    else installed.push(...packages);
+  }
+  const connected: string[] = [];
+  if (host && failed) {
+    // a config that imports what is not there would stop a project that worked
+    next.push(`npx @verbaly/compiler init again, once that installs: it connects ${host.name}`);
+  } else if (host) {
+    const wiring = wireHost(root, host);
+    created.push(...wiring.created);
+    connected.push(...wiring.edited);
+    next.push(...wiring.steps);
+  } else next.push('run "verbaly extract" after writing your first t`…` message');
   const others = detectLibraries(root);
   if (found && others.length) {
     next.push(
       `port the ${others.join(' and ')} catalogs: npx verbaly migrate reports, --write applies`,
     );
+  }
+  if (host && !failed) {
+    next.push('write t`…` in your app and start your dev server: it fills the catalogs');
   }
   // one catalog is one language: the step after wiring is the second one
   const source = scaffold.sourceLocale ?? 'en';
@@ -174,6 +217,8 @@ export async function init(input: InitOptions = {}): Promise<InitResult> {
   return {
     created,
     skipped,
+    installed,
+    connected,
     host: host?.name,
     configFile,
     next,

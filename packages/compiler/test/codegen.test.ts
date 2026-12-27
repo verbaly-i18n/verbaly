@@ -566,6 +566,26 @@ describe('the address in the generated module', () => {
     expect(inline).toContain('const v = createInstance();');
   });
 
+  it('starts in the language the visitor chose where only the browser can remember it', () => {
+    for (const host of ['vite', 'webpack', undefined]) {
+      const out = generateRuntimeModule(cfg(host, 'no-prefix'));
+      expect(out, host).toContain('localStorage.getItem(LOCALE_STORAGE_KEY)');
+      expect(out, host).toContain('const v = createInstance();');
+    }
+    // an address or a server already says it, and an Astro page arrives written in the source
+    for (const [host, routing] of [
+      ['vite', 'prefix-all'],
+      ['next', 'no-prefix'],
+      ['nuxt', 'no-prefix'],
+      ['sveltekit', 'no-prefix'],
+      ['astro', 'no-prefix'],
+    ] as const) {
+      expect(generateRuntimeModule(cfg(host, routing)), host).not.toContain('LOCALE_STORAGE_KEY');
+    }
+    const inline = generateRuntimeModule(cfg('vite', 'no-prefix'), { inlineCatalog: true });
+    expect(inline).not.toContain('LOCALE_STORAGE_KEY');
+  });
+
   it('is only in the module of an Astro project whose urls carry the language', () => {
     expect(generateRuntimeModule(cfg('astro', 'prefix-except-source'))).toContain(
       "document.addEventListener('astro:before-swap'",

@@ -1,5 +1,5 @@
 // the first ten minutes: install as the docs teach, then run the commands we tell people to run
-import { existsSync, mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { existsSync, mkdirSync, mkdtempSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
 import { pack, root, tryRun } from './tarballs.mjs';
@@ -76,6 +76,26 @@ function cycle(dir, pm) {
   return { ok: true };
 }
 
+// the one command the docs open with, in a project with nothing of ours: it runs this build's init
+function alone(pm) {
+  const dir = mkdtempSync(join(tmpdir(), `verbaly-first-contact-${pm}-init-`));
+  const manifest = { name: 'probe', private: true, type: 'module', devDependencies: { vite: '*' } };
+  writeFileSync(join(dir, 'package.json'), JSON.stringify(manifest));
+  if (pm === 'pnpm') writeFileSync(join(dir, 'pnpm-lock.yaml'), '');
+  writeFileSync(join(dir, 'vite.config.js'), 'export default { plugins: [] };\n');
+  const cli = join(root, 'packages', 'compiler', 'dist', 'cli.js');
+  const { ok, out } = tryRun('node', [cli, 'init', '--locales', 'es', '--root', dir], root);
+  const wired = readFileSync(join(dir, 'vite.config.js'), 'utf8').includes('plugins: [verbaly()]');
+  const runs = exec(pm, dir, ['--help']).ok;
+  if (ok && wired && runs) return { dir };
+  const why = !ok
+    ? 'it failed'
+    : !wired
+      ? 'it did not connect vite.config'
+      : 'no verbaly command after it';
+  return { dir, why: `${why}: ${out.replace(/\s+/g, ' ').slice(-400)}` };
+}
+
 const requested = process.argv.slice(2).filter((arg) => !arg.startsWith('-'));
 const managers = (requested.length > 0 ? requested : ['pnpm', 'npm']).filter((pm) => {
   if (available(pm)) return true;
@@ -96,6 +116,12 @@ const fail = (pm, shape, message, dir) => {
 };
 
 for (const pm of managers) {
+  const { dir: started, why } = alone(pm);
+  if (why) fail(pm, { name: 'init alone, from nothing' }, why, started);
+  else {
+    console.log(`✓ ${pm} · init alone, from nothing: installed, connected, and the command runs`);
+    rmSync(started, { recursive: true, force: true });
+  }
   for (const shape of SHAPES) {
     let dir;
     try {

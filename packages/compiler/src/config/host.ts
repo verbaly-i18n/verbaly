@@ -109,6 +109,16 @@ export function ownVersion(): string {
   }
 }
 
+// whether Node reads a script of this project as an ES module: its extension, else the package
+export function loadsAsModule(root: string, file: string): boolean {
+  if (/\.m[jt]s$/.test(file)) return true;
+  return !/\.c[jt]s$/.test(file) && readManifest(root)?.type === 'module';
+}
+
+export function readScripts(root: string): Record<string, string> {
+  return (readManifest(root)?.scripts as Record<string, string> | undefined) ?? {};
+}
+
 export function readDependencies(root: string): Record<string, string> {
   const manifest = readManifest(root);
   return {

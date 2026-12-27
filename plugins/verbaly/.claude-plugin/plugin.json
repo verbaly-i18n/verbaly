@@ -10,7 +10,6 @@
   "homepage": "https://verbaly.dev/docs/guide/agents",
   "repository": "https://github.com/verbaly-i18n/verbaly",
   "license": "MIT",
-  "icon": "./.claude-plugin/icon.png",
   "documentationUrl": "https://verbaly.dev/docs",
   "supportUrl": "https://github.com/verbaly-i18n/verbaly/issues",
   "privacyPolicyUrl": "https://verbaly.dev/privacy",

@@ -73,13 +73,57 @@ const PAGE_KEYS = ['welcome', 'hello', 'inbox', 'total', 'updated', 'guests', 'a
 const SITE_KEYS = Object.keys(CATALOG);
 const pick = (keys) => Object.fromEntries(keys.map((key) => [key, CATALOG[key]]));
 
+// the entry the adapter READMEs give an app that also reads the browser's language
+const ENTRY = {
+  'vite-react': {
+    'src/main.tsx': lines(
+      "import { StrictMode } from 'react';",
+      "import { createRoot } from 'react-dom/client';",
+      "import { resolveLocale } from 'verbaly';",
+      "import { locales, setLocale } from 'verbaly/app';",
+      "import App from './App.tsx';",
+      '',
+      'setLocale(resolveLocale({ supported: locales, path: false })).then(() => {',
+      "  createRoot(document.getElementById('root')!).render(",
+      '    <StrictMode>',
+      '      <App />',
+      '    </StrictMode>,',
+      '  );',
+      '});',
+    ),
+  },
+  'vite-vue': {
+    'src/main.ts': lines(
+      "import { createApp } from 'vue';",
+      "import { resolveLocale } from 'verbaly';",
+      "import { locales, setLocale } from 'verbaly/app';",
+      "import App from './App.vue';",
+      '',
+      'const app = createApp(App);',
+      "setLocale(resolveLocale({ supported: locales, path: false })).then(() => app.mount('#app'));",
+    ),
+  },
+  'vite-svelte': {
+    'src/main.ts': lines(
+      "import { mount } from 'svelte';",
+      "import { resolveLocale } from 'verbaly';",
+      "import { locales, setLocale } from 'verbaly/app';",
+      "import App from './App.svelte';",
+      '',
+      'setLocale(resolveLocale({ supported: locales, path: false })).then(() =>',
+      "  mount(App, { target: document.getElementById('app')! }),",
+      ');',
+    ),
+  },
+};
+
 // a cell is its host with what it changes; `pages` are folders beside this file, copied over
 const cell = (host, change) => ({
   ...HOSTS[host],
   painted: FEATURES,
   catalog: pick(['guests', 'agree']),
   ...change,
-  files: { ...HOSTS[host].files, ...change.files },
+  files: { ...HOSTS[host].files, ...ENTRY[host], ...change.files },
 });
 
 const react = (change = {}) =>
@@ -173,7 +217,7 @@ const noCache = (dir) =>
     ['partialPrefetching: true', 'partialPrefetching: false'],
   ]);
 // the README says to leave the line out where there is no cacheComponents
-const noInstant = (dir) => edit(dir, 'app/layout.tsx', [['export const instant = false;\n\n', '']]);
+const noInstant = (dir) => edit(dir, 'app/layout.tsx', [['export const instant = false;\n', '']]);
 
 const astro = (change = {}) =>
   cell('astro', {
@@ -198,11 +242,8 @@ const walk = async (page, { settled, said }) => {
 };
 const mirror = (render = {}, change = {}) =>
   cell('astro', {
-    wire: (dir) =>
-      edit(dir, 'astro.config.mjs', [
-        ['import ', "import verbaly from '@verbaly/astro';\nimport "],
-        ['defineConfig({', 'defineConfig({\n  integrations: [verbaly()],'],
-      ]),
+    // the mirror writes the languages, so Astro's own routing stays out
+    wire: undefined,
     pages: ['mirror'],
     drop: ['src/components/Greeting.astro', 'src/pages/es/index.astro'],
     catalog: pick(SITE_KEYS),
@@ -215,13 +256,7 @@ const dom = (render = {}, change = {}) => ({
   createFlags: ['--no-immediate'],
   add: ['verbaly', '@verbaly/vite'],
   show: ['vite'],
-  files: {
-    'vite.config.ts': lines(
-      "import verbaly from '@verbaly/vite';",
-      '',
-      'export default { plugins: [verbaly()] };',
-    ),
-  },
+  files: {},
   pages: ['dom'],
   catalog: pick(PAGE_KEYS),
   config: { render },
@@ -255,7 +290,7 @@ const bundler = (name, { dev, config, build }) => ({
   devDeps: dev,
   add: ['verbaly', '@verbaly/react', '@verbaly/unplugin'],
   show: [name, 'react'],
-  files: { 'src/main.tsx': HOSTS['vite-react'].files['src/main.tsx'], ...config },
+  files: { ...ENTRY['vite-react'], ...config },
   pages: ['react'],
   catalog: pick(['guests']),
   painted: FEATURES,
@@ -411,10 +446,7 @@ export const CELLS = {
   'sveltekit/dev': kit('no-prefix', dev(VITE_DEV, 'src/routes/+page.svelte', ...SVELTE_LINE)),
   'next/no-prefix': next({ builds: [TURBOPACK, WEBPACK] }),
   'next/no-cache-components': next({
-    wire: (dir) => {
-      HOSTS.next.wire(dir);
-      noCache(dir);
-    },
+    wire: noCache,
     after: noInstant,
     builds: [TURBOPACK],
   }),
@@ -423,7 +455,6 @@ export const CELLS = {
   'next/prefix-except-source': segment({
     pages: ['next', 'next-segment'],
     wire: (dir) => {
-      HOSTS.next.wire(dir);
       edit(dir, 'next.config.ts', [
         [
           'NextConfig = {',
@@ -436,10 +467,7 @@ export const CELLS = {
     read: visit(NEXT_START, { routing: 'prefix-except-source' }),
   }),
   'next/prefix-all-no-cache-components': segment({
-    wire: (dir) => {
-      HOSTS.next.wire(dir);
-      noCache(dir);
-    },
+    wire: noCache,
     builds: [TURBOPACK],
   }),
   'next/16.2-prefix-all': segment({
@@ -449,19 +477,16 @@ export const CELLS = {
   }),
   'next/16.0': next({
     create: create('next', '16.0.0'),
-    after: noInstant,
     builds: [TURBOPACK, WEBPACK],
   }),
   'next/15.5': next({
     create: create('next', 15),
     createFlags: ['--skip-install'],
-    after: noInstant,
     builds: [TURBOPACK_15, WEBPACK_15],
   }),
   'next/15.5-dev': next({
     create: create('next', 15),
     createFlags: ['--skip-install'],
-    after: noInstant,
     ...dev((port) => [...NEXT_DEV(port), '--turbopack'], 'app/page.tsx', ...JSX_LINE),
   }),
   'next/15.5-prefix-all': segment({
@@ -473,7 +498,6 @@ export const CELLS = {
   'next/15.0': next({
     create: create('next', '15.0.4'),
     createFlags: ['--skip-install'],
-    after: noInstant,
     builds: [WEBPACK_15],
   }),
   'next/npm': next({ ...NPM, create: npmCreate('next'), builds: NPM_RUN_BUILD }),
