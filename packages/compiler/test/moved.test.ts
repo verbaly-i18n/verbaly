@@ -224,9 +224,8 @@ describe('what is known about a translation goes with it', () => {
   it('does not move at all when the lock cannot be written, which would lose the mark', async () => {
     const c = project(`t.id('new')\`${TEXT}\``, catalogs);
     saveState(c, { drafts: { es: ['old'] }, fingerprints: {} });
-    const lock = join(c.root, STATE_FILE);
     const refused = vi.spyOn(fs, 'renameSync').mockImplementation((from, to) => {
-      if (to === lock) throw new Error('[verbaly] no write');
+      if (String(to).endsWith(STATE_FILE)) throw new Error('[verbaly] no write');
       return rename(from, to);
     });
     syncBuiltinESMExports();

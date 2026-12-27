@@ -52,9 +52,10 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 - **The support matrix:** 62 of 65 cells green. The three red ones are `next dev`, which reloads the page for a new text, as before. Its case of an agent expected words that Studio changed in 0.104.0: the script was wrong, not Studio.
 - **Linux:** the whole suite passes in a container with Node 22, with the same count as Windows.
 - **Dependencies:** all for development, i18next 27.2.17, tsdown 0.23.12, Vite 8.4.6, webpack 5.114.4 and pnpm 12.31.0. The fonts of Studio stay on 5.3.1: their version 6 came out two days ago, with a fix on the day of this entry. `pnpm audit` has nothing.
-- **Tests:** 2 971 under `pnpm test` and 1 skipped, on Windows with Node 24: 63 more than 0.104.0 (2 908). **2 975 under `pnpm coverage`** and 1 skipped, with 97.3% of lines covered.
+- **Tests:** 2 972 under `pnpm test` and 1 skipped, on Windows with Node 24: 64 more than 0.104.0 (2 908). **2 976 under `pnpm coverage`** and 1 skipped, with 97.3% of lines covered.
 - **Bench:** 10.5x, 12.1x, 4.3x and 4.5x against i18next on plain lookup, two params, a plural and a currency. The build receipt at 200 modules is +92 ms and at 1 500 modules +496 ms.
-- **From the canonical tarballs:** @@CANON@@
+- **From the canonical tarballs:** verbaly-web builds and passes `pnpm check`, the portfolio checks and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen.
+- **After the first push:** CodeQL pointed at how `init` skips what is commented in a SvelteKit app. It was no security problem, but a piece left in a comment of several lines counted as connected, and that is fixed. macOS found a test that compared a path where the temporary folder is a link.
 
 ### Docs impact
 
