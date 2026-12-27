@@ -8,6 +8,68 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.106.0] · 2026-12-27
+
+**Dates say the same thing to everyone who reads them.** You notice it when a server writes your pages, or when your readers live in another time zone than you. Nothing breaks.
+
+### Highlights
+
+- **A day stays the day you wrote.** `2026-12-21` used to show as December 20 to anyone in America.
+- **You choose the time zone once.** With `timeZone: 'America/Lima'` in your config, the server and the browser write the same day and the same hour. Before, each one used its own.
+- **JavaScript's new dates work.** You pass a Temporal value as it is, also in the browsers that still need a polyfill for it.
+- **A missing date no longer shows the year 1969.** The page keeps the plain value, and the console tells you which text it is.
+
+### Added
+
+- **`timeZone` in the config (`@verbaly/compiler`)**, an IANA name like `America/Lima` or `UTC`. The generated module hands it to every instance, on the server and in the browser, and `verbaly render` writes in it. A name `Intl` does not know is said and left out. Set only in the plugin options, it warns, because `verbaly render` and `verbaly doctor` read the config file.
+- **`timeZone` as an option of `createVerbaly` (`verbaly`), of `renderHtml` (`@verbaly/compiler`) and of the generated `createInstance`**, for a zone per person. A formatter of the project gets it too, in its fourth argument. An unknown one warns once, without the value, and dates use the device's.
+- **Temporal (`verbaly`):** `PlainDate`, `PlainDateTime`, `PlainTime`, `Instant` and `ZonedDateTime`, native or from a polyfill, with a format and without one. A `ZonedDateTime` keeps the zone it carries. In relative time, `Instant` and `ZonedDateTime`.
+- **The types `DateValue` and `TimeValue` (`verbaly`)**: the generated types ask for them where a text has a date or a time, so TypeScript takes Temporal, with no version of TypeScript asked for.
+- **`verbaly doctor` has a `dates` line (`@verbaly/compiler`, and its title in `@verbaly/studio`)**: a warning when a text has a date, something writes the page before the browser does, and there is no `timeZone`.
+
+### Changed
+
+- **A text that names no zone is read as it is written (`verbaly`)**: `'2026-12-21'` is that day and `'2026-12-21T09:30'` that hour, wherever they are read. A day alone used to be midnight in UTC, which is the day before in all of America.
+- **The time of a day with no time is no longer made up.** `{d:time}` with `'2026-12-21'` shows the text and warns, where it showed 19:00 in Lima.
+- **The `long` and `full` styles of a time that names no zone show its seconds and no zone**, as `medium` does.
+- **An unknown style of a date shows the date in its default style and warns**, as a number does, where it showed the raw value.
+- **The core weighs more, and its budgets move (Aron):** 3.92 KB for `createVerbaly` alone (it was 3.49) and 6.83 KB for a real app (6.38). Everything about dates is 408 bytes of it.
+
+### Fixed
+
+- **`{d:date}` with `null` showed December 31, 1969 or January 1, 1970, and said nothing (`verbaly`).** It now degrades with a warning, as a number does, and so does `true`.
+
+### Notes
+
+- **Where this comes from:** two rows the audit of 2026-12-21 left for a design, Temporal and the time zone. The web had its own way around the second: it wrote every date at ten in the morning UTC.
+- **Three shapes were built and measured before one was picked** (Aron, 2026-12-27). The one that ships reads every value by its text, so a polyfill works like the native type. Handing Temporal to `Intl` as it is weighed about 170 bytes less and left `ZonedDateTime`, a date with no format and both polyfills as raw text. A separate module for the projects with dates made two paths for one job.
+- **In a real app:** Next 16.5.3 with its server in UTC and a browser in Lima. With no `timeZone`, "December 21, 2026 at 1:30 AM" became "December 20, 2026 at 8:30 PM" and React threw its error 418. With it, both write the same and the error is gone.
+- **Three engines and two polyfills:** Chrome 159, Firefox 162 and WebKit 27.2 paint the same for every value, and so do `temporal-polyfill` and `@js-temporal/polyfill` on Node 24. Temporal is in Chrome 144, Firefox 139, Safari 27.3 and Node 26. dayjs, moment and Luxon objects come out as in 0.105.0.
+- **The review** (`/code-review`, over the whole diff) found eight things, all reproduced and fixed before this entry: the date objects of a library and the short offset of a Postgres `timestamptz` stopped being dates, a text only `Date` can read moved a day once a zone was set, an `undefined` zone took out the one of the config, and the warning of an unknown zone carried its value.
+- **After the first push:** CodeQL found an expression of this release that a long text full of colons made slow, 47 seconds for 200 000 of them. It is linear now, with a test.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.92 KB (3.49), a real app 6.83 KB (6.38), every export 8.72 KB (8.25), devtools 1.60 KB. The budgets go to 3.93, 6.84 and 8.72.
+- **Speed**, against 0.105.0 in one process, with a copy of it as the control: a text and a plural do not move, a date is between 7% and 13% faster, and an ISO text is within the noise.
+- **The differential** (0.105.0 from npm against this build): nothing differs on verbaly-web (6 735 renders), the portfolio (638) and the fixture (35).
+- **First contact and the starters:** green under pnpm and npm, and the seven official starters too: Vite 8.4.6, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.7.0, Next 16.5.3 on Turbopack and webpack, Nuxt and Astro 7.5.3.
+- **The support matrix:** 62 of 65 cells green. The three red ones are `next dev`, which reloads the page for a new text, as before.
+- **Linux:** the whole suite passes in a container with Node 22.
+- **Dependencies:** tsdown 0.23.13, for development. The fonts of Studio stay on 5.3.1: their 6.0.1 came out on the day of this entry. `pnpm audit` has nothing.
+- **Tests:** 3 010 under `pnpm test` and 1 skipped, on Windows with Node 24: 38 more than 0.105.0 (2 972). **3 014 under `pnpm coverage`** and 1 skipped, with 97.3% of lines covered.
+- **Bench:** 12.9x, 10.2x, 4.8x and 4.4x against i18next on plain lookup, two params, a plural and a currency. The build receipt did not move: at 200 modules +137 ms against +133 ms for 0.105.0, and at 1 500 modules +651 ms against +666 ms, the two alternating on one machine.
+- **From the canonical tarballs:** verbaly-web builds, and its `pnpm check` stops only at the two sizes it still states. The portfolio checks and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen.
+- **The plugin of Anthropic's directory:** a trial version showed the rule behind the refusals since 0.90.0. A plugin whose text holds commands, code or links is refused every time a word of it changes, until a person reads it. The listing now follows a tag, and is appealed when the skill changes.
+- **The eval of the skill did not run:** `SKILL.md` did not change. A reference page has one new note, on dates.
+
+### Docs impact
+
+- **`/docs/guide/format`:** a section on dates: what `{d:date}` and `{d:time}` take (Temporal among them), `timeZone`, a day with no time, and the zone of each person with `createInstance({ locale, timeZone })`.
+- **`/docs/reference/config`:** `timeZone`. **`/docs/reference/api`:** the option in `createVerbaly` and `renderHtml`, `timeZone` in what a formatter gets, and the types `DateValue` and `TimeValue`.
+- **`/docs/guide/server` and `/docs/guide/troubleshooting`:** a server and a browser that write different days, and the `dates` line of `doctor`.
+- **`/docs/init/start`:** `init` adds a short section to an `AGENTS.md` or `CLAUDE.md` that is already there.
+- **The web's own dates:** `src/utils/day.ts` no longer needs ten in the morning UTC: the day alone is enough.
+- **Figures:** `RUNTIME_KB` 3.92 and `RUNTIME_APP_KB` 6.83, and "~3 KB" becomes "under 4 KB" in the three languages. The description of the repository on GitHub says "~3 KB" too.
+- **The home, Studio's scene and the names of the MCP tools:** nothing.
+
 ## [0.105.0] · 2026-12-27
 
 **One command sets Verbaly up in your project.** You notice it the first time you try it, when you rename a text and when a visitor comes back to your site. Nothing breaks.
