@@ -19,6 +19,10 @@ function describe(value: unknown): string {
   return Number.isNaN(value.getTime()) ? 'an invalid Date' : 'a Date';
 }
 
+function epochOf(value: unknown): number | undefined {
+  return (value as { epochMilliseconds?: number } | null)?.epochMilliseconds;
+}
+
 // the one format that ships only where a message asks for it: most apps never do
 export const relativeFormatter: Formatter = (value, locale, arg, info) => {
   const where = info?.key ? ` in "${info.key}"` : '';
@@ -28,14 +32,14 @@ export const relativeFormatter: Formatter = (value, locale, arg, info) => {
   };
 
   if (typeof value === 'number' && !arg) return degrade('needs an argument like /day');
-  if (typeof value !== 'number' && !(value instanceof Date)) {
-    return degrade('needs a number or a Date');
-  }
+  // a Date, or the two Temporal types that are an instant
+  const at = value instanceof Date ? value.getTime() : epochOf(value);
+  if (typeof value !== 'number' && at === undefined) return degrade('needs a number or a Date');
 
   try {
     const fmt = relativeTimeFormat(locale);
     if (typeof value === 'number') return fmt.format(value, arg as Intl.RelativeTimeFormatUnit);
-    const diffSec = (value.getTime() - Date.now()) / 1000;
+    const diffSec = (at! - Date.now()) / 1000;
     const [unit, per] = REL_UNITS.find(([name, , from]) =>
       arg ? name === arg : Math.abs(diffSec) >= from,
     )!;

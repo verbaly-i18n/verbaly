@@ -284,11 +284,29 @@ await switchLocale('es', { navigate: (path) => router.push(path) });
 
 `npx verbaly doctor` names the mode you are in, and says so when the mode and a `render` section disagree: `render` keeps the source language at the root and writes every other language under its own prefix, which is `prefix-except-source`.
 
+## 🕐 Dates that say the same everywhere
+
+`{when:date/long}` and `{when:time}` take a `Date`, a number, an ISO text or a [Temporal](https://developer.mozilla.org/en-US/docs/Web/JavaScript/Reference/Global_Objects/Temporal) value, native or from a polyfill. A page written on a server and again in the browser has to say the same date in both, so name the time zone once:
+
+```ts
+export default {
+  sourceLocale: 'en',
+  locales: ['en', 'es'],
+  timeZone: 'America/Lima', // or 'UTC'
+};
+```
+
+The server, the browser and `verbaly render` all write in it. Leave it out and each machine writes in its own zone, which is right for an app that runs only in the browser: people read their own time. `npx verbaly doctor` tells you when your project writes pages before the browser does and has no `timeZone`.
+
+- **A day is a day.** `'2026-12-21'` and a `Temporal.PlainDate` are that day for everyone, and `'2026-12-21T09:30'`, which names no zone, is that hour for everyone.
+- **A `Temporal.ZonedDateTime` keeps the zone it carries**, whatever the config says.
+- **One zone per person** is an option of the instance you make for the request: `createInstance({ locale, timeZone })`, from `verbaly/app`.
+
 ## 🧪 What the runtime carries, and what it does not
 
-Verbaly's own syntax covers plurals, selects and formats, and [ICU message syntax](https://unicode-org.github.io/icu/userguide/format_parse/messages/) is the escape hatch for what it does not. **You pay for the escape hatch only if you open it.** The compiler reads your catalogs, and if any message uses ICU it wires the parser into the generated runtime; if none does, the parser is not in your bundle at all. Measured on a real app bundle: **544 bytes gzip**, which is 15% of the runtime.
+Verbaly's own syntax covers plurals, selects and formats, and [ICU message syntax](https://unicode-org.github.io/icu/userguide/format_parse/messages/) is the escape hatch for what it does not. **You pay for the escape hatch only if you open it.** The compiler reads your catalogs, and if any message uses ICU it wires the parser into the generated runtime; if none does, the parser is not in your bundle at all. Measured on a real app bundle: **544 bytes gzip**, which is 14% of the runtime.
 
-**Relative time works the same way.** `{when:relative}` and `{n:relative/day}` pull `Intl.RelativeTimeFormat` and a unit table, another **361 bytes**, and most apps never write one. Same deal: the compiler sees it in your catalogs and wires it, or it is not in your bundle.
+**Relative time works the same way.** `{when:relative}` and `{n:relative/day}` pull `Intl.RelativeTimeFormat` and a unit table, another **379 bytes**, and most apps never write one. Same deal: the compiler sees it in your catalogs and wires it, or it is not in your bundle.
 
 Nothing to configure. The one case the catalogs cannot answer is a message that arrives after the build, from a CMS or a fetched catalog:
 
@@ -298,7 +316,7 @@ export default { locales: ['en', 'es'], icu: true, relative: true }; // ship the
 
 Without that, such a message renders **its own source text** (ICU) or the raw value with a warning that names what is missing (relative), rather than half-rendering into something that looks plausible.
 
-The other format cases stay in the runtime always, and that is measured rather than assumed: `currency`, `date`, `time`, `unit`, `list`, `percent` and `integer` cost **24 to 38 bytes each**, so making them optional would buy less than the machinery to do it.
+The other formats stay in the runtime always, and that is measured rather than assumed: `currency`, `unit`, `percent` and `integer` cost **7 to 27 bytes each**, `list` 82, and everything about dates 408, so making them optional would buy less than the machinery to do it.
 
 ## 🌍 Human translators & TMS
 

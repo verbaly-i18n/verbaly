@@ -265,7 +265,7 @@ describe('collectParams', () => {
 
   it('infers dates', () => {
     const params = collectParams('{when:date/long}');
-    expect(renderParamType(params.get('when')!)).toBe('Date | number | string');
+    expect(renderParamType(params.get('when')!)).toBe("import('verbaly').DateValue");
   });
 
   it('defaults to unknown', () => {
@@ -284,7 +284,7 @@ describe('collectParams', () => {
       '{seats, plural, one {# seat left for {who}} other {# seats left for {who}}} on {day, date, short}',
     );
     expect(renderParamType(params.get('seats')!)).toBe('number');
-    expect(renderParamType(params.get('day')!)).toBe('Date | number | string');
+    expect(renderParamType(params.get('day')!)).toBe("import('verbaly').DateValue");
     expect(params.has('who')).toBe(true);
   });
 });

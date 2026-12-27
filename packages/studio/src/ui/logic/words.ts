@@ -106,6 +106,7 @@ export const HEALTH: Record<string, string> = {
   orphans: 'Keys nothing in your code uses',
   extras: 'Keys only a translation has',
   bundle: 'What the browser downloads',
+  dates: 'The time zone of your dates',
   translations: 'The translations themselves',
   source: 'Your source catalog',
   imports: 'How your code imports t',

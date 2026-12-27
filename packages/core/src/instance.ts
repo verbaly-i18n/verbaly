@@ -1,5 +1,6 @@
 import { flatten } from './flatten';
 import { autoFormat, formatNodes, usable } from './format';
+import { dateTimeFormat } from './intl';
 import { narrowLocales } from './locale';
 import { parse } from './parse';
 import { warnOnce } from './warn';
@@ -39,6 +40,16 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
       ? options.fallback
       : [options.fallback]
     : [];
+
+  let { timeZone } = options;
+  // asked once here: a zone that throws in every date would leave each of them as raw text
+  try {
+    dateTimeFormat('en', timeZone, { timeZone });
+  } catch {
+    // never the value: it can come from a cookie, and what was said is kept
+    warnOnce("timeZone is not a zone like America/Lima, so dates use the device's");
+    timeZone = undefined;
+  }
 
   let locale = options.locale ?? detectLocale();
   let version = 0;
@@ -90,7 +101,13 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
     }
     // a fallback hides a short slice: the source catalog answers for a key the page never got
     if (partial.size > 0 && !partial.has(hit.from)) completePartial(key);
-    const value = formatNodes(parse(hit.msg, options.icu), { locale, params, formatters, key });
+    const value = formatNodes(parse(hit.msg, options.icu), {
+      locale,
+      params,
+      formatters,
+      key,
+      timeZone,
+    });
     options.onResolve?.({
       key,
       locale,
@@ -104,7 +121,7 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
   function tagged(strings: TemplateStringsArray, values: unknown[]): string {
     let out = strings[0] ?? '';
     for (let i = 0; i < values.length; i++) {
-      out += autoFormat(usable(values[i]), locale) + (strings[i + 1] ?? '');
+      out += autoFormat(usable(values[i]), locale, { timeZone }) + (strings[i + 1] ?? '');
     }
     return out;
   }

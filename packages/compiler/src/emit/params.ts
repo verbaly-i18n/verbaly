@@ -1,10 +1,12 @@
 import { parse, parseIcu, type MessageNode } from 'verbaly';
 import { EXACT, PLURAL_CATEGORIES } from '../gate/validate';
 
-export type ParamType = 'number' | 'string' | 'date' | 'unknown';
+export type ParamType = 'number' | 'string' | 'date' | 'time' | 'unknown';
 
 const NUMBER_FORMATS = new Set(['number', 'integer', 'percent', 'currency']);
-const DATE_FORMATS = new Set(['date', 'time']);
+
+const DATE = "import('verbaly').DateValue";
+const TIME = "import('verbaly').TimeValue";
 
 export function collectParams(message: string): Map<string, Set<ParamType>> {
   const out = new Map<string, Set<ParamType>>();
@@ -29,8 +31,8 @@ function visit(nodes: MessageNode[], out: Map<string, Set<ParamType>>): void {
       if (types.size === 0) types.add('number').add('string');
     } else if (node.format && NUMBER_FORMATS.has(node.format)) {
       types.add('number');
-    } else if (node.format && DATE_FORMATS.has(node.format)) {
-      types.add('date');
+    } else if (node.format === 'date' || node.format === 'time') {
+      types.add(node.format);
     } else {
       types.add('unknown');
     }
@@ -42,6 +44,8 @@ export function renderParamType(types: Set<ParamType>): string {
   const members = new Set<string>();
   if (types.has('number')) members.add('number');
   if (types.has('string')) members.add('string');
-  if (types.has('date')) for (const m of ['Date', 'number', 'string']) members.add(m);
+  // one value written both ways has to hold a day and a clock
+  const dates = [types.has('date') && DATE, types.has('time') && TIME].filter(Boolean);
+  if (dates.length > 0) members.add(dates.join(' & '));
   return [...members].join(' | ');
 }

@@ -1,6 +1,6 @@
 # Verbaly
 
-i18n where you write the text in your code: a compiler extracts stable keys, types and one module per locale, and a runtime of about 3 KB with zero dependencies renders it. Thirteen packages in one pnpm monorepo, released together under one version. Human contributors: [CONTRIBUTING.md](CONTRIBUTING.md) says the same in fewer words.
+i18n where you write the text in your code: a compiler extracts stable keys, types and one module per locale, and a runtime under 4 KB with zero dependencies renders it. Thirteen packages in one pnpm monorepo, released together under one version. Human contributors: [CONTRIBUTING.md](CONTRIBUTING.md) says the same in fewer words.
 
 ## Commands
 

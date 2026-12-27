@@ -8,10 +8,23 @@ export type DictionaryInput = Record<string, MessageTree>;
 
 export type Params = Record<string, unknown>;
 
+// Temporal by its tag: naming its types would ask every project for a TypeScript that has them
+interface Tagged<T extends string> {
+  readonly [Symbol.toStringTag]: `Temporal.${T}`;
+}
+
+type Moment = 'Instant' | 'PlainDateTime' | 'ZonedDateTime';
+
+// what {d:date} takes, and what {d:time} does: a day has no clock, and a clock has no day
+export type DateValue = Date | number | string | Tagged<Moment | 'PlainDate'>;
+export type TimeValue = Date | number | string | Tagged<Moment | 'PlainTime'>;
+
 // what a formatter needs to name its own failure: today a custom one can name neither
 export interface FormatInfo {
   param: string;
   key?: string;
+  // the zone the instance writes dates in, when it was given one
+  timeZone?: string;
 }
 
 export type Formatter = (value: unknown, locale: string, arg?: string, info?: FormatInfo) => string;
@@ -154,6 +167,8 @@ export interface VerbalyOptions<D extends DictionaryInput = DictionaryInput> {
   messages?: D;
   loaders?: Record<string, LocaleLoader>;
   formatters?: Record<string, Formatter>;
+  // an IANA name like America/Lima: with none, a date is written in the zone of each device
+  timeZone?: string;
   icu?: import('./parse').IcuParser;
   onMissing?: (key: string, locale: string) => string | void;
   onResolve?: (info: ResolveInfo) => void;

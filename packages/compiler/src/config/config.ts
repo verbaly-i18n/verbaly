@@ -72,6 +72,7 @@ export interface VerbalyConfig {
   render?: RenderConfig;
   bundle?: BundleConfig;
   trailingSlash?: TrailingSlash;
+  timeZone?: string;
 }
 
 export interface ResolvedConfig {
@@ -95,6 +96,8 @@ export interface ResolvedConfig {
   bundle: BundleConfig;
   host: Host | undefined;
   trailingSlash: TrailingSlash | undefined;
+  // with none, a date is written in the zone of whatever machine writes it
+  timeZone: string | undefined;
 }
 
 export function resolveConfig(config: VerbalyConfig = {}): ResolvedConfig {
@@ -146,6 +149,7 @@ export function resolveConfig(config: VerbalyConfig = {}): ResolvedConfig {
     host,
     // Nuxt answers the page at /es, and a link to /es/ would be a second address of it
     trailingSlash: config.trailingSlash ?? (host === 'nuxt' ? 'never' : undefined),
+    timeZone: knownZone(config.timeZone),
   };
 }
 
@@ -158,6 +162,20 @@ function reviewMode(written: unknown): ReviewMode {
     );
   }
   return written === 'agent' ? 'agent' : 'person';
+}
+
+// asked of Intl, as a format is: a zone it does not know would throw in every date
+function knownZone(written: string | undefined): string | undefined {
+  if (written === undefined) return undefined;
+  try {
+    new Intl.DateTimeFormat('en', { timeZone: written });
+    return written;
+  } catch {
+    warnOnce(
+      `timeZone is ${JSON.stringify(written)} in your verbaly config, and no time zone has that name, so it is left out: use one like 'America/Lima' or 'UTC'`,
+    );
+    return undefined;
+  }
 }
 
 const CONFIG_FILES = [
@@ -303,6 +321,13 @@ function warnPluginOnly(root: string, file: VerbalyConfig, overrides: VerbalyCon
     (key) =>
       overrides[key] !== undefined && JSON.stringify(cli[key]) !== JSON.stringify(build[key]),
   );
+  if (overrides.timeZone !== undefined && cli.timeZone !== build.timeZone) {
+    warnOnce(
+      'timeZone is set in the plugin options, which `verbaly render` and `verbaly doctor` never read: ' +
+        'move it to verbaly.config so every page is written in the same zone',
+      `plugin-zone:${root}`,
+    );
+  }
   if (keys.length === 0) {
     pluginOnly.delete(cli.root);
     return;

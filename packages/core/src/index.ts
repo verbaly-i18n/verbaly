@@ -42,6 +42,7 @@ export type { IcuParser, MessageNode, ParamNode } from './parse';
 export type { TagNode } from './tags';
 export type {
   AddMessagesOptions,
+  DateValue,
   DictionaryInput,
   FlatKeys,
   FormatInfo,
@@ -58,6 +59,7 @@ export type {
   ResolveInfo,
   ResolveStatus,
   TArgs,
+  TimeValue,
   TFunction,
   Translate,
   Verbaly,

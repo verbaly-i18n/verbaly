@@ -64,8 +64,12 @@ interface RenderHtmlBase {
 // one of the two, never both: an instance already carries the catalogs it was built from
 export type RenderHtmlOptions = RenderHtmlBase &
   (
-    | { catalogs: Catalogs | Record<string, MessageTree>; instance?: never }
-    | { catalogs?: never; instance: Verbaly }
+    | {
+        catalogs: Catalogs | Record<string, MessageTree>;
+        timeZone?: string;
+        instance?: never;
+      }
+    | { catalogs?: never; timeZone?: never; instance: Verbaly }
   );
 
 // nested trees welcome: the runtime flattens them (verbaly-web's shape)
@@ -73,6 +77,7 @@ export function localeInstance(
   catalogs: Catalogs | Record<string, MessageTree>,
   locale: string,
   sourceLocale: string,
+  timeZone?: string,
 ): Verbaly {
   // both always: they weigh nothing here, and only a page in a browser pays for them by need
   return createVerbaly({
@@ -81,6 +86,7 @@ export function localeInstance(
     messages: catalogs,
     icu: parseIcu,
     formatters: { relative: relativeFormatter },
+    timeZone,
   });
 }
 
@@ -113,7 +119,9 @@ export function renderHtml(html: string, options: RenderHtmlOptions): RenderHtml
   const globalLinks = options.richLinks;
   const sourceLocale = options.sourceLocale ?? 'en';
 
-  const v = options.instance ?? localeInstance(options.catalogs, options.locale, sourceLocale);
+  const v =
+    options.instance ??
+    localeInstance(options.catalogs, options.locale, sourceLocale, options.timeZone);
   const t = v.t as unknown as (key: string, params?: Params) => string;
 
   const ms = new MagicString(html);

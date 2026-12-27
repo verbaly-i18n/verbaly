@@ -178,7 +178,10 @@ export async function renderSite(
   const catalogs = shippedCatalogs(cfg, loadCatalogs(cfg), registry);
   // one runtime per locale for the whole run: rebuilding it per page reflattened every catalog
   const instances = new Map(
-    locales.map((locale) => [locale, localeInstance(catalogs, locale, cfg.sourceLocale)]),
+    locales.map((locale) => [
+      locale,
+      localeInstance(catalogs, locale, cfg.sourceLocale, cfg.timeZone),
+    ]),
   );
 
   if (clean) {

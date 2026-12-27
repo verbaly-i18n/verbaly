@@ -256,8 +256,12 @@ describe('units', () => {
       messages: { en: { d: '{d:date/bogus}', t: '{d:time/bogus}' } },
     });
     const date = new Date('2026-01-01T00:00:00Z');
-    expect(bad.t('d', { d: date })).toBe(String(date));
-    expect(bad.t('t', { d: date })).toBe(String(date));
+    // the date in the default style, as a number with a style it cannot read is still the number
+    const en = (options?: Intl.DateTimeFormatOptions) =>
+      new Intl.DateTimeFormat('en', options).format(date);
+    expect(bad.t('d', { d: date })).toBe(en());
+    expect(bad.t('t', { d: date })).toBe(en({ timeStyle: 'short' }));
+    expect(spy).toHaveBeenCalledTimes(2);
     spy.mockRestore();
   });
 
@@ -505,10 +509,10 @@ describe('a warn never carries a runtime value', () => {
 
   it('dedupes an unformattable date across every value a cms sends', () => {
     const spy = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const bad = createVerbaly({ locale: 'en', messages: { en: { d: '{d:date}' } } });
-    for (const value of ['zz', 'zzz', 'zzzz']) bad.t('d', { d: value });
+    const bad = createVerbaly({ locale: 'en', messages: { en: { cms: '{d:date}' } } });
+    for (const value of ['zz', 'zzz', 'zzzz']) bad.t('cms', { d: value });
     expect(spy).toHaveBeenCalledTimes(1);
-    expect(spy.mock.calls[0]![0]).toContain('{d:date} in "d" cannot format a string');
+    expect(spy.mock.calls[0]![0]).toContain('{d:date} in "cms" cannot format a string');
     spy.mockRestore();
   });
 
@@ -624,9 +628,11 @@ describe('what a formatted value costs on every call', () => {
       },
     });
     t('ok', { d: day });
-    expect(t('bad', { d: day })).toBe(String(day));
-    expect(t('cut', { d: day })).toBe(String(day));
-    expect(spy.mock.calls.flat().join()).toContain('with style "undefined"');
+    t('bad', { d: day });
+    t('cut', { d: day });
+    const said = spy.mock.calls.flat().join('\n');
+    expect(said).toContain('does not know the style "undefined"');
+    expect(said).toContain('{d:time} in "cut" does not know the style ""');
     spy.mockRestore();
   });
 });

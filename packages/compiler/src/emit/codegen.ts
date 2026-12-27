@@ -130,6 +130,10 @@ export function generateRuntimeModule(
   const sourceImport = lazy
     ? ''
     : `import source from ${singleQuoted(importPath(cfg.sourceLocale))};\n`;
+  const zone = cfg.timeZone
+    ? // after the options: undefined is a visitor with no zone saved, not a choice
+      `\n    timeZone: options?.timeZone ?? ${singleQuoted(cfg.timeZone)},`
+    : '';
   // a whole source catalog takes the page's own block on top: a group the bundle left out is there
   const messages = lazy
     ? 'page ? page.slices : undefined'
@@ -213,7 +217,7 @@ export function createInstance(options) {${inline ? '\n  const page = readSlice(
     fallback: ${src},
     messages: ${messages},
     loaders: localeLoaders,${partial}${options.icu ? '\n    icu: parseIcu,' : ''}
-    ...options,${
+    ...options,${zone}${
       options.relative
         ? '\n    // merged, not spread over: passing your own formatters must not drop this one' +
           '\n    formatters: { relative: relativeFormatter, ...options?.formatters },'

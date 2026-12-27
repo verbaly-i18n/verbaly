@@ -5,6 +5,7 @@ import { auditBundle, formatBundleIssue } from '../emit/bundle';
 import { badLeaf, emptyCatalog, isTree, parseTree, type Catalog } from '../catalog/catalog';
 import { check } from '../gate/check';
 import { DTS_HEADER, generateDts, projectDtsOptions } from '../emit/codegen';
+import { collectParams } from '../emit/params';
 import { findConfigFile, type ResolvedConfig } from '../config/config';
 import type { MessageRegistry } from '../scan/registry';
 import { extractProject } from '../scan/extract';
@@ -111,6 +112,7 @@ type CheckName =
   | 'messages'
   | 'orphans'
   | 'bundle'
+  | 'dates'
   | 'state'
   | 'drafts'
   | 'keys'
@@ -162,6 +164,7 @@ export async function doctor(cfg: ResolvedConfig): Promise<DoctorResult> {
   if (scanning) await checkSources(report, cfg, registry, messages);
   if (source && scanning) checkOrphans(report, source, registry, messages);
   if (catalogsHealthy) checkBundle(report, cfg, catalogs, registry);
+  if (source) checkDates(report, cfg, source);
   const state = checkState(report, cfg, catalogs, catalogsHealthy);
   if (catalogsHealthy) mirrorGate(report, cfg, catalogs, registry, state, scanning);
 
@@ -516,6 +519,27 @@ function checkBundle(
     ok(
       'bundle',
       `${counted(excluded.length, 'group')} kept out of the client (${preview(excluded)})`,
+    );
+  }
+}
+
+// where a page is written before the browser that shows it runs: on a server, or in a build
+const WRITES_FIRST = new Set<string | undefined>(['nuxt', 'next', 'sveltekit', 'astro']);
+
+function checkDates(report: Report, cfg: ResolvedConfig, source: Catalog): void {
+  const dated = Object.keys(source).filter((key) =>
+    [...collectParams(source[key]!).values()].some(
+      (types) => types.has('date') || types.has('time'),
+    ),
+  );
+  if (dated.length === 0) return;
+  if (cfg.timeZone) {
+    report.ok('dates', `dates and times are written in ${cfg.timeZone}`);
+  } else if (WRITES_FIRST.has(cfg.host) || Object.keys(cfg.render).length > 0) {
+    report.warn(
+      'dates',
+      `${counted(dated.length, 'text')} with a date or a time, and no timeZone set: a server and a visitor in another zone write different ones (${preview(dated)})`,
+      "add timeZone to your verbaly config, like timeZone: 'America/Lima' (or 'UTC')",
     );
   }
 }
