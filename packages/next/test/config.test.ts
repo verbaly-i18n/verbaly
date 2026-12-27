@@ -47,10 +47,11 @@ describe('withVerbaly', { timeout: COMPILER_TIMEOUT }, () => {
     const root = makeProject();
     const config = await withVerbaly<NextConfigLike>({}, { root, ...inline })(BUILD);
 
-    const alias = config.turbopack?.resolveAlias as Record<string, string>;
+    const alias = config.turbopack?.resolveAlias as Record<string, unknown>;
     // the name the docs teach and the old one land on one file, so the app holds one instance
-    expect(alias[APP_ID]).toBe('./.verbaly/index.js');
-    expect(alias['virtual:verbaly']).toBe('./.verbaly/index.js');
+    const split = { browser: './.verbaly/client.js', default: './.verbaly/index.js' };
+    expect(alias[APP_ID]).toEqual(split);
+    expect(alias['virtual:verbaly']).toEqual(split);
     expect(alias['virtual:verbaly/server']).toBe('./.verbaly/server.js');
     const rules = config.turbopack?.rules as Record<
       string,
@@ -64,6 +65,7 @@ describe('withVerbaly', { timeout: COMPILER_TIMEOUT }, () => {
           root,
           include: ['{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}'],
           exclude: ['**/node_modules/**', '**/dist/**'],
+          carry: true,
         },
       },
     ]);
@@ -107,7 +109,7 @@ describe('withVerbaly', { timeout: COMPILER_TIMEOUT }, () => {
 
     const alias = config.turbopack?.resolveAlias as Record<string, string>;
     expect(alias.lodash).toBe('lodash-es');
-    expect(alias['virtual:verbaly']).toBe('./.verbaly/index.js');
+    expect(alias['virtual:verbaly']).toMatchObject({ default: './.verbaly/index.js' });
     const rules = config.turbopack?.rules as Record<string, unknown>;
     expect(rules['*.svg']).toEqual({ loaders: ['@svgr/webpack'] });
     // a user '*' rule is kept: ours joins it as an array entry
@@ -298,6 +300,43 @@ describe('withVerbaly', { timeout: COMPILER_TIMEOUT }, () => {
     expect(created[1]![0].test('virtual:verbaly/server')).toBe(true);
     expect(created[1]![0].test('virtual:verbaly')).toBe(false);
     expect(created[1]![1]).toBe(join(root, '.verbaly', 'server.js'));
+  });
+
+  it('gives a build of the browser its own module, and every server the whole one', async () => {
+    const root = makeProject();
+    const config = await withVerbaly<NextConfigLike>({}, { root, ...inline })(BUILD);
+    const aliased = (isServer: boolean): unknown => {
+      const webpackConfig: WebpackConfigLike = {};
+      (config.webpack as (c: WebpackConfigLike, ctx: unknown) => unknown)(webpackConfig, {
+        isServer,
+      });
+      return (webpackConfig.resolve!.alias as Record<string, string>)[`${APP_ID}$`];
+    };
+    expect(aliased(false)).toBe(join(root, '.verbaly', 'client.js'));
+    expect(aliased(true)).toBe(join(root, '.verbaly', 'index.js'));
+    const read = (file: string) => readFileSync(join(root, '.verbaly', file), 'utf8');
+    expect(read('client.js')).toContain('createRuntime({');
+    expect(read('client.js')).toContain("import('./formats.js')");
+    expect(read('formats.js')).toContain("export { formats } from 'verbaly'");
+    expect(read('index.js')).toContain('createVerbaly({');
+    expect(read('index.js')).toContain('sharedCatalog(');
+  });
+
+  it('keeps one module for both sides in development, where a call carries no text', async () => {
+    const root = makeProject();
+    const config = await withVerbaly<NextConfigLike>({}, { root, ...inline })(DEV);
+    expect(config.turbopack?.resolveAlias).toMatchObject({ [APP_ID]: './.verbaly/index.js' });
+    const rules = config.turbopack?.rules as Record<string, { loaders: { options: object }[] }>;
+    expect(rules['*']!.loaders[0]!.options).not.toHaveProperty('carry');
+    expect(existsSync(join(root, '.verbaly', 'client.js'))).toBe(false);
+  });
+
+  it('leaves the texts where they were for a project whose pages bring a slice', async () => {
+    const root = makeProject();
+    const render = { inlineCatalog: true };
+    const config = await withVerbaly<NextConfigLike>({}, { root, ...inline, render })(BUILD);
+    const rules = config.turbopack?.rules as Record<string, { loaders: { options: object }[] }>;
+    expect(rules['*']!.loaders[0]!.options).toMatchObject({ carry: false });
   });
 
   it('appends to a turbopack "*" rule that is already an array', async () => {

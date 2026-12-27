@@ -37,7 +37,7 @@ export const relativeFormatter: Formatter = (value, locale, arg, info) => {
   if (typeof value !== 'number' && at === undefined) return degrade('needs a number or a Date');
 
   try {
-    const fmt = relativeTimeFormat(locale);
+    const fmt = relativeTimeFormat(locale, '', () => ({ numeric: 'auto' }));
     if (typeof value === 'number') return fmt.format(value, arg as Intl.RelativeTimeFormatUnit);
     const diffSec = (at! - Date.now()) / 1000;
     const [unit, per] = REL_UNITS.find(([name, , from]) =>

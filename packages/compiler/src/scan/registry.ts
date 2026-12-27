@@ -31,6 +31,20 @@ export class MessageRegistry {
     return out;
   }
 
+  // the keys whose every place carries its own text, so a page needs no catalog to say them
+  carried(): Set<string> {
+    const out = new Set<string>();
+    // a key somebody names as a string is read with no text beside it
+    const read = this.usedKeys();
+    for (const analysis of this.inOrder()) {
+      for (const msg of analysis.tagged) if (msg.carries && !read.has(msg.key)) out.add(msg.key);
+    }
+    for (const analysis of this.inOrder()) {
+      for (const msg of analysis.tagged) if (!msg.carries) out.delete(msg.key);
+    }
+    return out;
+  }
+
   // every place whose text differs from the one that wins, so fixing one never hides the next
   collisions(): Collision[] {
     const winners = this.messages();

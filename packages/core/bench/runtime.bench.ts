@@ -1,7 +1,7 @@
 import i18next from 'i18next';
 import { Bench } from 'tinybench';
 import { test } from 'vitest';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 
 const v = createVerbaly({
   locale: 'en',

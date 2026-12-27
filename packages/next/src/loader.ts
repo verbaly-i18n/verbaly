@@ -5,6 +5,8 @@ export interface LoaderOptions {
   root?: string;
   include?: string[];
   exclude?: string[];
+  // a build: each text goes with the code that shows it, and client.js leaves it out
+  carry?: boolean;
 }
 
 export interface LoaderContext {
@@ -43,7 +45,7 @@ export default function verbalyLoader(this: LoaderContext, source: string): void
         callback(null, source);
         return;
       }
-      const result = load.transformCode(source, file);
+      const result = load.transformCode(source, file, undefined, { carry: options.carry });
       if (result) {
         // MagicString maps carry an empty source and Turbopack panics resolving it to a directory
         result.map.sources = [file];

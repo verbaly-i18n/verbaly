@@ -50,9 +50,9 @@
     "@verbaly/compiler": "workspace:^"
   },
   "devDependencies": {
-    "@fontsource-variable/geist": "^5.3.1",
-    "@fontsource-variable/jetbrains-mono": "^5.3.1",
-    "@fontsource-variable/outfit": "^5.3.1",
+    "@fontsource-variable/geist": "^6.0.0",
+    "@fontsource-variable/jetbrains-mono": "^6.0.0",
+    "@fontsource-variable/outfit": "^6.0.0",
     "@sveltejs/vite-plugin-svelte": "^7.4.0",
     "@types/node": "^26.6.12",
     "svelte": "^5.63.0",

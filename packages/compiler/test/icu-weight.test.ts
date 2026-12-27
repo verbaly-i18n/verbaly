@@ -1,4 +1,4 @@
-import { mkdirSync, mkdtempSync, rmSync, writeFileSync } from 'node:fs';
+import { mkdirSync, mkdtempSync, readdirSync, readFileSync, rmSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { dirname, join } from 'node:path';
 import { fileURLToPath } from 'node:url';
@@ -90,5 +90,26 @@ describe('relative time is weight an app opts into', { timeout: BUNDLE_TIMEOUT }
     const on = await weigh({ relative: true });
     // measured at 318 B when this landed: the floor guards the claim, not the exact number
     expect(on.bytes - off.bytes).toBeGreaterThan(220);
+  });
+});
+
+// Turbopack keeps a file whole: what sits beside the exports there is in every page it builds
+describe('the files core ships as', () => {
+  const dist = dirname(coreDist);
+  const read = (file: string): string => readFileSync(join(dist, file), 'utf8');
+
+  it('has an index that only passes on what other files hold', () => {
+    const statements = read('index.js').replace(/^import .*;$|^export \{[^}]*\};$|^\/\/.*$/gm, '');
+    expect(statements.trim()).toBe('');
+  });
+
+  it('brings a format only through createVerbaly, or through the module of all of them', () => {
+    const holders = readdirSync(dist).filter(
+      (file) =>
+        file.endsWith('.js') &&
+        file !== 'index.js' &&
+        /from "\.\/(?:numbers|dates|lists|relative)\.js"/.test(read(file)),
+    );
+    expect(holders.sort()).toEqual(['formats.js', 'verbaly.js']);
   });
 });

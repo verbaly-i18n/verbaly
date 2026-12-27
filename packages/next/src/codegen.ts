@@ -58,6 +58,8 @@ export function writeGeneratedModules(
   cfg: ResolvedConfig,
   catalogs: Catalogs,
   requestOptions: RequestOptions = {},
+  // the scan of a build: the browser then gets a module of its own, with what its pages use
+  registry?: Registry,
 ): boolean {
   const dir = generatedDir(cfg.root);
   const localeDir = join(dir, 'locale');
@@ -66,11 +68,23 @@ export function writeGeneratedModules(
   let changed = writeIfChanged(join(dir, '.gitignore'), '*\n');
 
   // these files are the client module here: the compiler decides what it carries, as for Vite
-  const modules = compiler.clientModules(cfg, catalogs, {
-    localeImport: (locale) => `./locale/${locale}.js`,
+  const shared = {
+    localeImport: (locale: string) => `./locale/${locale}.js`,
+    formatsImport: './formats.js',
     extraExports: `export const requestOptions = ${JSON.stringify(requestOptions)};\n`,
-  });
+  };
+  const target = registry && 'server';
+  const modules = compiler.clientModules(cfg, catalogs, { ...shared, target });
   changed = writeIfChanged(join(dir, 'index.js'), modules.runtime()) || changed;
+  if (registry) {
+    const browser = compiler.clientModules(cfg, catalogs, {
+      ...shared,
+      target: 'browser',
+      registry,
+    });
+    changed = writeIfChanged(join(dir, 'client.js'), browser.runtime()) || changed;
+    changed = writeIfChanged(join(dir, 'formats.js'), browser.formats()) || changed;
+  }
   changed = writeIfChanged(join(dir, 'server.js'), generateServerModule(cfg)) || changed;
 
   const expected = new Set(cfg.locales.map((locale) => `${locale}.js`));

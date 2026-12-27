@@ -1,6 +1,8 @@
+import { execFileSync } from 'node:child_process';
 import { mkdirSync, mkdtempSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
+import { fileURLToPath } from 'node:url';
 import { build } from 'esbuild';
 import { describe, expect, it, vi } from 'vitest';
 import webpack from 'webpack';
@@ -130,6 +132,81 @@ describe('verbaly/app through a real bundler', () => {
         plugins: [verbaly.esbuild({ root })],
       });
       expect(readFileSync(join(root, 'src', 'verbaly.d.ts'), 'utf8')).toContain('hello');
+    },
+    BUILD_TIMEOUT,
+  );
+});
+
+describe('a text that travels with the code that shows it, whatever builds it', () => {
+  const core = fileURLToPath(new URL('../../core/dist/index.js', import.meta.url));
+  const ABOUT = "import { t } from 'verbaly/app';\nexport const view = (who) => t`About ${who}`;\n";
+  const MAIN = `import { t, verbaly, setLocale, loadMessages } from 'verbaly/app';
+(async () => {
+  const { view } = await import('./about.js');
+  const en = [t\`Welcome\`, t('hello'), view('Ana')];
+  await setLocale('es');
+  const es = [t\`Welcome\`, t('hello'), view('Ana')];
+  const whole = Object.keys(await loadMessages('en')).length;
+  console.log(JSON.stringify({ en, es, whole, from: verbaly.locale }));
+})();
+`;
+
+  const builders: Record<string, (root: string, out: string) => Promise<unknown>> = {
+    esbuild: (root, out) =>
+      build({
+        absWorkingDir: root,
+        entryPoints: ['src/main.js'],
+        bundle: true,
+        splitting: true,
+        format: 'esm',
+        outdir: out,
+        alias: { verbaly: core },
+        logLevel: 'silent',
+        plugins: [verbaly.esbuild({ root })],
+      }),
+    webpack: (root, out) =>
+      new Promise((resolve, reject) =>
+        webpack(
+          {
+            mode: 'production',
+            target: 'node',
+            context: root,
+            entry: './src/main.js',
+            output: { path: out, filename: 'main.js', chunkFilename: '[name].js' },
+            optimization: { minimize: false, chunkIds: 'named' },
+            resolve: { alias: { verbaly$: core } },
+            plugins: [verbaly.webpack({ root })],
+          },
+          (error, stats) =>
+            error || stats!.hasErrors()
+              ? reject(error ?? new Error(stats!.toString('errors-only')))
+              : resolve(stats),
+        ),
+      ),
+  };
+
+  it.each(Object.keys(builders))(
+    'reads the same in both languages with %s, and the entry holds no text of a later screen',
+    async (name) => {
+      const root = project();
+      const out = join(root, 'out');
+      writeFileSync(join(root, 'package.json'), name === 'esbuild' ? '{ "type": "module" }' : '{}');
+      writeFileSync(join(root, 'src', 'main.js'), MAIN);
+      writeFileSync(join(root, 'src', 'about.js'), ABOUT);
+      const { stableKey } = await import('@verbaly/compiler');
+      const es = { hello: 'Hola', [stableKey('Welcome')]: 'Bienvenida' };
+      writeFileSync(join(root, 'locales', 'es.json'), JSON.stringify(es));
+      vi.spyOn(console, 'warn').mockImplementation(() => {});
+      await builders[name]!(root, out);
+      expect(readFileSync(join(out, 'main.js'), 'utf8')).not.toContain('About {who}');
+      const said = execFileSync(process.execPath, [join(out, 'main.js')], { encoding: 'utf8' });
+      expect(JSON.parse(said)).toEqual({
+        en: ['Welcome', 'Hello', 'About Ana'],
+        // nobody translated the second one yet: it reads as the code says it
+        es: ['Bienvenida', 'Hola', 'About Ana'],
+        whole: 3,
+        from: 'es',
+      });
     },
     BUILD_TIMEOUT,
   );

@@ -1,6 +1,6 @@
 import { afterEach, beforeEach, describe, expect, it, vi } from 'vitest';
 import { parseIcu } from '../src/icu';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import { relativeFormatter } from '../src/relative';
 import { numberFormat } from '../src/intl';
 
@@ -644,7 +644,7 @@ describe('relative without its formatter', () => {
 
     expect(bare.t('when', { d: 3 })).toBe('3');
     expect(spy.mock.calls[0]![0]).toContain('is not loaded');
-    expect(spy.mock.calls[0]![0]).toContain('the compiler wires it');
+    expect(spy.mock.calls[0]![0]).toContain('pass relativeFormatter');
     spy.mockRestore();
   });
 

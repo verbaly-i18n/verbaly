@@ -1,6 +1,6 @@
 import * as fc from 'fast-check';
 import { afterAll, beforeAll, describe, expect, it, vi } from 'vitest';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import { parse } from '../src/parse';
 import { parseTags, type TagNode } from '../src/tags';
 

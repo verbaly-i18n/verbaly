@@ -64,7 +64,7 @@ const factory: UnpluginFactory<UnpluginVerbalyOptions | undefined> = (options = 
     },
 
     load(id) {
-      return loadVirtualModule(id, cfg, catalogs) ?? null;
+      return loadVirtualModule(id, cfg, catalogs, { registry: scan ?? registry }) ?? null;
     },
 
     transformInclude(id) {
@@ -73,7 +73,9 @@ const factory: UnpluginFactory<UnpluginVerbalyOptions | undefined> = (options = 
 
     transform(code, id) {
       if (!included(id)) return null;
-      return transformSource(code, id, registry, scan).result;
+      // each text goes with the code that shows it; a slice already brings them all
+      const carry = !cfg.render.inlineCatalog;
+      return transformSource(code, id, registry, scan, { carry }).result;
     },
 
     buildEnd() {

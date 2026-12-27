@@ -40,6 +40,8 @@ export interface TaggedMessage {
   // keep: the key of a list, written back as it was
   jsx?: { name: string; components: TransComponent[]; keep?: string };
   singleQuote?: boolean;
+  // its key is its text's hash and its t or <Trans> is verbaly's own: the call can carry the text
+  carries?: true;
 }
 
 export interface UsedKey {
@@ -106,6 +108,8 @@ export interface AnalyzeOptions {
   renamed?: readonly string[];
   // the scopes another block of the same component declared
   scoped?: readonly NamedScope[];
+  // the names of a t of verbaly's its script declares, for the markup that reads them
+  ours?: readonly string[];
 }
 
 const DEFAULT_T_NAMES: readonly string[] = ['t'];
@@ -128,7 +132,7 @@ export function analyzeScript(
   code: string,
   file: string,
   options: AnalyzeOptions = {},
-): { analysis: Analysis; renamed: string[]; scoped: NamedScope[] } {
+): { analysis: Analysis; renamed: string[]; scoped: NamedScope[]; ours: string[] } {
   const names = new Set(options.tNames ?? DEFAULT_T_NAMES);
   const ast = parseModule(code, JSX_FILE_RE.test(file));
 
@@ -207,6 +211,7 @@ export function analyzeScript(
         tagStart: explicit ? explicit.refStart : tag.start,
         tagEnd: explicit ? explicit.refEnd : tag.end,
         file,
+        ...(!explicit && { carries: true }),
       });
     } else if (node.type === 'CallExpression') {
       if (scoped.owns(node)) return;
@@ -240,6 +245,15 @@ export function analyzeScript(
   const onTag = new Set<SkippedText['why']>(['nested', 'empty']);
   const ours = skipped.filter((entry) => !onTag.has(entry.why) || !foreignAt(entry.start));
 
+  const given = new Set(options.ours);
+  const oursTrans = bindings.named(TRANS, CARRIES_TEXT).has(TRANS);
+  for (const entry of tagged) {
+    if (!entry.carries) continue;
+    const name = code.slice(entry.tagStart, entry.tagEnd);
+    const known = entry.jsx ? oursTrans : (bindings.ours(name, entry.tagStart) ?? given.has(name));
+    if (!known) delete entry.carries;
+  }
+
   const renamed = bindings.renamed(options.renamed);
   const missed: MissedCall[] = [];
   for (const candidate of candidates) {
@@ -264,7 +278,9 @@ export function analyzeScript(
   if (scoped.scopes.length > 0) analysis.scopes = scoped.scopes;
   if (adapterImport !== undefined) analysis.adapterImport = adapterImport;
   if (appImported) analysis.appImported = true;
-  return { analysis, renamed: [...renamed], scoped: scoped.named };
+  // what a script declares at its top is what its markup reads
+  const handed = [...names].filter((name) => bindings.ours(name));
+  return { analysis, renamed: [...renamed], scoped: scoped.named, ours: handed };
 }
 
 // the adapters whose hooks fall back to verbaly/app's instance; a server entry takes one passed in
@@ -282,6 +298,8 @@ function loadsAtRuntime(node: Kinds & { specifiers?: Kinds[] }): boolean {
 export const OTHER_I18N =
   /^(?:i18next|react-i18next|next-i18next|next-intl|use-intl|next-translate|vue-i18n|ttag|@tolgee\/[\w-]+|@lingui\/[\w-]+)(?:\/.*)?$/;
 const TRANS = 'Trans';
+// the <Trans> that reads the text its call carries: only jsx is written back with one
+const CARRIES_TEXT = /^@verbaly\/(?:react|next)(?:\/|$)/;
 
 // what hands out verbaly's t: the core and every adapter; isAppModule covers the project's
 export const VERBALY_SOURCE = /^(?:verbaly|@verbaly\/[\w-]+(?:\/[\w-]+)*)$/;
@@ -353,10 +371,10 @@ class Bindings {
   }
 
   // what the file calls an export of verbaly: its own name, or the one it was imported as
-  named(exported: string): Set<string> {
+  named(exported: string, from = VERBALY_SOURCE): Set<string> {
     const out = new Set<string>();
     for (const [local, { source, imported }] of this.imports) {
-      if (imported === exported && VERBALY_SOURCE.test(source)) out.add(local);
+      if (imported === exported && from.test(source)) out.add(local);
     }
     return out;
   }
@@ -385,6 +403,32 @@ class Bindings {
       theirs = this.other(identifierName(read));
     }
     return theirs;
+  }
+
+  // whether the t there (at the top with no place) is verbaly's: undefined where no line here says
+  ours(name: string, at?: number): boolean | undefined {
+    // $t reads the store t holds
+    const read = name.replace(/^\$/, '');
+    const found = this.imports.get(read);
+    let answer = found && isAppModule(found.source) && found.imported === 't';
+    let reach = Infinity;
+    const nearer = (bound: string, scope: AstNode): boolean => {
+      const holds =
+        at === undefined ? scope.type === 'Program' : at >= scope.start && at < scope.end;
+      if (bound !== read || !holds) return false;
+      if (scope.end - scope.start >= reach) return false;
+      reach = scope.end - scope.start;
+      return true;
+    };
+    for (const { name: bound, init, scope } of this.declared) {
+      if (nearer(bound, scope)) answer = this.handsOutT(init);
+    }
+    for (const { name: bound, init, scope } of this.destructured) {
+      if (nearer(bound, scope)) answer = this.carriesT(init);
+    }
+    // a parameter is whatever its caller passes: a wrapper may take a key and its values alone
+    for (const { name: bound, scope } of this.params) if (nearer(bound, scope)) answer = false;
+    return answer;
   }
 
   renamed(seed: readonly string[] = []): Set<string> {
@@ -523,7 +567,7 @@ function handleTrans(
     (a): a is NodeOf<'JSXAttribute'> => a.type === 'JSXAttribute' && a.name.name === 'id',
   );
   const children: AstNode[] | undefined = node.children;
-  const push = (key: string, built: BuiltTrans) =>
+  const push = (key: string, built: BuiltTrans, carries?: true) =>
     tagged.push({
       key,
       message: built.text,
@@ -539,6 +583,7 @@ function handleTrans(
         components: built.components,
         ...(listKey && { keep: code.slice(listKey.start, listKey.end) }),
       },
+      ...(carries && { carries }),
     });
 
   if (idAttr) {
@@ -563,7 +608,7 @@ function handleTrans(
   if (!built.text.trim()) return;
   if (attrs.length > 0) return skip('props'); // hand-written props → don't guess
 
-  push(stableKey(built.text), built);
+  push(stableKey(built.text), built, true);
 }
 
 // t.id('key')`…` → explicit readable key

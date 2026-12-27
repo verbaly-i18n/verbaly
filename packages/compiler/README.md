@@ -125,6 +125,8 @@ A message keeps its text in exactly one place, and that place is where you edit 
 
 **The code wins over the catalog for the texts it writes.** `extract`, the dev servers and the build all use the text in the code, so a hand edit of one in the source catalog is replaced, and Verbaly tells you and points at the line where the text lives. `extract` prints one line per text that followed the code, with the text it had before: an edit you made in the code reads as a change, and one made in the catalog shows exactly what it undid. Every command that reads a source text reads that same one, the text that ships: `check`, `status`, `review`, `translate`, `export`, `import`, Studio and the MCP server.
 
+**In a build, the text goes with its call.** `` t`Save` `` ships as `t("FQn1YfJB", 0, "Save")`, so a screen downloads the texts it shows and not the whole source catalog. The full catalog is still built, in a file of its own, and the page loads it only when a key it does not have is asked for. This covers the generated keys: a `t.id` or a `t('key')` may also be asked for by a key made at run time, so those stay in the first load.
+
 **Keys first** is the third row: the text lives only in the catalog, and a literal `t('settings.save')` counts as a use, so `--prune` keeps it. When a key comes from data instead of a literal, declare the keys with `defineKeys`, so the compiler sees them and TypeScript checks them where you write them:
 
 ```ts

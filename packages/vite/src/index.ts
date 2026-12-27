@@ -50,9 +50,11 @@ const table = <T>(from?: Record<string, T>): Record<string, T> =>
 export type { VerbalyConfig } from '@verbaly/compiler';
 export type ViteVerbalyOptions = PluginOptions;
 
+// what the generated module imports: each language, and the formats no message used
+const APP_PARTS = LOCALE_IMPORT.slice(0, LOCALE_IMPORT.indexOf('locale/'));
 // built from the constant, so the NUL that marks a resolved virtual id never sits in the source
 const VIRTUAL_ID_FILTER = new RegExp(
-  `^(?:${RESOLVED_VIRTUAL_ID.slice(1)}(?:/|$)|${APP_ID}$|${LOCALE_IMPORT})`,
+  `^(?:${RESOLVED_VIRTUAL_ID.slice(1)}(?:/|$)|${APP_ID}$|${APP_PARTS})`,
 );
 const RESOLVED_ID_FILTER = new RegExp(`^${RESOLVED_VIRTUAL_ID}(?:/|$)`);
 const ANY_RESOLVED_ID = new RegExp(`^${RESOLVED_VIRTUAL_ID.charAt(0)}`);
@@ -249,9 +251,12 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
     load: {
       filter: { id: RESOLVED_ID_FILTER },
       handler(id, options) {
-        // a client build's pages carry their slices; dev and the server render have none to read
-        const lazySource = isBuild && !options?.ssr;
-        return loadVirtualModule(id, cfg, catalogs, { lazySource, hot: !isBuild && !options?.ssr });
+        const target = options?.ssr ? 'server' : isBuild ? 'browser' : undefined;
+        return loadVirtualModule(id, cfg, catalogs, {
+          target,
+          hot: !target,
+          registry: target === 'browser' ? scan : undefined,
+        });
       },
     },
 
@@ -259,9 +264,11 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
       filter: {
         id: { include: [SOURCE_FILE_RE, /\.vue\?/], exclude: [/node_modules/, ANY_RESOLVED_ID] },
       },
-      handler(code, id) {
+      handler(code, id, options) {
         if (!isTransformTarget(id) || !included(id)) return undefined;
-        const { messages, result } = transformSource(code, id, registry, scan);
+        // a page takes its texts with the code that shows them; a slice already brings them all
+        const carry = isBuild && !options?.ssr && !cfg.render.inlineCatalog;
+        const { messages, result } = transformSource(code, id, registry, scan, { carry });
 
         if (!isBuild) take(messages);
         return result ?? undefined;

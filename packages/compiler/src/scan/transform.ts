@@ -2,12 +2,19 @@ import MagicString from 'magic-string';
 import type { Analysis } from './analyze';
 import { analyzeFile } from './sfc';
 import { APP_ID } from '../util/ids';
-import { singleQuoted } from '../util/text';
+import { markupText, scriptText, singleQuoted } from '../util/text';
 import { warnParseError } from '../util/warn';
 
 export interface TransformResult {
   code: string;
   map: ReturnType<MagicString['generateMap']>;
+}
+
+export interface TransformOptions {
+  // load verbaly/app where an adapter is imported, for a bundler that generates it
+  appImport?: boolean;
+  // write each text into its call, for a page whose catalog leaves it out
+  carry?: boolean;
 }
 
 function quote(text: string, single: boolean | undefined): string {
@@ -18,8 +25,7 @@ export function transformCode(
   code: string,
   file: string,
   analysis?: Analysis,
-  // appImport: load verbaly/app where an adapter is imported, for a bundler that generates it
-  options: { appImport?: boolean } = {},
+  options: TransformOptions = {},
 ): TransformResult | null {
   const own = analysis ?? analyzeFile(code, file);
   if (!analysis && own.parseError) warnParseError(file, own.parseError);
@@ -31,6 +37,7 @@ export function transformCode(
   // on the import's own line: every line after it keeps its number
   if (appAt !== undefined) s.appendLeft(appAt, `import '${APP_ID}'; `);
   for (const msg of tagged) {
+    const carries = options.carry && msg.carries;
     const seen = new Set<string>();
     const entries = msg.params.filter((p) => !seen.has(p.name) && seen.add(p.name));
     const pairs = entries
@@ -48,12 +55,16 @@ export function transformCode(
       const quoted = JSON.stringify(msg.key);
       const id = quoted === `"${msg.key}"` ? quoted : `{${quoted}}`;
       const keep = msg.jsx.keep ? `${msg.jsx.keep} ` : '';
-      s.overwrite(msg.start, msg.end, `<${msg.jsx.name} ${keep}id=${id}${values}${components} />`);
+      const text = carries ? ` text={${scriptText(msg.message)}}` : '';
+      const props = `${keep}id=${id}${text}${values}${components}`;
+      s.overwrite(msg.start, msg.end, `<${msg.jsx.name} ${props} />`);
       continue;
     }
 
     const tagSource = code.slice(msg.tagStart, msg.tagEnd);
-    const args = entries.length ? `, { ${pairs} }` : '';
+    const text = carries && (msg.singleQuote ? markupText : scriptText)(msg.message);
+    const values = entries.length ? `, { ${pairs} }` : text ? ', 0' : '';
+    const args = values + (text ? `, ${text}` : '');
     s.overwrite(msg.start, msg.end, `${tagSource}(${quote(msg.key, msg.singleQuote)}${args})`);
   }
   return { code: s.toString(), map: s.generateMap({ hires: true }) };

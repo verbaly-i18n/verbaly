@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 
 const v = createVerbaly({
   locale: 'es',

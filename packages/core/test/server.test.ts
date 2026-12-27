@@ -2,7 +2,7 @@
 import { describe, expect, it } from 'vitest';
 import { bindDom } from '../src/dom';
 import { attachDevtools } from '../src/devtools';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import {
   localeFromPath,
   localePath,

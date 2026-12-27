@@ -1,7 +1,8 @@
 import { existsSync, mkdtempSync, readFileSync } from 'node:fs';
 import { tmpdir } from 'node:os';
 import { join } from 'node:path';
-import { describe, expect, it } from 'vitest';
+import { sharedCatalog } from 'verbaly';
+import { describe, expect, it, vi } from 'vitest';
 import {
   generateDts,
   generateLocaleModule,
@@ -512,7 +513,7 @@ describe('the inline slice in the generated module', () => {
   });
 
   it('loads the source catalog only when a miss asks, where every page carries its slice', () => {
-    const out = generateRuntimeModule(cfg, { inlineCatalog: true, lazySource: true });
+    const out = generateRuntimeModule(cfg, { inlineCatalog: true, target: 'browser' });
     expect(out).not.toContain('import source');
     expect(out).toContain(`"en": () => import('@verbaly/app/locale/en')`);
     expect(out).toContain('messages: page ? page.slices : undefined');
@@ -522,7 +523,7 @@ describe('the inline slice in the generated module', () => {
   });
 
   it('keeps the source catalog whole where pages carry no slice to stand in for it', () => {
-    expect(generateRuntimeModule(cfg, { lazySource: true })).toContain('import source from');
+    expect(generateRuntimeModule(cfg, { target: 'browser' })).toContain('import source from');
   });
 
   it('lets a caller override the locale, which is what SSR does every request', () => {
@@ -619,5 +620,56 @@ describe('the address in the generated module', () => {
     expect(out).not.toContain(
       'v.setLocale(readPath({ supported: locales, path }) ?? sourceLocale)',
     );
+  });
+});
+
+describe('the switch a project ships', () => {
+  const made = (routing: 'no-prefix' | 'prefix-all'): string =>
+    generateRuntimeModule(resolveConfig({ sourceLocale: 'en', locales: ['en', 'es'], routing }));
+
+  it('has no half that writes addresses where none carries a language', () => {
+    expect(made('no-prefix')).toContain('switchInPlace as runSwitch');
+    expect(made('no-prefix')).toContain('runSwitch(instance, locale, options)');
+    expect(made('prefix-all')).toContain('switchLocale as runSwitch');
+    expect(made('prefix-all')).toContain('{ supported: locales, sourceLocale, routing,');
+  });
+});
+
+describe('the module of a server', () => {
+  const code = generateRuntimeModule(resolveConfig({ sourceLocale: 'en', locales: ['en', 'es'] }), {
+    target: 'server',
+  });
+  type Load = () => Promise<{ default: object }>;
+  const once = new Function(
+    'sharedCatalog',
+    `${/function once[\s\S]*?\n\}/.exec(code)![0]}\nreturn once;`,
+  )(sharedCatalog) as (load: Load) => Load;
+
+  it('reads each catalog once for every request', async () => {
+    const load = vi.fn(() => Promise.resolve({ default: { nav: { home: 'Inicio' } } }));
+    const read = once(load);
+    const [first, second] = [await read(), await read()];
+    expect(load).toHaveBeenCalledTimes(1);
+    expect(second.default).toBe(first.default);
+    expect(first.default).toEqual({ 'nav.home': 'Inicio' });
+  });
+
+  it('asks again after a load that failed', async () => {
+    const load = vi
+      .fn<Load>()
+      .mockRejectedValueOnce(new Error('gone'))
+      .mockResolvedValue({ default: { a: 'A' } });
+    const read = once(load);
+    await expect(read()).rejects.toThrow('gone');
+    expect((await read()).default).toEqual({ a: 'A' });
+  });
+
+  // React refuses an object with no prototype as a prop, and that is where Next sends this one
+  it('hands loadMessages the catalog as it is written, never the one instances share', () => {
+    expect(code).toContain('if (locale === "en") return source;');
+    expect(code).toContain('return loader ? (await loader()).default : {};');
+    expect(code).toMatch(/hasOwnProperty\.call\(localeLoaders, locale\)/);
+    expect(code).toContain('messages: { ["en"]: read }');
+    expect(code).toContain('loaders: readers,');
   });
 });

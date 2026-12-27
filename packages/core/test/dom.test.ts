@@ -2,7 +2,7 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
 import { bindDom, inlineMessages } from '../src/dom';
 import { normalizeLink, safeAttribute, safeHref } from '../src/safe';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import { persistLocale } from '../src/locale';
 
 const tick = () => new Promise((resolve) => setTimeout(resolve, 0));
@@ -93,7 +93,7 @@ describe('bindDom', () => {
     // a fresh module: the warn set is module-level, and the test above already said it once
     vi.resetModules();
     const fresh = await import('../src/dom');
-    const { createVerbaly: create } = await import('../src/instance');
+    const { createVerbaly: create } = await import('../src/verbaly');
     const v = create({ locale: 'es', messages: { es: { home: { title: 'Hola' } } } });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     // an attribute built at runtime: one broken JSON per count would be one entry per count

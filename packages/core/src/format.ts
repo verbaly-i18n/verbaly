@@ -1,16 +1,21 @@
-import { dateTimeFormat, listFormat, numberFormat, pluralRules } from './intl';
+import { dateTimeFormat, numberFormat, pluralRules } from './intl';
 import type { MessageNode, ParamNode } from './parse';
 import type { Formatter, Params } from './types';
 import { warnOnce } from './warn';
 
+// how a named format writes its value: a group of them is a file of its own, and ships on its own
+export type Format = (value: unknown, node: ParamNode, ctx: Place) => string;
+export type Formats = Record<string, Format>;
+
 // what a value outside a message has too: a tagged template names no key
-interface Place {
-  key?: string;
+export interface Place {
+  locale: string;
+  formats: Formats;
   timeZone?: string;
+  key?: string;
 }
 
 interface FormatContext extends Place {
-  locale: string;
   params: Params | undefined;
   formatters: Record<string, Formatter>;
   hashValue?: unknown;
@@ -20,7 +25,7 @@ export function formatNodes(nodes: MessageNode[], ctx: FormatContext): string {
   let out = '';
   for (const node of nodes) {
     if (node.kind === 'text') out += node.value;
-    else if (node.kind === 'hash') out += autoFormat(ctx.hashValue, ctx.locale, ctx);
+    else if (node.kind === 'hash') out += autoFormat(ctx.hashValue, ctx);
     else out += formatParam(node, ctx);
   }
   return out;
@@ -51,7 +56,7 @@ function formatParam(node: ParamNode, ctx: FormatContext): string {
     return formatNodes(chosen, { ...ctx, hashValue: shifted });
   }
   if (node.format) return applyFormat(value, node, ctx);
-  return autoFormat(value, ctx.locale, ctx);
+  return autoFormat(value, ctx);
 }
 
 // the door a value passes before anything coerces it: a param, or a tagged template's ${…}
@@ -69,17 +74,16 @@ export function usable(value: unknown, ctx?: Place): unknown {
 }
 
 // the type of the offending value, never the value: the dedupe set must stay bounded
-function describe(value: unknown): string {
+export function describe(value: unknown): string {
   if (value instanceof Date) return Number.isNaN(value.getTime()) ? 'an invalid Date' : 'a Date';
   // each is its own name: NaN is typeof number, and "a number as a number" would say nothing
   if (value === null || value === undefined || Number.isNaN(value)) return String(value);
   if (Array.isArray(value)) return 'an array';
-  const type = typeof value;
-  return type === 'object' ? 'an object' : `a ${type}`;
+  return typeof value === 'object' ? 'an object' : `a ${typeof value}`;
 }
 
 // Intl formats a bigint with every digit, where Number() would round the last ones
-function isCount(value: unknown): value is number | bigint {
+export function isCount(value: unknown): value is number | bigint {
   return typeof value === 'number' || typeof value === 'bigint';
 }
 
@@ -102,154 +106,69 @@ function pickVariant(
         // PluralRules throws on a bigint
         caseOf(
           variants,
-          pluralRules(locale, ordinal ? 'ordinal' : 'cardinal').select(Number(shifted)),
+          pluralRules(locale, ordinal ? 'o' : '', () => ({
+            type: ordinal ? 'ordinal' : 'cardinal',
+          })).select(Number(shifted)),
         ))
       : caseOf(variants, raw)) ?? caseOf(variants, 'other')
   );
 }
 
-const NUMERIC = /^(number|integer|percent|currency|unit)$/;
+// a format that cannot write its value degrades to plain text: with a warn, never in silence
+export function degrade(value: unknown, node: ParamNode, ctx: Place, problem: string): string {
+  warnOnce(`{${node.name}:${node.format}}${where(ctx)} ${problem}`);
+  return String(value);
+}
+
+// a style it cannot read still renders the value, and says which style was dropped
+export function warnStyle(node: ParamNode, ctx: Place): void {
+  degrade('', node, ctx, `does not know the style "${node.arg}"`);
+}
 
 function applyFormat(value: unknown, node: ParamNode, ctx: FormatContext): string {
   const { name, arg } = node;
   const format = node.format!;
+  const { locale, key, timeZone } = ctx;
   const custom = ctx.formatters[format];
-  if (custom)
-    return custom(value, ctx.locale, arg, { param: name, key: ctx.key, timeZone: ctx.timeZone });
-
-  const { locale } = ctx;
-  // the space stands for no argument, so {d:time} and a wrong {d:time/} never share a formatter
-  const id = format + (arg ?? ' ');
-  // what arrived, kept because the numeric guard below replaces value with the parsed number
-  const raw = value;
-  // a format missing its argument degrades like an invalid one: with a warn, never in silence
-  const degrade = (problem: string): string => {
-    warnOnce(`{${name}:${format}}${where(ctx)} ${problem}`);
-    return String(raw);
-  };
-  const warnStyle = (): void =>
-    warnOnce(`{${name}:${format}}${where(ctx)} does not know the style "${arg}"`);
-  // what a number is gets decided once: Intl prints NaN instead of throwing, and Number(null) is 0
-  if (NUMERIC.test(format)) {
-    const n = value === null || value === '' ? NaN : Number(value);
-    if (Number.isNaN(n)) return degrade(`cannot format ${describe(value)} as a number`);
-    if (!isCount(value)) value = n;
-  }
-
-  switch (format) {
-    case 'number':
-      // a style it cannot read still renders the number, and says which style was dropped
-      if (arg) warnStyle();
-      return numberFormat(locale).format(value as number);
-    case 'integer':
-      return numberFormat(locale, id, { maximumFractionDigits: 0 }).format(value as number);
-    case 'percent':
-      return numberFormat(locale, id, { style: 'percent' }).format(value as number);
-    case 'currency':
-      if (!arg) return degrade('needs an argument like /USD');
-      try {
-        return numberFormat(locale, id, { style: 'currency', currency: arg }).format(
-          value as number,
-        );
-      } catch {
-        return degrade(`does not know the currency "${arg}"`);
-      }
-    case 'date':
-    case 'time': {
-      const text = writeDate(value, locale, ctx, format, arg);
-      if (text) return text;
-      // a style it cannot read still renders the date, as a number does
-      const plain = writeDate(value, locale, ctx, format);
-      if (plain) warnStyle();
-      return plain ?? degrade(`cannot format ${describe(value)}`);
-    }
-    case 'list': {
-      if (!Array.isArray(value)) return degrade('needs an array');
-      const type = arg === 'or' ? 'disjunction' : arg === 'unit' ? 'unit' : 'conjunction';
-      return listFormat(locale, type).format(value.map((item) => autoFormat(item, locale, ctx)));
-    }
-    case 'unit':
-      if (!arg) return degrade('needs an argument like /kilometer');
-      try {
-        return numberFormat(locale, id, { style: 'unit', unit: arg }).format(value as number);
-      } catch {
-        return degrade(`does not know the unit "${arg}"`);
-      }
+  if (custom) return custom(value, locale, arg, { param: name, key, timeZone });
+  const named = ctx.formats[format];
+  if (named) return named(value, node, ctx);
+  return degrade(
+    value,
+    node,
+    ctx,
     // known but not loaded reads nothing like unknown, and the fix is not the reader's to guess
-    case 'relative':
-      return degrade('is not loaded: the compiler wires it when a catalog message uses it');
-    default:
-      return degrade('is not a format verbaly knows');
-  }
+    format === 'relative'
+      ? 'is not loaded: pass relativeFormatter in formatters'
+      : 'is not a format verbaly knows',
+  );
 }
 
-export function autoFormat(value: unknown, locale: string, ctx?: Place): string {
+export function autoFormat(value: unknown, ctx: Place): string {
+  // most values are text already
+  if (typeof value === 'string') return value;
   if (value === null || value === undefined) return '';
   // an invalid Date makes Intl throw and NaN makes it print "NaN": one degradation, one report
   if (Number.isNaN(value instanceof Date ? value.getTime() : value)) {
     warnOnce(`${describe(value)}${where(ctx)} renders as plain text`);
     return String(value);
   }
-  if (isCount(value)) return numberFormat(locale).format(value);
-  if (value instanceof Date) return writeDate(value, locale, ctx, 'date')!;
+  if (isCount(value)) return numberFormat(ctx.locale).format(value);
+  // the name dates.ts gives this same date, so the two share one formatter
+  if (value instanceof Date) {
+    const { timeZone } = ctx;
+    return dateTimeFormat(ctx.locale, 'date ' + (timeZone ?? ''), () => ({ timeZone })).format(
+      value,
+    );
+  }
   const text = String(value);
-  if (typeof value === 'object') {
-    // Temporal by its tag, which a polyfill writes too: a month or a duration is no date
-    const kind = Object.prototype.toString.call(value);
-    if (/Temporal\.(?!.*(Month|Dur))/.test(kind))
-      return writeDate(value, locale, ctx, /nT/.test(kind) ? 'time' : 'date') ?? text;
-    // an element, a promise or any object with no text of its own: nobody meant to show that
-    if (/^\[object /.test(text)) warnOnce(`${describe(value)}${where(ctx)} renders as plain text`);
+  // Temporal by its tag, which a polyfill writes too: a month or a duration is no date
+  const kind = Object.prototype.toString.call(value);
+  if (/Temporal\.(?!.*(Month|Dur))/.test(kind)) {
+    const format = /nT/.test(kind) ? 'time' : 'date';
+    return ctx.formats[format]!(value, { name: '', format } as ParamNode, ctx);
   }
+  // an element, a promise or any object with no text of its own: nobody meant to show that
+  if (/^\[object /.test(text)) warnOnce(`${describe(value)}${where(ctx)} renders as plain text`);
   return text;
-}
-
-// a day, a clock, an offset and a zone: the parts an ISO text and a Temporal object write
-const ISO = /^(\d{4}-\d\d-\d\d)?[T ]?(\d\d:[\d:.]+)?(Z|[+-][\d:]+)?(?:\[([^=\]]+)])?(\[.*)?$/;
-
-// a date, or its clock, as text: undefined where the value holds none, or the style is unknown
-function writeDate(
-  value: unknown,
-  locale: string,
-  ctx: Place | undefined,
-  format: string,
-  style?: string,
-): string | undefined {
-  const clock = format === 'time';
-  let timeZone = ctx?.timeZone;
-  let at = value;
-  try {
-    if (typeof value !== 'number' && !(value instanceof Date)) {
-      const text = String(value);
-      const parts = ISO.exec(text);
-      if (parts) {
-        const [, day, time, offset, own] = parts;
-        if (!(clock ? time : day)) return;
-        at = Date.parse(
-          offset ? text.split('[')[0]! : `${day ?? '1970-01-01'}T${time ?? '00:00'}Z`,
-        );
-        // with no offset it is what a calendar or a clock shows, the same one for whoever reads it
-        timeZone = offset ? (own ?? timeZone) : 'UTC';
-        // and these two styles would name a zone it never had
-        if (!offset && clock && /^(long|full)$/.test(style!)) style = 'medium';
-      } else if (typeof value === 'string') {
-        at = Date.parse(text);
-        // Date reads it in the zone it names, a month alone in UTC and any other in the device's
-        if (!/[A-Z]{3}|:[\d.]+ ?[+-]/.test(text))
-          timeZone = /^\d{4}-\d\d$/.test(text) ? 'UTC' : undefined;
-      }
-    }
-    // the instant of a Date, and of the date object of a library: null and a list have none
-    at = (at as object | null)?.valueOf();
-    if (typeof at !== 'number') return;
-    return dateTimeFormat(
-      locale,
-      format + (style ?? ' ') + (timeZone ?? ''),
-      (clock
-        ? { timeStyle: style ?? 'short', timeZone }
-        : { dateStyle: style, timeZone }) as Intl.DateTimeFormatOptions,
-    ).format(at);
-  } catch {
-    return;
-  }
 }

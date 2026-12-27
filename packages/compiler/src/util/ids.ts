@@ -3,6 +3,7 @@ export const VIRTUAL_ID = 'virtual:verbaly';
 export const APP_ID = 'verbaly/app';
 // how the module imports a language: no URI scheme for webpack, nothing a verbaly alias swallows
 export const LOCALE_IMPORT = '@verbaly/app/locale/';
+export const FORMATS_IMPORT = '@verbaly/app/formats';
 
 // the project's module under either name: what the analyzer and every resolver recognize
 export function isAppModule(source: string): boolean {

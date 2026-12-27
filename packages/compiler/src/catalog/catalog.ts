@@ -249,6 +249,20 @@ export function needsIcu(catalogs: Catalogs): boolean {
 // relative time is the one format heavy enough to be worth shipping only where it is written
 const RELATIVE_ARG = /\{[^{}]*:\s*relative\b/;
 
+// the groups of formats core exports, by the name each is written with: natively, and in ICU
+const FORMAT_GROUPS: [group: string, written: RegExp][] = [
+  ['numberFormats', /\{[^{}|]*(?::\s*(?:number|integer|percent|currency|unit)|,\s*number)\b/],
+  ['dateFormats', /\{[^{}|]*[:,]\s*(?:date|time)\b/],
+  ['listFormats', /\{[^{}|]*:\s*list\b/],
+];
+
+// what a page carries from the start: a format in a text that comes later is brought by itself
+export function formatGroups(catalogs: Catalogs): string[] {
+  return FORMAT_GROUPS.filter(([, written]) => someMessage(catalogs, written)).map(
+    ([name]) => name,
+  );
+}
+
 export function needsRelative(catalogs: Catalogs): boolean {
   return someMessage(catalogs, RELATIVE_ARG);
 }

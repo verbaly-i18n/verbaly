@@ -7,7 +7,8 @@ import { afterAll, afterEach, beforeEach, describe, expect, it, vi } from 'vites
 import { bindDom, createVerbaly, localePath, resolveLocale, type Verbaly } from 'verbaly';
 import { clientCatalogs } from '../src/emit/bundle';
 import { loadCatalogs } from '../src/catalog/catalog';
-import { generateLocaleModule, generateRuntimeModule, HOT_MESSAGES } from '../src/emit/codegen';
+import { generateLocaleModule, HOT_MESSAGES } from '../src/emit/codegen';
+import { clientModules } from '../src/emit/plugin';
 import { resolveConfig, type ResolvedConfig, type VerbalyConfig } from '../src/config/config';
 import { renderSite } from '../src/emit/site';
 
@@ -165,13 +166,24 @@ interface VirtualModule {
 }
 
 const CHANGELOG = {
-  en: { title: 'Documentation', 'rel.v1': 'First release', 'nav.more': 'More' },
-  es: { title: 'Documentación', 'rel.v1': 'Primera versión', 'nav.more': 'Más' },
+  en: {
+    title: 'Documentation',
+    'rel.v1': 'First release',
+    'rel.when': 'Out on {d:date/long}',
+    'nav.more': 'More',
+  },
+  es: {
+    title: 'Documentación',
+    'rel.v1': 'Primera versión',
+    'rel.when': 'Sale el {d:date/long}',
+    'nav.more': 'Más',
+  },
 };
 const CHANGELOG_PAGE =
   '<html lang="en"><head><title>Changelog</title></head><body>' +
   '<h1 data-verbaly="title">Documentation</h1>' +
-  '<p data-verbaly="rel.v1">First release</p></body></html>';
+  '<p data-verbaly="rel.v1">First release</p>' +
+  '<time data-verbaly="rel.when" data-verbaly-args=\'{"d":"2026-01-02"}\'></time></body></html>';
 
 // the page as a browser opens it, head included, before the module that reads it runs
 function open(html: string, path: string): void {
@@ -192,7 +204,7 @@ const evaluated = (): string[] => (globalThis as { verbalyLoaded?: string[] }).v
 
 async function astroSite(
   config: VerbalyConfig = {},
-  landing?: { file: string[]; path: string; lazySource?: boolean },
+  landing?: { file: string[]; path: string; target?: 'browser' },
 ): Promise<{ read: typeof read; mod: VirtualModule }> {
   const site = mkdtempSync(join(tmpdir(), 'verbaly-swap-'));
   sites.push(site);
@@ -215,14 +227,14 @@ async function astroSite(
   if (landing) open(readSite(...landing.file), landing.path);
   return {
     read: readSite,
-    mod: await runModule<VirtualModule>(cfg, landing?.lazySource),
+    mod: await runModule<VirtualModule>(cfg, landing?.target),
   };
 }
 
 // what the vite plugin serves as verbaly/app, its locale modules as files, run in this document
 async function runModule<M>(
   cfg: ResolvedConfig,
-  lazySource = false,
+  target?: 'browser',
   hot = false,
   // runs at the top of every translated module
   top = '',
@@ -237,12 +249,15 @@ async function runModule<M>(
     const code = first + mark + generateLocaleModule(client[locale] ?? {});
     writeFileSync(join(out, `${locale}.js`), code);
   }
-  const code = generateRuntimeModule(cfg, {
+  // the one door to what a browser gets, so the formats a page carries are decided as in a build
+  const modules = clientModules(cfg, loadCatalogs(cfg), {
     localeImport: (locale) => `./${locale}.js`,
-    inlineCatalog: cfg.render.inlineCatalog === true,
-    lazySource,
+    formatsImport: './formats.js',
+    target,
     hot,
   });
+  const code = modules.runtime();
+  writeFileSync(join(out, 'formats.js'), modules.formats());
   writeFileSync(join(out, 'index.js'), code);
   // bundled as a browser gets it, lazy locales included
   const bundle = await build({
@@ -283,7 +298,12 @@ describe('a visitor who comes back to an app that keeps one address', () => {
     for (const [locale, catalog] of Object.entries(CATALOGS)) {
       writeFileSync(join(root, 'locales', `${locale}.json`), JSON.stringify(catalog));
     }
-    return runModule<VirtualModule>(resolveConfig({ root, sourceLocale: 'en' }), false, false, top);
+    return runModule<VirtualModule>(
+      resolveConfig({ root, sourceLocale: 'en' }),
+      undefined,
+      false,
+      top,
+    );
   }
   const loaded = () => (globalThis as { verbalyLoaded?: string[] }).verbalyLoaded;
 
@@ -494,8 +514,8 @@ describe('a visitor who opens a page of the mirror that carries no slice', () =>
 
 // a client build whose pages carry their slices: the source catalog is a loader like the rest
 describe('a site whose every page carries what it shows', () => {
-  const lazy = (file: string[], path: string) =>
-    astroSite({ render: { inlineCatalog: true } }, { file, path, lazySource: true });
+  const lazy = (file: string[], path: string, config: VerbalyConfig = {}) =>
+    astroSite({ render: { inlineCatalog: true }, ...config }, { file, path, target: 'browser' });
 
   it('paints a translated page in its language and never runs a catalog', async () => {
     const { mod } = await lazy(['es', 'index.html'], '/es/');
@@ -513,6 +533,18 @@ describe('a site whose every page carries what it shows', () => {
     await settle();
     expect(shown('p')).toBe('First release');
     expect(evaluated()).toEqual([]);
+    unbind();
+  });
+
+  it('writes a date as the page has it, also in a group the bundle left out', async () => {
+    const { mod } = await lazy(['es', 'index.html'], '/es/', { bundle: { exclude: ['rel'] } });
+    const written = shown('time');
+    expect(written).toBe('Sale el 2 de enero de 2026');
+    // at once: a text that waited for its format would show the raw date in between
+    const unbind = bindDom(mod.verbaly, { root: document });
+    expect(shown('time')).toBe(written);
+    await settle();
+    expect(shown('time')).toBe(written);
     unbind();
   });
 
@@ -564,7 +596,7 @@ async function projectModule(
     writeFileSync(join(site, 'locales', `${locale}.json`), JSON.stringify(catalog));
   }
   const cfg = resolveConfig({ root: site, sourceLocale: 'en', routing, render });
-  return runModule<ProjectModule>(cfg, false, hot);
+  return runModule<ProjectModule>(cfg, undefined, hot);
 }
 
 describe('a language control in a framework that builds the page instance itself', () => {

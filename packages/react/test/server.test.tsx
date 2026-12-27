@@ -34,6 +34,16 @@ describe('@verbaly/react/server, the entry a Server Component imports', () => {
 
 describe('a hook rendered on a server with no provider above it', () => {
   // Proved able to fail by dropping the document guard: the server rendered the app's language.
+  it('reads the text a build writes beside the id, unless a catalog has the message', () => {
+    // what the compiler makes of <Trans>Hi <b>{name}</b></Trans>
+    const compiled = { id: 'k', text: 'Hi <b>{name}</b>', values: { name: 'Ana' } };
+    const paint = (instance: ReturnType<typeof createVerbaly>): string =>
+      renderToStaticMarkup(renderTrans(instance, compiled));
+    expect(paint(createVerbaly({ locale: 'en' }))).toBe('Hi <b>Ana</b>');
+    const es = { k: 'Hola <b>{name}</b>' };
+    expect(paint(createVerbaly({ locale: 'es', messages: { es } }))).toBe('Hola <b>Ana</b>');
+  });
+
   it('never reads the app instance, which belongs to no request', () => {
     const APP = Symbol.for('verbaly.app');
     (globalThis as Record<symbol, unknown>)[APP] = makeInstance();

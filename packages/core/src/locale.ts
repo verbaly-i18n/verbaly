@@ -21,13 +21,7 @@ export const LOCALE_STORAGE_KEY = 'verbaly-locale';
 
 // zh-Hant-TW → [zh-Hant-TW, zh-Hant, zh]
 export function narrowLocales(lang: string): string[] {
-  const out: string[] = [];
-  const parts = lang.split('-');
-  while (parts.length > 0) {
-    out.push(parts.join('-'));
-    parts.pop();
-  }
-  return out;
+  return lang.split('-').map((_, i, parts) => parts.slice(0, parts.length - i).join('-'));
 }
 
 // fallback tables for engines without Intl.Locale getTextInfo (Firefox)
@@ -57,7 +51,7 @@ export function localeDirection(locale: string): 'ltr' | 'rtl' {
 // localized language name for locale switchers; defaults to the endonym
 export function localeName(locale: string, displayIn: string = locale): string {
   try {
-    return displayNames(displayIn).of(locale) ?? locale;
+    return displayNames(displayIn, '', () => ({ type: 'language' })).of(locale) ?? locale;
   } catch {
     return locale; // unknown tag or missing Intl data: the code beats a crash
   }
@@ -355,34 +349,45 @@ const YEAR = 31536000;
 // what each instance was last asked for: a slower catalog must not undo a later choice
 const asked = new WeakMap<object, string>();
 
-// the whole switch, both modes: the url decides which half runs, never the caller
-export async function switchLocale(
-  instance: Pick<Verbaly, 'loadLocale' | 'setLocale'> & Partial<Pick<Verbaly, 'locales'>>,
+type Switched = Pick<Verbaly, 'loadLocale' | 'setLocale'>;
+
+// where no address carries a language: the page stays, and its texts change once they are here
+export async function switchInPlace(
+  instance: Switched,
   locale: string,
   options: SwitchLocaleOptions = {},
 ): Promise<void> {
-  const { cookie = LOCALE_STORAGE_KEY, maxAge = YEAR, routing = 'no-prefix' } = options;
-  // one name for one choice: naming the cookie names the storage too, or the two drift in silence
-  const storageKey = options.storageKey ?? (cookie || LOCALE_STORAGE_KEY);
-  // absent means the caller never asked for url behavior, as every caller before this one did
-  const inPlace = routing === 'no-prefix';
+  asked.set(instance, locale);
+  if (!options.now) await instance.loadLocale(locale);
+  if (asked.get(instance) !== locale) return;
+  instance.setLocale(locale);
+  keepChoice(locale, options);
+}
 
-  // the destination document is already in the target language, so its catalog is not this page's
-  if (inPlace) {
-    asked.set(instance, locale);
-    if (!options.now) await instance.loadLocale(locale);
-    if (asked.get(instance) !== locale) return;
-    instance.setLocale(locale);
-  }
-
+function keepChoice(locale: string, options: SwitchLocaleOptions): void {
   if (typeof document === 'undefined') return; // SSR-safe no-op
+  const { cookie = LOCALE_STORAGE_KEY, maxAge = YEAR } = options;
   // both channels: a server reads the cookie, render's pre-paint script reads storage
   if (cookie) {
     document.cookie = `${cookie}=${encodeURIComponent(locale)}; path=/; max-age=${maxAge}; samesite=lax`;
   }
-  persistLocale(locale, storageKey);
+  // one name for one choice: naming the cookie names the storage too, or the two drift in silence
+  persistLocale(locale, options.storageKey ?? (cookie || LOCALE_STORAGE_KEY));
+}
 
-  if (inPlace) return;
+// the whole switch, both modes: the url decides which half runs, never the caller
+export async function switchLocale(
+  instance: Switched & Partial<Pick<Verbaly, 'locales'>>,
+  locale: string,
+  options: SwitchLocaleOptions = {},
+): Promise<void> {
+  // absent means the caller never asked for url behavior, as every caller before this one did
+  if ((options.routing ?? 'no-prefix') === 'no-prefix') {
+    return switchInPlace(instance, locale, options);
+  }
+  // the destination document is already in the target language, so its catalog is not this page's
+  keepChoice(locale, options);
+  if (typeof document === 'undefined') return;
   // the url half of the options as they came (localePath reads no other field), and never a path
   const target = localePath(locale, {
     ...options,

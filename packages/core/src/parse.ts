@@ -130,10 +130,7 @@ function findClose(input: string, open: number, pairs?: boolean): number {
 }
 
 function parsePlaceholder(inner: string): MessageNode {
-  const segments = splitTop(inner);
-  const head = (segments[0] ?? '').trim();
-  if (!head) return { kind: 'text', value: `{${inner}}` };
-
+  const [head, ...cases] = splitTop(inner) as [string, ...string[]];
   const colon = head.indexOf(':');
   const name = (colon < 0 ? head : head.slice(0, colon)).trim();
   if (!name) return { kind: 'text', value: `{${inner}}` };
@@ -147,9 +144,9 @@ function parsePlaceholder(inner: string): MessageNode {
     if (slash >= 0) node.arg = fmtRaw.slice(slash + 1).trim();
   }
 
-  if (segments.length > 1) {
+  if (cases.length > 0) {
     node.variants = [];
-    for (const seg of segments.slice(1)) {
+    for (const seg of cases) {
       const sep = seg.indexOf(':');
       if (sep < 0) continue;
       const key = seg.slice(0, sep).trim();

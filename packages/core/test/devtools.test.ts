@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { afterEach, describe, expect, it } from 'vitest';
 import { attachDevtools } from '../src/devtools';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import type { DictionaryInput } from '../src/types';
 
 let detach: (() => void) | undefined;

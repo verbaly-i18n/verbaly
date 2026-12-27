@@ -27,9 +27,11 @@ export type TransProps = TransOptions &
 export function renderTrans(instance: Verbaly, props: TransProps): ReactElement {
   // never compiled (no plugin, or a file outside include): the source text, like an uncompiled t`…`
   if (props.id === undefined) return createElement(Fragment, null, props.children);
-  const text = (instance.t as unknown as (id: string, values?: Params) => string)(
+  const text = (instance.t as unknown as (id: string, values?: Params, text?: string) => string)(
     props.id,
     props.values,
+    // written by a build beside the id, never by a person: the source text, where no catalog has it
+    (props as { text?: string }).text,
   );
   return createElement(
     Fragment,

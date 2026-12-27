@@ -1,5 +1,5 @@
-import { flatten } from './flatten';
-import { autoFormat, formatNodes, usable } from './format';
+import { readTree } from './flatten';
+import { autoFormat, formatNodes, usable, type Formats } from './format';
 import { dateTimeFormat } from './intl';
 import { narrowLocales } from './locale';
 import { parse } from './parse';
@@ -19,32 +19,31 @@ import type {
 // a binding asks here after a miss, which needs no method on the public type
 export const chasers = new WeakMap<object, (key: string) => Promise<unknown>>();
 
-export function createVerbaly<const D extends DictionaryInput = DictionaryInput>(
-  options: VerbalyOptions<D> = {},
+// no prototype, so a name like toString is a miss; setPrototypeOf keeps them fast objects
+export function table<T>(...from: (Record<string, T> | undefined)[]): Record<string, T> {
+  return Object.assign(Object.setPrototypeOf({}, null), ...from);
+}
+
+// what verbaly/app runs on in a browser: formats is a table with what the project's messages use
+export function createRuntime<const D extends DictionaryInput = DictionaryInput>(
+  options: VerbalyOptions<D>,
+  formats: Formats,
 ): Verbaly<D> {
-  // no prototype, so a name like toString is a miss; setPrototypeOf keeps them fast objects
-  const dict: Record<string, Record<string, string>> = Object.setPrototypeOf({}, null);
+  const dict = table<Record<string, string>>();
   const listeners = new Set<() => void>();
-  const formatters: Record<string, Formatter> = Object.assign(
-    Object.setPrototypeOf({}, null),
-    options.formatters,
-  );
-  const loaders: Record<string, LocaleLoader> = Object.assign(
-    Object.setPrototypeOf({}, null),
-    options.loaders,
-  );
-  const loaded = new Set<string>();
+  const formatters = table<Formatter>(options.formatters);
+  const loaders = table<LocaleLoader>(options.loaders);
+  // a page carrying its own slice must not also fetch the catalog it already has enough of
+  const partial = new Set(options.partial);
+  const loaded = new Set(partial);
   const inFlight = new Map<string, Promise<void>>();
-  const fallbacks = options.fallback
-    ? Array.isArray(options.fallback)
-      ? options.fallback
-      : [options.fallback]
-    : [];
+  const fallbacks = [options.fallback ?? []].flat();
 
   let { timeZone } = options;
   // asked once here: a zone that throws in every date would leave each of them as raw text
   try {
-    dateTimeFormat('en', timeZone, { timeZone });
+    // only for a zone somebody set: the first date object of a page blocks it for up to 50 ms
+    if (timeZone) dateTimeFormat('en', timeZone, () => ({ timeZone }));
   } catch {
     // never the value: it can come from a cookie, and what was said is kept
     warnOnce("timeZone is not a zone like America/Lima, so dates use the device's");
@@ -55,73 +54,71 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
   let version = 0;
   let chainCache: string[] | null = null;
 
-  if (options.messages) {
-    for (const [loc, tree] of Object.entries(options.messages)) {
-      dict[loc] = flatten(tree);
-    }
-  }
-
-  // a page carrying its own slice must not also fetch the catalog it already has enough of
-  const partial = new Set(options.partial ?? []);
-  for (const loc of partial) loaded.add(loc);
+  for (const [loc, tree] of Object.entries(options.messages ?? {})) dict[loc] = readTree(tree);
 
   // what lookup reads for a locale: each of its tags, then the fallbacks
   function chainOf(target: string): string[] {
-    const result = narrowLocales(target);
-    for (const fb of fallbacks) if (!result.includes(fb)) result.push(fb);
-    return result;
+    return [...new Set([...narrowLocales(target), ...fallbacks])];
   }
 
   function chain(): string[] {
     return (chainCache ??= chainOf(locale));
   }
 
-  function lookup(key: string): { msg: string; from: string } | undefined {
+  function lookup(key: string): { from: string; source: string } | undefined {
     for (const loc of chain()) {
-      const msg = dict[loc]?.[key];
+      const source = dict[loc]?.[key];
       // '' = untranslated (extract scaffolds it) → keep falling back
-      if (msg) return { msg, from: loc };
+      if (source) return { from: loc, source };
     }
     return undefined;
   }
 
-  function translate(key: string, params: Params | undefined): string {
-    const hit = lookup(key);
-    if (hit === undefined) {
+  // text is what the code says, written into the call by a build: the last fallback there is
+  function translate(key: string, params?: Params, text?: unknown): string {
+    const hit =
+      lookup(key) ??
+      // keys.map(t) hands the whole list as the third argument
+      (typeof text === 'string'
+        ? { from: fallbacks.slice(-1)[0] ?? locale, source: text }
+        : undefined);
+    let value: string;
+    if (hit) {
+      // a fallback hides a short slice: the source catalog answers for a key the page never got
+      if (partial.size > 0) completePartial(key, hit.from);
+      value = formatNodes(parse(hit.source, options.icu), {
+        locale,
+        params,
+        formatters,
+        formats,
+        key,
+        timeZone,
+      });
+    } else {
       const replacement = options.onMissing?.(key, locale);
-      const value = typeof replacement === 'string' ? replacement : key;
+      value = typeof replacement === 'string' ? replacement : key;
       const at = locale;
       const report = (found?: unknown): unknown =>
         found || warnOnce(`missing key "${key}" (${at})`);
       // a slice's catalog may hold it: each is asked in turn, and only none of them is a miss
       const found = partial.size > 0 ? chase(key) : undefined;
       if (!options.onMissing) void (found ? found.then(report) : report());
-      options.onResolve?.({ key, locale, value, status: 'miss' });
-      return value;
     }
-    // a fallback hides a short slice: the source catalog answers for a key the page never got
-    if (partial.size > 0 && !partial.has(hit.from)) completePartial(key);
-    const value = formatNodes(parse(hit.msg, options.icu), {
-      locale,
-      params,
-      formatters,
-      key,
-      timeZone,
-    });
     options.onResolve?.({
       key,
       locale,
       value,
-      status: hit.from === locale ? 'hit' : 'fallback',
-      from: hit.from,
+      status: !hit ? 'miss' : hit.from === locale ? 'hit' : 'fallback',
+      from: hit?.from,
     });
     return value;
   }
 
-  function tagged(strings: TemplateStringsArray, values: unknown[]): string {
+  function tagged(strings: TemplateStringsArray, ...values: unknown[]): string {
+    const place = { locale, formats, timeZone };
     let out = strings[0] ?? '';
-    for (let i = 0; i < values.length; i++) {
-      out += autoFormat(usable(values[i]), locale, { timeZone }) + (strings[i + 1] ?? '');
+    for (let i = 0; i < strings.length - 1; i++) {
+      out += autoFormat(usable(values[i]), place) + (strings[i + 1] ?? '');
     }
     return out;
   }
@@ -133,15 +130,16 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
 
   autoLoad(locale);
 
-  const t = ((first: unknown, ...rest: unknown[]): string => {
-    if (isTemplateStrings(first)) return tagged(first, rest);
-    return translate(first as string, rest[0] as Params | undefined);
+  // named and not a list: most calls carry a key, and reading past the end of a list costs them
+  const t = ((first: unknown, one: unknown, two: unknown, ...rest: unknown[]): string => {
+    // only a template has raw: a list of keys is no template
+    if (Array.isArray(first) && 'raw' in first) {
+      return tagged(first as unknown as TemplateStringsArray, one, two, ...rest);
+    }
+    return translate(first as string, one as Params | undefined, two);
   }) as TFunction<D>;
 
-  t.id =
-    () =>
-    (strings: TemplateStringsArray, ...values: unknown[]) =>
-      tagged(strings, values);
+  t.id = () => tagged;
 
   // fire and forget: the UI re-renders when it lands, and a failure reports instead of rejecting
   function autoLoad(target: string): Promise<void> {
@@ -154,9 +152,10 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
     });
   }
 
-  // the slice lacked it, so the full catalog is worth fetching: once per locale, then repaint
-  function completePartial(key: string): Promise<void> | undefined {
+  // the slice lacked it: fetch the full one, once, unless a language before it already answered
+  function completePartial(key: string, from?: string): Promise<void> | undefined {
     for (const candidate of chain()) {
+      if (candidate === from) return;
       if (!partial.has(candidate)) continue;
       // '' is an answer: the slice carried the key and this locale simply has no message for it
       if (dict[candidate]?.[key] !== undefined) return;
@@ -187,8 +186,7 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
   function loadOne(loc: string): Promise<void> {
     const loader = loaders[loc];
     if (!loader || loaded.has(loc)) return Promise.resolve();
-    const running = inFlight.get(loc);
-    if (running) return running;
+    if (inFlight.has(loc)) return inFlight.get(loc)!;
     const load = loader()
       .then((mod) => {
         loaded.add(loc);
@@ -210,7 +208,9 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
       loaded.add(loc);
     }
     // a spread would hand the merge Object.prototype back, and toString would answer as a message
-    dict[loc] = Object.assign(Object.create(null), dict[loc], flatten(messages));
+    const flat = readTree(messages);
+    // the first catalog of a language is taken as it is: nothing here writes into one
+    dict[loc] = dict[loc] ? Object.assign(Object.create(null), dict[loc], flat) : flat;
     notify();
   }
 
@@ -219,7 +219,7 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
       return locale;
     },
     get locales() {
-      return [...new Set([...Object.keys(dict), ...Object.keys(loaders)])];
+      return Object.keys({ ...dict, ...loaders });
     },
     get version() {
       return version;
@@ -241,25 +241,17 @@ export function createVerbaly<const D extends DictionaryInput = DictionaryInput>
         listeners.delete(listener);
       };
     },
-    has(key: string) {
-      return lookup(key) !== undefined;
-    },
-    inspect(key: string) {
-      const hit = lookup(key);
-      return hit ? { from: hit.from, source: hit.msg } : undefined;
-    },
+    has: (key) => !!lookup(key),
+    inspect: lookup,
   };
   chasers.set(self, chase);
   return self;
 }
 
-function isTemplateStrings(value: unknown): value is TemplateStringsArray {
-  return Array.isArray(value) && 'raw' in value;
-}
-
 function detectLocale(): string {
   // gate on document, not navigator: Node 21+ exposes a global navigator (OS locale)
-  return typeof document !== 'undefined' && typeof navigator !== 'undefined' && navigator.language
-    ? navigator.language
-    : 'en';
+  return (
+    (typeof document !== 'undefined' && typeof navigator !== 'undefined' && navigator.language) ||
+    'en'
+  );
 }

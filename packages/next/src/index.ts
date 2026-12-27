@@ -29,6 +29,7 @@ export interface WebpackConfigLike {
 }
 
 interface WebpackContextLike {
+  isServer?: boolean;
   webpack?: {
     NormalModuleReplacementPlugin: new (test: RegExp, resource: string) => unknown;
   };
@@ -118,7 +119,7 @@ export function withVerbaly<C extends object>(
     } else {
       // the code's text ships, as it does in dev: a catalog edit of a text it owns never wins
       compiler.syncCatalogs(cfg, catalogs, registry);
-      writeGeneratedModules(compiler, cfg, catalogs, requestOptions);
+      writeGeneratedModules(compiler, cfg, catalogs, requestOptions, registry);
       // next build and next typegen check types, and .verbaly/ is never committed
       compiler.writeBuildTypes(cfg, catalogs);
       if (phase === BUILD_PHASE) {
@@ -130,7 +131,10 @@ export function withVerbaly<C extends object>(
     }
 
     // the loader rewrites exactly what extract reads: a file outside include keeps its t`…`
-    const scope: LoaderOptions = { root: cfg.root, include: cfg.include, exclude: cfg.exclude };
+    const { root: at, include, exclude } = cfg;
+    const scope: LoaderOptions = { root: at, include, exclude };
+    // a slice already brings a page its texts
+    if (phase !== DEV_PHASE) scope.carry = cfg.render.inlineCatalog !== true;
     return composeConfig(base, cfg.root, scope, gate);
   };
 }
@@ -148,7 +152,12 @@ function composeConfig<C extends object>(
   scope?: LoaderOptions,
   gate?: () => void,
 ): C {
-  const runtimeModule = join(generatedDir(root), 'index.js');
+  // a build writes the browser's module apart; dev and a server share the whole one
+  const split = scope?.carry !== undefined;
+  const runtimeFile = `./${GENERATED_DIR}/index.js`;
+  const runtimeAlias = split
+    ? { browser: `./${GENERATED_DIR}/client.js`, default: runtimeFile }
+    : runtimeFile;
   const serverModule = join(generatedDir(root), 'server.js');
   const { webpack: userWebpack, turbopack, compiler: userCompiler } = base as NextConfigLike;
   const loader = scope ? { loader: LOADER, options: scope } : LOADER;
@@ -186,15 +195,17 @@ function composeConfig<C extends object>(
       ...turbopack,
       resolveAlias: {
         ...turbopack?.resolveAlias,
-        [APP_ID]: `./${GENERATED_DIR}/index.js`,
-        'virtual:verbaly': `./${GENERATED_DIR}/index.js`,
+        [APP_ID]: runtimeAlias,
+        'virtual:verbaly': runtimeAlias,
         [SERVER_ID]: `./${GENERATED_DIR}/server.js`,
       },
       rules,
     },
     webpack(config: WebpackConfigLike, context: unknown) {
       // webpack 5 parses 'virtual:' as a URI scheme, so resolve.alias never fires
-      const { webpack: webpackInstance } = (context ?? {}) as WebpackContextLike;
+      const { webpack: webpackInstance, isServer } = (context ?? {}) as WebpackContextLike;
+      const file = split && isServer === false ? 'client.js' : 'index.js';
+      const runtimeModule = join(generatedDir(root), file);
       if (webpackInstance?.NormalModuleReplacementPlugin) {
         config.plugins ??= [];
         config.plugins.push(

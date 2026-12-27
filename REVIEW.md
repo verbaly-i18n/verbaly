@@ -42,5 +42,5 @@ Each of these was weighed and left as it is. Report one only if the change makes
 - On Linux, the watcher also follows a `node_modules` nested inside a watched folder.
 - When the project folder is a link, the build report names files by their real path.
 - Outside Nuxt and Next.js, the setter of `useLocale` saves under the default storage key.
-- With `@verbaly/unplugin`, the source catalog is not loaded on demand, as it is with the Vite plugin.
+- With `@verbaly/unplugin`, a site that uses `render.inlineCatalog` still loads the source catalog at once, and every page carries every format. The Vite plugin loads both on demand.
 - `@verbaly/next` and `@verbaly/astro` keep a few small copies of compiler code, so the compiler exports no more than it has to.

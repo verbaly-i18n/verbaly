@@ -1,4 +1,6 @@
-export { createVerbaly } from './instance';
+export { createVerbaly } from './verbaly';
+// what verbaly/app is made of, with sharedCatalog, switchInPlace and the groups of formats below
+export { createRuntime } from './instance';
 export { bindDom, CATALOG_SCRIPT, inlineMessages } from './dom';
 export { normalizeLink, RICH_TAGS, safeAttribute, safeHref, VOID_TAGS } from './safe';
 export {
@@ -13,13 +15,19 @@ export {
   resolveLocale,
   resolveRequestLocale,
   stripLocalePath,
+  switchInPlace,
   switchLocale,
 } from './locale';
 export { scoped } from './scoped';
 export { parse } from './parse';
 export { parseIcu } from './icu';
+export { dateFormats } from './dates';
+export { formats } from './formats';
+export { lateFormats } from './late';
+export { listFormats } from './lists';
+export { numberFormats } from './numbers';
 export { relativeFormatter } from './relative';
-export { flatten } from './flatten';
+export { flatten, sharedCatalog } from './flatten';
 export { parseTags } from './tags';
 export { warnOnce } from './warn';
 

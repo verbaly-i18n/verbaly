@@ -1,4 +1,4 @@
-// pillar 2 gate: three are budgets a consumer really pays, the fourth is a canary nobody ships
+// pillar 2 gate: four are budgets a consumer really pays, the last is a canary nobody ships
 import { readFileSync } from 'node:fs';
 import { fileURLToPath } from 'node:url';
 import { dirname, join } from 'node:path';
@@ -24,7 +24,7 @@ const SURFACES = [
   {
     name: 'tree-shaken createVerbaly',
     code: "export { createVerbaly } from './dist/index.js';",
-    budget: 3.93,
+    budget: 3.99,
     // every way a README states it: the badge, its alt text, the prose and the comparison table
     claims: [
       `gzip-${NUMBER}KB`,
@@ -35,16 +35,23 @@ const SURFACES = [
     ],
   },
   {
+    // what verbaly/app imports in a browser: a named format adds its group, and only when used
+    name: 'a page built by the compiler, no named format',
+    code: "export { createRuntime, lateFormats } from './dist/index.js';",
+    budget: 3.39,
+    claims: [`[*]{2}${NUMBER} KB[*]{2} in a page`],
+  },
+  {
     name: 'a real app (runtime + dom + locale)',
     code: `export { ${REAL_APP.join(', ')} } from './dist/index.js';`,
-    budget: 6.84,
+    budget: 6.92,
     claims: [`ships [*]{2}${NUMBER} KB[*]{2}`],
   },
   { name: 'devtools', code: "export * from './dist/devtools.js';", budget: 1.75, claims: [] },
   {
     name: 'every export at once (canary, nobody ships this)',
     code: "export * from './dist/index.js';",
-    budget: 8.72,
+    budget: 9.03,
     claims: [],
   },
 ];

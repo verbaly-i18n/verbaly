@@ -19,6 +19,21 @@ export function singleQuoted(text: string): string {
   return `'${text.replace(/[\\']/g, '\\$&')}'`;
 }
 
+// a text in a string of a script: a component's block would end at a closing tag inside it
+export function scriptText(text: string): string {
+  return JSON.stringify(text).replace(/<(?=[/!])/g, '\\x3c');
+}
+
+// a text in a string of a template: a brace, a quote or a tag there ends the expression around it
+export function markupText(text: string): string {
+  const safe = text.replace(
+    // eslint-disable-next-line no-control-regex -- a control character ends a string, or reads as space
+    /[\u0000-\u001f\\'"`{}<>&\u2028\u2029]/g,
+    (char) => `\\u${char.charCodeAt(0).toString(16).padStart(4, '0')}`,
+  );
+  return `'${safe}'`;
+}
+
 // code unit order: localeCompare follows the machine's language, and two machines would disagree
 export function byCodeUnit(a: string, b: string): number {
   return a < b ? -1 : a > b ? 1 : 0;

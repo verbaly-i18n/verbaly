@@ -32,7 +32,7 @@ function licenses(): Plugin {
 }
 
 // keys, values and commands are drawn in this font, and those are written in Latin
-const DROPPED = /@font-face\s*\{[^}]*jetbrains-mono-(?:cyrillic|greek|vietnamese)[^}]*\}/g;
+const DROPPED = /@font-face\s*\{[^}]*jetbrains-mono-(?:cyrillic|greek|vietnamese|extra)[^}]*\}/g;
 
 function latinMono(): Plugin {
   return {

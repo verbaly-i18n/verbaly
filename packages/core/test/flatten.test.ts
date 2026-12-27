@@ -1,6 +1,6 @@
 import { describe, expect, it, vi } from 'vitest';
 import { flatten } from '../src/flatten';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import type { MessageTree } from '../src/types';
 
 // a catalog arriving through a lazy loader, addMessages or a CMS never crossed the build gate

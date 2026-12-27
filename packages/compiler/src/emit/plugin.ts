@@ -3,6 +3,7 @@ import picomatch from 'picomatch';
 import { auditBundle, clientCatalogs, formatBundleIssue } from './bundle';
 import {
   emptyCatalog,
+  formatGroups,
   loadCatalogs,
   needsIcu,
   needsRelative,
@@ -13,6 +14,7 @@ import {
 import { check, gatePasses, warningCount, type CheckResult } from '../gate/check';
 import { checkNextSteps, formatBuildReport, formatCheckResult } from '../gate/report';
 import {
+  generateFormatsModule,
   generateLocaleModule,
   generateRuntimeModule,
   writeDts,
@@ -25,7 +27,7 @@ import {
   type VerbalyConfig,
 } from '../config/config';
 import { scannedAnalysis } from '../scan/extract';
-import { LOCALE_IMPORT, VIRTUAL_ID, isAppModule } from '../util/ids';
+import { FORMATS_IMPORT, LOCALE_IMPORT, VIRTUAL_ID, isAppModule } from '../util/ids';
 import { cliReachable } from '../config/host';
 import type { MessageRegistry } from '../scan/registry';
 import { analyzeFile } from '../scan/sfc';
@@ -43,11 +45,13 @@ export interface PluginOptions extends VerbalyConfig {
 }
 
 export const RESOLVED_VIRTUAL_ID = '\0' + VIRTUAL_ID;
+const FORMATS_MODULE = `${RESOLVED_VIRTUAL_ID}/formats`;
 export const LOCALE_MODULE_PREFIX = `${RESOLVED_VIRTUAL_ID}/locale/`;
 
 export function resolveVirtualId(id: string): string | undefined {
   // one resolved id for both names, so verbaly/app and virtual:verbaly share one instance
   if (isAppModule(id)) return RESOLVED_VIRTUAL_ID;
+  if (id === FORMATS_IMPORT) return FORMATS_MODULE;
   if (id.startsWith(LOCALE_IMPORT)) return LOCALE_MODULE_PREFIX + id.slice(LOCALE_IMPORT.length);
   if (id.startsWith(`${VIRTUAL_ID}/`)) return '\0' + id;
   return undefined;
@@ -58,39 +62,68 @@ export interface ClientModules {
   runtime(): string;
   // one language's messages, as the browser receives them
   locale(locale: string): string;
+  // every format, for a page that meets one no message used when it was built
+  formats(): string;
   // what each language holds, for a dev server that sends a page only what changed
   messages: Catalogs;
+}
+
+export interface ClientOptions extends Pick<
+  RuntimeModuleOptions,
+  'localeImport' | 'formatsImport' | 'extraExports' | 'target' | 'hot'
+> {
+  // the scan of a build that writes each text into its call: those leave the source catalog
+  registry?: MessageRegistry;
 }
 
 // what the browser receives, decided in one place for a virtual module and for files on disk
 export function clientModules(
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  options: Pick<RuntimeModuleOptions, 'localeImport' | 'extraExports' | 'lazySource' | 'hot'> = {},
+  { registry, ...options }: ClientOptions = {},
 ): ClientModules {
   // filtered before the detectors run: a group that leaves the bundle takes its parsers with it
   const client = clientCatalogs(cfg, catalogs);
+  const inline = cfg.render.inlineCatalog === true;
   return {
     runtime: () =>
       generateRuntimeModule(cfg, {
         ...options,
         icu: cfg.icu ?? needsIcu(client),
         relative: cfg.relative ?? needsRelative(client),
-        inlineCatalog: cfg.render.inlineCatalog === true,
+        // every catalog: a slice brings the texts of a group the bundle left out
+        formats: options.target === 'browser' ? formatGroups(catalogs) : undefined,
+        inlineCatalog: inline,
+        uncarried: registry && !inline ? uncarried(cfg, client, registry) : undefined,
       }),
     // a request names the locale, and a name every object inherits is no catalog
     locale: (locale) => generateLocaleModule(own(client, locale) ?? {}),
+    formats: generateFormatsModule,
     messages: client,
   };
+}
+
+// the source texts no call carries, or nothing where every one of them has to ship as before
+function uncarried(
+  cfg: ResolvedConfig,
+  client: Catalogs,
+  registry: MessageRegistry,
+): Catalog | undefined {
+  const carried = registry.carried();
+  const source = own(client, cfg.sourceLocale) ?? {};
+  const left = emptyCatalog();
+  for (const [key, message] of Object.entries(source)) if (!carried.has(key)) left[key] = message;
+  return Object.keys(left).length < Object.keys(source).length ? left : undefined;
 }
 
 export function loadVirtualModule(
   id: string,
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  options: Pick<RuntimeModuleOptions, 'lazySource' | 'hot'> = {},
+  options: Pick<ClientOptions, 'target' | 'hot' | 'registry'> = {},
 ): string | undefined {
   if (id === RESOLVED_VIRTUAL_ID) return clientModules(cfg, catalogs, options).runtime();
+  if (id === FORMATS_MODULE) return generateFormatsModule();
   if (id.startsWith(LOCALE_MODULE_PREFIX)) {
     return clientModules(cfg, catalogs).locale(id.slice(LOCALE_MODULE_PREFIX.length));
   }
@@ -135,6 +168,8 @@ export function transformSource(
   id: string,
   registry: MessageRegistry,
   scan?: MessageRegistry,
+  // carry: the module this code meets left out the texts its calls carry (clientModules' registry)
+  options: { carry?: boolean } = {},
 ): { messages: Catalog; result: TransformResult | null } {
   const file = fileOf(id);
   const analysis = (scan && scannedAnalysis(scan, file, code)) ?? analyzeFile(code, file);
@@ -143,7 +178,8 @@ export function transformSource(
   // key → text for live extraction; first wins, mirroring the registry's collision rule
   const messages = emptyCatalog();
   for (const msg of analysis.tagged) messages[msg.key] ??= msg.message;
-  return { messages, result: transformCode(code, file, analysis, { appImport: true }) ?? null };
+  const result = transformCode(code, file, analysis, { appImport: true, ...options });
+  return { messages, result };
 }
 
 // a build writes the types of the text it ships, as next build does, so a clone typechecks after it

@@ -30,6 +30,13 @@ describe('@verbaly/next loader', { timeout: COMPILER_TIMEOUT }, () => {
     expect(map).toBeDefined();
   });
 
+  it('writes each text into its call where a build asks for it', async () => {
+    const scope = { root: 'C:/app', include: ['src/**/*.tsx'], carry: true };
+    const source = "import { t } from 'verbaly/app';\nconst x = t`Hello`;";
+    const { code } = await run(source, 'C:/app/src/page.tsx', scope);
+    expect(code).toMatch(/t\("[A-Za-z0-9_-]{8}", 0, "Hello"\)/);
+  });
+
   it('passes through files without messages', async () => {
     const source = 'export const n = 1;';
     const { code } = await run(source, 'C:/app/src/util.ts');

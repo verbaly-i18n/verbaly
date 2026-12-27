@@ -1,7 +1,7 @@
 // @vitest-environment happy-dom
 import { beforeEach, describe, expect, it } from 'vitest';
-import { createVerbaly } from '../src/instance';
-import { switchLocale } from '../src/locale';
+import { createVerbaly } from '../src/verbaly';
+import { switchInPlace, switchLocale } from '../src/locale';
 
 function makeInstance() {
   return createVerbaly({
@@ -112,5 +112,25 @@ describe('switchLocale (one after another)', () => {
     land.es!();
     await slow;
     expect(instance.locale).toBe('pt');
+  });
+});
+
+describe('switchInPlace, the switch of a project with no language in its urls', () => {
+  it('does what switchLocale does there: catalog first, then the page and both saved choices', async () => {
+    const v = makeInstance();
+    await switchInPlace(v, 'es', { cookie: 'in-place' });
+    expect(v.t('hi')).toBe('Hola');
+    expect(document.cookie).toContain('in-place=es');
+    expect(localStorage.getItem('in-place')).toBe('es');
+    expect(document.documentElement.lang).toBe('es');
+  });
+
+  it('lets the last language asked for win over a slower catalog', async () => {
+    const v = makeInstance();
+    const slow = switchInPlace(v, 'es');
+    await switchInPlace(v, 'en');
+    await slow;
+    expect(v.locale).toBe('en');
+    expect(document.documentElement.lang).toBe('en');
   });
 });

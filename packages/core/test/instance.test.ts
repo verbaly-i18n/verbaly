@@ -1,5 +1,5 @@
 import { describe, expect, it, vi } from 'vitest';
-import { createVerbaly } from '../src/instance';
+import { createVerbaly } from '../src/verbaly';
 import type { DictionaryInput, Verbaly } from '../src/types';
 
 describe('locale resolution', () => {

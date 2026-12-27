@@ -58,6 +58,7 @@ export function analyzeSfc(code: string, file: string): Analysis {
   const renamed = new Set<string>();
   const scopes: Scope[] = [];
   const scoped: NamedScope[] = [];
+  const ours: string[] = [];
   const lineAt = lineCounter(code);
   let parseError: string | undefined;
   let adapterImport: number | undefined;
@@ -69,6 +70,7 @@ export function analyzeSfc(code: string, file: string): Analysis {
     parseError ??= segment.error;
     for (const name of segment.renamed) renamed.add(name);
     scoped.push(...segment.scoped);
+    ours.push(...segment.ours);
     merge(segment.analysis, offset, false);
   };
 
@@ -85,7 +87,7 @@ export function analyzeSfc(code: string, file: string): Analysis {
     : code;
   const markup = blank(blank(blank(body, SCRIPT_BLOCK), STYLE_BLOCK), COMMENT_BLOCK);
   // the markup reads the script's bindings, so a t renamed there is followed here too
-  const markupOptions: AnalyzeOptions = { tNames, renamed: [...renamed], scoped };
+  const markupOptions: AnalyzeOptions = { tNames, renamed: [...renamed], scoped, ours };
   // display-only text never yields candidates: only expression context counts
   const ranges = file.endsWith('.vue') ? vueExpressionRanges(markup) : braceRanges(markup);
   let range = 0;
@@ -185,6 +187,7 @@ interface SegmentResult {
   analysis?: Analysis;
   renamed: string[];
   scoped: NamedScope[];
+  ours: string[];
   error?: string;
 }
 
@@ -193,7 +196,7 @@ function analyzeSegment(code: string, file: string, options: AnalyzeOptions): Se
     return analyzeScript(code, file, options);
   } catch (error) {
     // never fail the whole file over one segment
-    return { renamed: [], scoped: [], error: parseErrorMessage(error) };
+    return { renamed: [], scoped: [], ours: [], error: parseErrorMessage(error) };
   }
 }
 
