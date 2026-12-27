@@ -111,6 +111,26 @@ describe('what rendered before still does', () => {
       expect(paint('{d:date/long}', text, { timeZone }), text).toBe('20 December 2026');
   });
 
+  it('takes a dash after the clock for a zone only where one is written', () => {
+    for (const [z, zone] of zones.entries()) {
+      vi.stubEnv('TZ', zone);
+      const options = { ...of(`dash${z}`), timeZone };
+      expect(paint('{d:date/long}', '10:30 12-21-2026', options)).toBe('21 December 2026');
+    }
+    const text = 'Dec 21, 2026 01:30:00.5 +0000';
+    expect(paint('{d:date/long}', text, { timeZone })).toBe('20 December 2026');
+  });
+
+  // a value can be what a visitor typed: reading it back from every colon took seconds
+  it('reads a long text that is no date in no time', () => {
+    for (const piece of [':', ':1', '[', '2026-12-21T01:'])
+      for (const message of ['{d:date}', '{d}']) {
+        const start = performance.now();
+        warned(() => paint(message, piece.repeat(200_000)));
+        expect(performance.now() - start, piece).toBeLessThan(1000);
+      }
+  });
+
   it('keeps the month of a text that has no day', () => {
     expect(everywhere(() => paint('{d:date/long}', '2026-12', { timeZone }))).toEqual(
       Array(3).fill('1 December 2026'),

@@ -235,7 +235,7 @@ function writeDate(
       } else if (typeof value === 'string') {
         at = Date.parse(text);
         // Date reads it in the zone it names, a month alone in UTC and any other in the device's
-        if (!/[A-Z]{3}|:.*[+-]\d/.test(text))
+        if (!/[A-Z]{3}|:[\d.]+ ?[+-]/.test(text))
           timeZone = /^\d{4}-\d\d$/.test(text) ? 'UTC' : undefined;
       }
     }
