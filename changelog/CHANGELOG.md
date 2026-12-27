@@ -8,6 +8,66 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.105.0] · 2026-12-27
+
+**One command sets Verbaly up in your project.** You notice it the first time you try it, when you rename a text and when a visitor comes back to your site. Nothing breaks.
+
+### Highlights
+
+- **You no longer edit your configuration by hand.** `npx @verbaly/compiler init --locales es` finds your framework, installs what it needs and connects it, in React, Vue, Svelte, Next.js, Nuxt, SvelteKit and Astro.
+- **Renaming a text keeps its translations.** They go with it to the new name. Before, you had to translate the same sentence again in every language.
+- **Visitors find your site in the language they chose last time.** An app with no server used to go back to the first language on every reload, unless you wrote the code for it.
+- **What it is not sure about, it leaves alone.** The command names the line to add, and your project keeps working as it was.
+
+### Added
+
+- **`init` installs and connects (`@verbaly/compiler`).** It runs your own package manager for the packages your project lacks, `@verbaly/compiler` among them, and edits `vite.config` (or writes one), `next.config` and the root layout, `nuxt.config`, `astro.config`, and in SvelteKit the hook, the layout and `app.html`. An edit keeps the quotes, the semicolons and the line endings of the file, a second run changes nothing, and `init` lists every file it touched. webpack, Rollup, esbuild and Rspack still get the line to add.
+- **`init --no-install` (`@verbaly/compiler`)** connects the project and leaves the install to you.
+- **`installed` and `connected` in what `init()` answers, and an `install` option that runs each command (`@verbaly/compiler`)**, both also in `verbaly_init` (`@verbaly/mcp`), which connects the project and installs nothing.
+- **`moved` and `kept` in what `syncProject` answers, `formatMoves` to word them (`@verbaly/compiler`), and both in `verbaly_extract` (`@verbaly/mcp`)**: the translations that went to another key, and the unused ones a prune left in.
+
+### Changed
+
+- **`init` changes more than its own files (`@verbaly/compiler`).** A script that ran it only for the config now also gets the packages and the build config: `--no-install` leaves the packages out.
+- **In Next.js, the root layout that `init` connects reads the request**, so its pages render on each visit. To keep them static, put the language in the address: `init` leaves a `[locale]` tree and a static export alone.
+- **An app with one address for every language goes back to the saved choice as soon as that language has loaded (`@verbaly/compiler`, and with it `@verbaly/vite` and `@verbaly/unplugin`).** Only a choice the visitor made, never the language of their browser, which could show a half translated one. Where the address, a server or an Astro page says the language, nothing changes, and an app that calls `setLocale` when it starts still decides.
+- **The plugin of Anthropic's directory carries no image.** Its review refuses any version that changes a word while there is one, the icon included.
+- **Every README opens with the one command**, and keeps the steps by hand below it. The root one and the one of `@verbaly/mcp` say that Verbaly is in Claude's plugin directory.
+
+### Fixed
+
+- **A text that changed key lost its translations (`@verbaly/compiler`).** Giving a `` t`…` `` a `t.id`, taking it away or renaming it left the new key empty in every language, with the translation beside it under the old one. `extract` and the dev servers now copy it when the text is the same and nothing uses the old key, and what `verbaly.lock` knows goes with it: a draft stays a draft, an approval stays the agent's, and an outdated one stays outdated. It waits when a file does not parse, when two old keys disagree, and when somebody emptied the translation on purpose, and `--prune` leaves in an old key that is the only translation of an empty one.
+- **With pnpm, the steps `init` printed left no `verbaly` command (`@verbaly/compiler`).** They did not name `@verbaly/compiler`, which pnpm links only for a direct dependency.
+
+### Notes
+
+- **Where this comes from:** Aron asked for the easiest way to install and set up Verbaly, and for each person to keep their keys as they want. A walk as a new user through fresh starters of 0.104.0 found the three problems. What the others do was read the same day in their own documentation, and run in a container for two of them: `intlayer init` installs and connects, and `paraglide-js init` connects.
+- **Hand edits before the first text:** two in a Vite app and in Next.js, seven in SvelteKit, one in Nuxt and in Astro. Now none.
+- **The review** (`/code-review`, four passes over the whole diff) found 36 things. One was wrong (the core already warns about a catalog that does not load), and the other 35 were reproduced and fixed before this entry. Most were `init` on a project that already exists, which no fresh starter shows: a Vite config that loads as CommonJS, a SvelteKit app with a hook of its own that would have answered 500, a header outside the provider in Next.js, a layout that is cached or exported, a comment written twice. The others were translations: `--prune` took the old key while the new one was still empty, and one emptied on purpose came back.
+- **The plugin of the directory:** 0.104.0 was refused only for "Text changed in a plugin with images", with its security scan passed. 0.93.0 stays live meanwhile.
+- **The eval of the skill** (`pnpm eval:skill`, Sonnet, three runs per arm, 54 runs, 3.96 USD at list price): the nine cases score 1.00 with the plugin, `switch-language` among them (0.83 in 0.100.0). `SKILL.md` goes from 13 029 to 13 423 bytes.
+- **Sizes** (`pnpm --filter verbaly size`): the core does not change. `createVerbaly` alone stays at 3.49 KB, a real app at 6.38 KB, every export at 8.25 KB and devtools at 1.60 KB.
+- **The differential** (0.104.0 from npm against this build): nothing differs on verbaly-web (6 675 renders), the portfolio (638) and the fixture (35).
+- **First contact** (`pnpm first-contact`): green under pnpm and npm, with a new case, `init` alone in a project with nothing of ours. **The starters** are now connected by `init` and nothing else, and the seven are green: Vite 8.4.6, React 19.3.1, Vue 3.5.48, Svelte 5.63.0, SvelteKit 3.7.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.3.
+- **The support matrix:** 62 of 65 cells green. The three red ones are `next dev`, which reloads the page for a new text, as before. Its case of an agent expected words that Studio changed in 0.104.0: the script was wrong, not Studio.
+- **Linux:** the whole suite passes in a container with Node 22, with the same count as Windows.
+- **Dependencies:** all for development, i18next 27.2.17, tsdown 0.23.12, Vite 8.4.6, webpack 5.114.4 and pnpm 12.31.0. The fonts of Studio stay on 5.3.1: their version 6 came out two days ago, with a fix on the day of this entry. `pnpm audit` has nothing.
+- **Tests:** 2 971 under `pnpm test` and 1 skipped, on Windows with Node 24: 63 more than 0.104.0 (2 908). **2 975 under `pnpm coverage`** and 1 skipped, with 97.3% of lines covered.
+- **Bench:** 10.5x, 12.1x, 4.3x and 4.5x against i18next on plain lookup, two params, a plural and a currency. The build receipt at 200 modules is +92 ms and at 1 500 modules +496 ms.
+- **From the canonical tarballs:** @@CANON@@
+
+### Docs impact
+
+- **`/docs/init/start`:** one command in place of steps 1 to 3, with `--locales`, and the steps by hand after it. "An agent can do it" in one sentence that names the page to follow.
+- **`/docs/frameworks/react`, `vue`, `svelte`, `astro`, `vite`:** the same command first. In the single-page part, the saved choice needs no code, and `resolveLocale` is for the browser's language or for no first paint in the source.
+- **`/docs/frameworks/react#next`:** `init` connects the layout, which makes the pages render per request, and when it leaves it to you.
+- **`/docs/guide/keys`:** a translation follows its text to another key, in "Who owns a text".
+- **`/docs/reference/cli`:** `init`, `--no-install`, and the line `extract` prints.
+- **`/docs/guide/agents` and the agents scene of the home:** Verbaly is in Claude's plugin directory, with its link: a second pill under the title of the scene (2A of the board), and a notice with a button at the top of the guide (3A).
+- **The home, quick start:** the one command.
+- **The comparison:** read the "Coding agents" cell of Paraglide again: its `init` now prints advice for `AGENTS.md`.
+- **Figures, Studio and the names of the MCP tools:** nothing.
+
 ## [0.104.0] · 2026-12-24
 
 **Verbaly Studio hands everything that is left to translate to your agent in one request.** You notice it when your site has several languages and a coding agent writes the translations: you read the ones you want to, and nothing waits for you to do it. Nothing breaks.
