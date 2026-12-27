@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { save } from './edit';
+import { names, openEdit, save } from './edit';
 import type { Wiring } from './wire';
 
 const GUIDE = 'https://verbaly.dev/docs/frameworks/svelte#sveltekit';
@@ -18,12 +18,14 @@ const PIECES: Piece[] = [
   {
     path: 'src/app.html',
     mark: '%verbaly.lang%',
-    edit: (code) =>
-      swap(
-        code,
-        /<html(?: lang="[\w-]*")?(?=[\s>])(?![^>]*\s(?:lang|dir)=)/,
-        '<html lang="%verbaly.lang%" dir="%verbaly.dir%"',
-      ),
+    edit: (code) => {
+      const tag = /<html(?: lang="[\w-]*")?(?=[\s>])(?![^>]*\s(?:lang|dir)=)/.exec(
+        blankComments(code),
+      );
+      if (!tag) return undefined;
+      const rest = code.slice(tag.index + tag[0].length);
+      return `${code.slice(0, tag.index)}<html lang="%verbaly.lang%" dir="%verbaly.dir%"${rest}`;
+    },
   },
   {
     path: 'src/app.d.ts',
@@ -99,7 +101,7 @@ export function wireSvelteKit(root: string, _config: string, out: Wiring): void 
       : ['/index.ts', '/index.js', '.ts', '.js'].map((end) => piece.path + end);
     const path = paths.find((file) => existsSync(join(root, file)));
     const before = path && readFileSync(join(root, path), 'utf8');
-    if (before?.replace(/^\s*(?:\/\/|<!--).*$/gm, '').includes(piece.mark)) continue;
+    if (before !== undefined && isThere(path!, before, piece.mark)) continue;
     const next = before === undefined ? piece.fresh : piece.edit?.(before);
     if (next === undefined) {
       // each piece reads what the one before it gives, so half of them would answer every page 500
@@ -123,6 +125,28 @@ export function wireSvelteKit(root: string, _config: string, out: Wiring): void 
   }
   for (const { path, before } of writes)
     (before === undefined ? out.created : out.edited).push(path);
+}
+
+// a comment that names a piece connects nothing
+function isThere(path: string, code: string, mark: string): boolean {
+  const script = /\.[jt]s$/.test(path) ? openEdit(code) : undefined;
+  if (script) return names(script, mark);
+  const lines = blankComments(code).split('\n');
+  return lines.some((line) => line.includes(mark) && !line.trimStart().startsWith('//'));
+}
+
+// each comment of the page as blanks, so everything else keeps its place
+function blankComments(code: string): string {
+  let out = '';
+  let at = 0;
+  for (;;) {
+    const open = code.indexOf('<!--', at);
+    if (open < 0) return out + code.slice(at);
+    const close = code.indexOf('-->', open);
+    const end = close < 0 ? code.length : close + 3;
+    out += code.slice(at, open) + code.slice(open, end).replace(/[^\n]/g, ' ');
+    at = end;
+  }
 }
 
 function swap(code: string, from: RegExp, to: string): string | undefined {

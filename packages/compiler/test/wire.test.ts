@@ -420,6 +420,29 @@ describe('init connects a SvelteKit app', () => {
     }
   });
 
+  it('takes a piece left in a comment for what it is, on one line or on several', async () => {
+    const html =
+      '<!--\n  <html lang="%verbaly.lang%" dir="%verbaly.dir%">\n-->\n<html lang="en">\n</html>\n';
+    const root = project('sveltekit', { ...FILES, 'src/app.html': html });
+    expect((await init({ root })).connected).toContain('src/app.html');
+    expect(read(root, 'src/app.html')).toContain('-->\n<html lang="%verbaly.lang%"');
+    const old = '<!-- <html lang="en"> -->\n<html lang="es">\n</html>\n';
+    const kept = project('sveltekit', { ...FILES, 'src/app.html': old });
+    await init({ root: kept });
+    expect(read(kept, 'src/app.html')).toBe(
+      '<!-- <html lang="en"> -->\n<html lang="%verbaly.lang%" dir="%verbaly.dir%">\n</html>\n',
+    );
+    for (const hook of [
+      '/*\nexport const handle = verbalyHandle({ locales });\n*/\nexport const handle = mine;\n',
+      '// export const handle = verbalyHandle({ locales });\nexport const handle = mine;\n',
+    ]) {
+      const theirs = project('sveltekit', { ...FILES, 'src/hooks.server.ts': hook });
+      const { created, next } = await init({ root: theirs });
+      expect(created.filter((file) => file.startsWith('src/'))).toEqual([]);
+      expect(next.join('\n')).toContain('src/hooks.server.ts is yours');
+    }
+  });
+
   it('puts everything back when one of them cannot be written', async () => {
     const root = project('sveltekit', FILES);
     refuseWrites('+layout.ts');
