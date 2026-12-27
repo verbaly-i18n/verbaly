@@ -8,6 +8,71 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.107.0] · 2026-12-27
+
+**Each screen downloads its own texts, not the whole app's.** You notice it the first time someone opens your site. It covers the texts you write in your code, in the language you write them in, and there is nothing to set up. Nothing breaks.
+
+### Highlights
+
+- **The first visit no longer grows with your app.** Counting the texts and Verbaly, an app of 300 texts goes from 14.2 KB to 6.0, and one of 1,000 from 30.8 to 6.3.
+- **Dates, currencies and lists weigh only where you use them.** A page with none of them no longer carries the code that writes them.
+- **Pages start sooner than with 0.106.0.** That version held each one back when it opened, about 50 milliseconds on a slow device, even with no date in it.
+- **Servers answer with less work.** Your translation files are read once, and not again for every visit.
+
+### Added
+
+- **Each text goes with the code that shows it (`@verbaly/compiler`, `@verbaly/vite`, `@verbaly/next`, `@verbaly/unplugin`, `@verbaly/react`, `verbaly`).** A build writes the text of a generated key into its own call, `t("key", 0, "text")`, and as a `text` prop on React's `<Trans>`. A screen loaded later brings its texts with it, and the source catalog leaves the first load. The whole catalog is still built, in a file no page asks for until a key it does not have is read. A text read by its key (`t('key')`, `t.id`) stays in the first load, because a key made at run time may ask for it.
+- **The formats a page carries are the ones its messages name (`verbaly`, `@verbaly/compiler`)**: numbers, dates and lists are three groups, each in a file of its own. A text that arrives later with another format, from a CMS for example, brings the rest by itself, and the page repaints. A server always has every one.
+- **New exports of `verbaly`, for the module the compiler generates:** `createRuntime`, `lateFormats`, `numberFormats`, `dateFormats`, `listFormats`, `formats`, `switchInPlace` and `sharedCatalog`. `createVerbaly` is the same as before and has every format.
+- **A fifth surface in the size gate**: what a page built by the compiler carries.
+
+### Changed
+
+- **A project whose addresses carry no language ships a smaller language switch (`@verbaly/compiler`)**, without the half that writes addresses: 0.6 KB less.
+- **A server reads each translation file once (`@verbaly/compiler`)**, and every request uses that reading. `loadMessages` still returns the plain object, the one React takes as a prop.
+- **`@verbaly/next` writes two modules in a build**, one for the server and one for the browser. Development keeps one.
+- **`verbaly` ships one file per module.** Turbopack keeps a file whole, so with everything in one it put every format in every page.
+- **`{d:relative}` with no formatter says what to pass**, `relativeFormatter`, where it pointed at the compiler. Only an app that calls `createVerbaly` by itself reads it.
+- **The budgets move:** `createVerbaly` alone goes from 3.92 to 3.98 KB, and an app with no compiler from 6.83 to 6.91. A page built by the compiler carries 3.38, where it carried those 3.92.
+
+### Fixed
+
+- **Every page built a date formatter when it started, dates or not (`verbaly`, since 0.106.0).** It was the check of `timeZone`, which now runs only when there is one. In Chrome, the first text goes from 10.0 to 0.8 ms on a desktop, and from 54 to 6 ms with the CPU slowed four times. 0.105.0 took 0.9 and 4.6.
+- **A page of `verbaly render` could download the source catalog for nothing (`verbaly`).** After a language switch had loaded a language whole, the next text read in it asked for the source too.
+
+### Notes
+
+- **Where this comes from:** Aron asked whether Verbaly could weigh less than its 4 KB with nothing taken away. Measured piece by piece, the runtime had 0.65 KB to give. The texts had five times that in an app of 300, because every visitor downloaded all of them.
+- **How the sizes were measured:** real Vite 8 builds of three generated apps with texts of verbaly.dev (40 characters on average), adding up the gzip of every file the first screen loads. 100 texts in 5 routes: 9.2 to 5.8 KB in the source language and 12.2 to 8.8 in Spanish. 300 in 10: 14.2 to 6.0, and 22.1 to 13.9. 1,000 in 25: 30.8 to 6.3, and 55.4 to 30.9. Vite 7 gives the same.
+- **Who does not notice it:** a project that writes its texts in the catalog and reads them by key, as verbaly.dev and the portfolio do. Another language still arrives whole.
+- **When a text does not travel:** when its `t` may not be Verbaly's own (one of the project, a prop, a parameter), since a wrapper that takes a key and its values would drop the text. Its key stays in the catalog, as before. It is also off with `render.inlineCatalog`, where each page already brings its texts.
+- **What the tests of a real build found** before anyone else did: a visitor reading Spanish downloaded the whole English catalog with their first text, and Turbopack shipped every format to every page.
+- **Weighed and left out:** short keys in a build, which take 1.5 KB more off a Spanish page of 300 texts and break whoever loads texts at run time by their key, and warnings with no text, which take 0.5 KB and leave them unexplained.
+- **A server instance** of 2,000 texts in two languages took 1.8 ms per request; now it takes less than 0.01 ms, whatever the number of texts.
+- **Speed**, against 0.106.0, each version in a process of its own: a text and a param do not move (26 and 47 ns). A plural, a currency and a date are within the noise or a little faster.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.98 KB (3.92), a page built by the compiler 3.38 KB (new), a real app with no compiler 6.91 KB (6.83), every export 9.02 KB (8.72), devtools 1.60 KB.
+- **The differential** (0.106.0 from npm against this build): nothing differs on verbaly-web (6 792 renders), the portfolio (638) and the fixture (35).
+- **The support matrix:** 62 of 65 cells green, on Turbopack and webpack for Next. The three red ones are `next dev`, which reloads the page for a new text, as before.
+- **From the canonical tarballs:** the seven official starters are green, on Turbopack and webpack for Next. verbaly-web builds, and its `pnpm check` stops only at the two sizes it still states. The portfolio checks and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen.
+- **First contact:** green under pnpm and npm.
+- **Linux:** the whole suite passes in a container with Node 22.
+- **Pins seen red** with their guard broken: eighteen.
+- **Dependencies:** the fonts of Studio go to 6. Every text measures the same, except one with Cyrillic and Vietnamese that is 0.7 px narrower. The font of the code leaves out their new file of symbols, so it holds what it held. `pnpm audit` has nothing.
+- **Tests:** 3 091 under `pnpm test` and 1 skipped, on Windows with Node 24: 81 more than 0.106.0 (3 010). **3 095 under `pnpm coverage`** and 1 skipped, with 97.4% of lines covered.
+- **Bench:** 12.1x, 9.6x, 4.3x and 5.1x against i18next on plain lookup, two params, a plural and a currency. The build receipt did not move: +126 ms at 200 modules and +667 ms at 1 500, where 0.106.0 had +137 and +651.
+- **The eval of the skill did not run:** the skill did not change.
+
+### Docs impact
+
+- **Figures:** `RUNTIME_KB` 3.98 and `RUNTIME_APP_KB` 6.91, and a new one, 3.38 KB, for a page built by the compiler (`src/constants/size.ts`, `check-size.mjs` and the row of `src/data/table.ts`, which the README already has). The text about a React app that ships "about 5" (`p_code_weight`) is measured again.
+- **`/docs/frameworks/vite`:** "The source language ships with your app" (`li_chunks`) is no longer all of it: a text written in the code travels with its screen, and one read by its key stays in the first load.
+- **`/docs/frameworks/react#next`:** a build writes one module for the server and one for the browser, both in `.verbaly/`.
+- **`/docs/guide/static` or the page on performance:** one short section on what a visitor downloads, with the table of the three apps, when a text does not travel, and `bundle.exclude` and `inlineCatalog` as what comes after.
+- **`/docs/reference/api`:** nothing to teach from the new exports, which the generated module uses. A line that says so is enough.
+- **`/docs/guide/troubleshooting`:** the warning of `{d:relative}` with no formatter has a new text, for an app that calls `createVerbaly` by itself.
+- **The home:** the figure of the runtime, and a place for the theme of this release if the scene of the bundles is touched.
+- **Studio's scene and the names of the MCP tools:** nothing.
+
 ## [0.106.0] · 2026-12-27
 
 **Dates say the same thing to everyone who reads them.** You notice it when a server writes your pages, or when your readers live in another time zone than you. Nothing breaks.
