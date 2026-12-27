@@ -112,10 +112,10 @@ Studio serves your project over localhost: what is missing, what is broken, what
 | Missing translations      | ✅ Listed after every build, check fails CI  | A CLI command, for CI                   | CI step                             | inlang check, in CI                |
 | Broken translations       | ✅ Compared with your text, no setup         | CLI lint, a warning by default          | Syntax errors only                  | inlang check, in CI                |
 | Catalog format            | ✅ Plain JSON                                | JSON                                    | PO, JSON or CSV                     | inlang format, others by plugin    |
-| Coding agents             | ✅ MCP server + skill                        | Skill, hosted MCP (Locize)              | Skills + plugin                     | ❌                                 |
+| Coding agents             | ✅ MCP server + skill                        | Skill, hosted MCP (Locize)              | Skills + plugin                     | Advice for `AGENTS.md`             |
 | Maturity & ecosystem      | Pre-1.0: the API can still change            | Proven at scale, modules for everything | Stable, standard PO for translators | Stable, with the inlang tools      |
 
-Every cell about another tool is the best true thing its own documentation says, read on 2026-11-15 (i18next 27.1.2, Lingui 6.12.0, Paraglide 3.2.2). Sizes are min+gzip of what an app imports, with React external, measured on 2026-12-14 with the same method (i18next 27.2.12, Lingui 6.13.0). The same table is on [verbaly.dev](https://verbaly.dev/#compare).
+Every cell about another tool is the best true thing its own documentation says, read on 2026-11-15 (i18next 27.1.2, Lingui 6.12.0, Paraglide 3.2.2), and Paraglide's agents cell on 2026-12-27 (3.5.1). Sizes are min+gzip of what an app imports, with React external, measured on 2026-12-14 with the same method (i18next 27.2.12, Lingui 6.13.0). The same table is on [verbaly.dev](https://verbaly.dev/#compare).
 
 ## Coding agents
 
