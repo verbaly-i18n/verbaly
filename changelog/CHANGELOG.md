@@ -8,6 +8,61 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.108.0] · 2026-12-30
+
+**Pages made with Next.js download fewer texts in every other language.** You notice it when someone reads your site in a language you did not write it in. An app you already have also needs fewer edits by hand to start using Verbaly. Nothing breaks.
+
+### Highlights
+
+- **A page sends the browser only the texts it can use.** The ones your server already wrote do not travel a second time. In an app of 1,000 texts, most of them written on the server, a page in Spanish goes from 27.6 to 8.2 KB.
+- **One command prepares the texts of an app you already wrote.** `npx verbaly wrap --write` now adds the line each component needs. Before, you added it yourself in every file.
+- **When it is not sure, it leaves your file as it was.** It tells you which line to add and where, as before.
+
+### Added
+
+- **`verbaly wrap` brings `t` to a component that plainly has none (`@verbaly/compiler`, `@verbaly/mcp`).** `--write` adds `const t = useT()` and its import, or `const t = await getT()` in a Server Component of Next, which starts to be `async`. It goes in the import the file already has, after `'use client'`, with the quotes, the semicolons and the line endings of the file. The report says which components get it, before writing and after, and so does `verbaly_wrap`.
+- **`WrapResult.bound` and the type `WrapBound` (`@verbaly/compiler`)**, with the file, the components, the line and the package it comes from. `verbaly_wrap` answers with the same list.
+- **`appInstance`, `chooseLocale` and `putOnPage` (`verbaly`)**, for the adapters. An app has no use for them.
+
+### Changed
+
+- **`getVerbalyProps()` leaves out what only a server says (`@verbaly/next`, `@verbaly/compiler`)**, in a build: a text written with `getT()`, with the `t` of `getVerbaly()` or in the `<Trans>` of `@verbaly/next/server`. Next refuses those imports in a file a browser loads, so no Client Component can ask for one. A text that a Client Component also says still travels, and so does one with a key of its own (`t.id`, `t('key')`), which can be put together while the app runs. Development sends the whole language, as before.
+- **React, Vue and Svelte share the code that was written in each (`verbaly`, `@verbaly/react`, `@verbaly/vue`, `@verbaly/svelte`)**: how a hook finds the app's instance, how a provider puts its own on the page and how the language changes. 75 lines fewer, and nothing changes for who uses them.
+- **One budget moves (Aron):** every export at once, which nobody ships, goes from 9.02 to 9.18 KB. What an app pays does not move.
+- **The skill** says in one sentence that `wrap --write` adds the line and the import where the component is plain.
+
+### Notes
+
+- **Where this comes from:** Aron asked how Verbaly could be faster, lighter, easier to install and better organized, and chose three of what the analysis found.
+- **How the page was measured:** a real build of Next 16.5.3 with 1 000 texts of verbaly.dev in 25 routes, 32 of each 40 in Server Components, gzip of the HTML. In English it was 2.8 KB and still is. A static export gives the same.
+- **Who does not notice it:** an app with nearly every text in Client Components, or one that reads its texts by key. SvelteKit and Nuxt never sent the language inside the page: they load its file, which the browser keeps.
+- **Three lighter shapes were built and left out.** Moving every text to a file apart takes the page to 2.9 KB, but on a first visit with slow 4G and a slow device the page answers later: 1 906 ms against 1 596, and 1 720 when the page announces the file. Sending only what the first render read (3.0 KB) shows the source language for an instant to whoever moves on fast. Handing Next a reference to the file puts every language in every page. A text inside the page travels while the scripts have not started to arrive, so there it costs almost nothing. The shape that ships answers in 1 650 ms against 1 668, with 19.5 KB less.
+- **`wrap` adding the line had been turned down once**, because the hook, the import and the component were a guess. The first two now come out of `package.json`. It still waits in a shared component of Next with no `'use client'`, in an island of Astro, in an app of Vite with no `index.html`, inside a class, `useMemo` or `useCallback`, and in tests and stories.
+- **Tried on two apps that had no Verbaly**, one of Vite and one of Next: `init`, `wrap --write`, `extract`, translate, build, and read in Spanish in Chrome, with no component touched by hand.
+- **Rust, measured again, and this time in a new process per build, as a CI runs:** reading 200 files takes Babel 56 to 62 ms and the Rust parser that comes with Vite 21 to 39. With 1 500 files it is 194 to 215 against 169 to 252. It stays in TypeScript.
+- **Sizes** (`pnpm --filter verbaly size`): `createVerbaly` alone 3.98 KB, a page built by the compiler 3.38 KB and a real app with no compiler 6.91 KB, the three as in 0.107.0. Every export 9.18 KB (9.02), devtools 1.60 KB.
+- **The differential** (0.107.0 from npm against this build): nothing differs on verbaly-web (6 849 renders), the portfolio (638) and the fixture (35).
+- **The support matrix, its Next half:** every build is green on 16.5.3, 16.2.12, 16.0.0, 15.5.31 and 15.0.4, on Turbopack and webpack. The three red cells are `next dev`, which reloads the page for a new text, as before.
+- **First contact and the starters:** green under pnpm and npm, and the seven official starters too: Vite 8.4.6, React 19.3.1, Vue 3.5.48, Svelte 5.63.1, SvelteKit 3.7.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.5.
+- **From the canonical tarballs:** verbaly-web builds and passes its whole `pnpm check`, the portfolio checks its texts and types and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **Linux:** the whole suite passes in a container with Node 22.
+- **Dependencies:** `magic-string` 1.5.4 (`@verbaly/compiler`). For development, `typescript-eslint` 8.79.0, `svelte` 5.63.1, `astro` 7.5.5, `webpack` 5.114.5 and the fonts of Studio 6.0.1: of 44 texts measured in Chrome, only the Vietnamese one moves, 0.6 px narrower. `pnpm outdated -r` is empty and `pnpm audit` has nothing.
+- **Pins seen red** with their guard broken: twenty-three.
+- **Tests:** 3 151 under `pnpm test` and 1 skipped, on Windows with Node 24: 60 more than 0.107.0 (3 091). **3 155 under `pnpm coverage`** and 1 skipped, with 97.4% of lines covered.
+- **A test of Studio gave git one second to answer**, and failed under `pnpm coverage` on a busy machine, where the benches build beside it. It waits longer now. Studio did not change.
+- **Bench:** 11.1x, 9.5x, 4.5x and 5.2x against i18next on plain lookup, two params, a plural and a currency. The build receipt is +136 ms at 200 modules and +726 ms at 1 500. Built in turns with 0.107.0 on the same machine, the two take the same: +709 to +846 ms against +705 to +805.
+- **The eval of the skill did not run:** one sentence of it changed.
+
+### Docs impact
+
+- **`/docs/reference/cli` (`p_wrap`) and `/docs/guide/migrate` (`h_wrap`):** `wrap --write` no longer leaves every file with no `t`: it adds the line and the import where the component is plain, and waits in the cases of the Notes.
+- **`/docs/guide/agents` (`td_t_wrap`):** the same, in one sentence.
+- **`/docs/frameworks/react#next`:** what a page hands the browser in a build, and that a text written with `getT()` stays on the server.
+- **The page on performance or `/docs/guide/static`, where 0.107.0 put its table:** a line for Next, 27.6 to 8.2 KB in the app of 1,000 texts.
+- **`/docs/reference/api`:** `appInstance`, `chooseLocale` and `putOnPage` are for the adapters: a line that says so is enough, beside the ones of 0.107.0.
+- **The copy of the skill the web serves:** one sentence.
+- **Figures, the home, Studio's scene and the names of the MCP tools:** nothing.
+
 ## [0.107.0] · 2026-12-27
 
 **Each screen downloads its own texts, not the whole app's.** You notice it the first time someone opens your site. It covers the texts you write in your code, in the language you write them in, and there is nothing to set up. Nothing breaks.
