@@ -58,7 +58,11 @@ It changes only what it can read for sure. A config that takes running it to kno
 
 ## ⬆️ Moving to a new version: `upgrade`
 
-`npx verbaly upgrade` moves every Verbaly package in your `package.json` in one go, with your own package manager, says which version each one had and has, and ends with `doctor`. The packages are released together and ask for each other at the same version, so moving one alone leaves a project that may not build. `--dry-run` prints the command and runs nothing.
+```bash
+npx @verbaly/compiler@latest upgrade   # works in any project, whatever version it has
+```
+
+It moves every Verbaly package in your `package.json` in one go, with your own package manager, says which version each one had and has, and ends with `doctor`. A project on `0.109.0` or later also has the short form, `npx verbaly upgrade`; an older one answers `unknown command "upgrade"`. The packages are released together and ask for each other at the same version, so moving one alone leaves a project that may not build. `--dry-run` prints the command and runs nothing.
 
 It is worth its own command because `pnpm update` and `npm update` stop short: before `1.0`, a range like `^0.108.0` never accepts `0.109.0`. Verbaly itself asks nobody which version is out. Your package manager does, by your rules, and some of them hold a release back for a day. A package you take from a folder or a repository stays where it is, and the command names it.
 
