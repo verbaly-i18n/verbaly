@@ -203,7 +203,7 @@
     {
       "name": "verbaly_wrap",
       "title": "Wrap hardcoded JSX text",
-      "description": "Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. Text it cannot wrap safely (a sentence split across markup, an expression rendering JSX) is listed as needing a human. A file that does not bind t is never written, because the rewrite would not compile. It comes back in blocked, with the binding this project needs there, so you can add it and run again.",
+      "description": "Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. Text it cannot wrap safely (a sentence split across markup, an expression rendering JSX) is listed as needing a human. Where a component plainly has no t, it also adds the line and the import that bring it, listed in bound. Where that is in doubt the file is not written, because the rewrite would not compile: it comes back in blocked, with the binding this project needs there, so you can add it and run again.",
       "inputSchema": {
         "type": "object",
         "$schema": "https://json-schema.org/draft/2020-12/schema",
@@ -303,6 +303,37 @@
               "additionalProperties": false
             }
           },
+          "bound": {
+            "type": "array",
+            "items": {
+              "type": "object",
+              "properties": {
+                "file": {
+                  "type": "string"
+                },
+                "components": {
+                  "type": "array",
+                  "items": {
+                    "type": "string"
+                  }
+                },
+                "line": {
+                  "type": "string"
+                },
+                "from": {
+                  "type": "string"
+                }
+              },
+              "required": [
+                "file",
+                "components",
+                "line",
+                "from"
+              ],
+              "additionalProperties": false
+            },
+            "description": "Files whose components had no t, with the line and the package that bring it"
+          },
           "blocked": {
             "type": "array",
             "items": {
@@ -338,6 +369,7 @@
           "changed",
           "wrapped",
           "skipped",
+          "bound",
           "blocked"
         ],
         "additionalProperties": false

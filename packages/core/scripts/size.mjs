@@ -51,7 +51,7 @@ const SURFACES = [
   {
     name: 'every export at once (canary, nobody ships this)',
     code: "export * from './dist/index.js';",
-    budget: 9.03,
+    budget: 9.19,
     claims: [],
   },
 ];

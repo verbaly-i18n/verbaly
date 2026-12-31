@@ -26,7 +26,7 @@ Extraction covers `.js`/`.ts`/`.jsx`/`.tsx` **and `.svelte`, `.vue` and `.astro`
 ```bash
 npx @verbaly/compiler init # set a project up: packages, build config, languages (nothing to install first)
 npx verbaly doctor         # diagnose the setup (config, catalogs, wiring, types, translations)
-npx verbaly wrap           # onboarding codemod: report plain JSX text, --write wraps it in t``
+npx verbaly wrap           # onboarding codemod: report plain JSX text, --write wraps it in t`` and brings t
 npx verbaly migrate        # port catalogs from another i18n library (--write applies, --plurals merges)
 npx verbaly extract        # sync catalogs + types
 npx verbaly extract --watch  # keep extracting as you code (dev loop)
@@ -434,7 +434,7 @@ The package exports two layers, and **nothing else is public**. Anything you can
 | An agent's approval | `approveAsAgent` `formatAgentApproval` `draftDoubts` `triageLocale` · types `AgentApproval` `AgentRead` `HeldDraft` `TriageResult` `TriageReason` `TriageSignal`                                                                                                                                                                                                          |
 | Translation         | `translateProject` `writeDrafts` `resolveProvider` `formatTranslateFailures` `formatRejected` · types `TranslateProjectOptions` `TranslateProjectResult` `DraftEntry` `WriteDraftsResult`                                                                                                                                                                                 |
 | Diagnosis           | `doctor` `formatDoctorEntry` `formatDoctorHealth` · types `DoctorResult` `DoctorEntry`                                                                                                                                                                                                                                                                                    |
-| Onboarding          | `wrapProject` `formatWrapResult` · types `WrapResult` `WrapEntry` `WrapSkip` `WrapBlocked` `WrapOptions`                                                                                                                                                                                                                                                                  |
+| Onboarding          | `wrapProject` `formatWrapResult` · types `WrapResult` `WrapEntry` `WrapSkip` `WrapBound` `WrapBlocked` `WrapOptions`                                                                                                                                                                                                                                                      |
 | Static rendering    | `renderSite` `formatRenderWarnings` · types `RenderSiteOptions` `RenderSiteResult`                                                                                                                                                                                                                                                                                        |
 | Command output      | `formatCliError` `isAgent`                                                                                                                                                                                                                                                                                                                                                |
 

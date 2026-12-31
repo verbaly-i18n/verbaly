@@ -1,6 +1,6 @@
 import { writeFileSync } from 'node:fs';
 import MagicString from 'magic-string';
-import { identifierName, parseModule, walk, type AstNode, type NodeOf } from '../scan/ast';
+import { identifierName, parseModule, walk, type AstNode, type NodeOf } from './ast';
 import { withLineEndings } from '../util/eol';
 
 // false for a file it could not write, or one nobody could edit: either way a person has it to do
@@ -18,21 +18,32 @@ export function save(path: string, next: string | undefined, before?: string): b
 export interface Edit {
   code: string;
   body: AstNode[];
-  // 'use client' and the like, wherever a comment put them
+  // 'use client' and the like, wherever a comment put them, and where the last one ends
   directives: string[];
+  head: number;
   s: MagicString;
 }
 
 // nothing for a file the parser had to recover from: an edit there would land anywhere
 export function openEdit(code: string, jsx = false): Edit | undefined {
   try {
-    const file = parseModule(code, jsx);
-    if ((file as { errors?: unknown[] }).errors?.length) return undefined;
-    const directives = file.program.directives.map((entry) => entry.value.value);
-    return { code, body: file.program.body as AstNode[], directives, s: new MagicString(code) };
+    return editOf(parseModule(code, jsx), code, new MagicString(code));
   } catch {
     return undefined;
   }
+}
+
+// the same for a file somebody already read, and may already be writing in
+export function editOf(file: NodeOf<'File'>, code: string, s: MagicString): Edit | undefined {
+  if ((file as { errors?: unknown[] }).errors?.length) return undefined;
+  const { body, directives } = file.program;
+  return {
+    code,
+    body: body as AstNode[],
+    directives: directives.map((entry) => entry.value.value),
+    head: directives.at(-1)?.end ?? 0,
+    s,
+  };
 }
 
 // how many times the code says a name, its import and its declaration among them
@@ -80,15 +91,25 @@ export function useOf(edit: Edit, pkg: string): Use {
   return use;
 }
 
-// after the last import, with the quotes and the semicolons the file already uses
+// the quotes and the semicolons the file already uses, read in its last import
+export function styleOf(edit: Edit): { last?: AstNode; quote: string; semi: string } {
+  const last = edit.body.filter((node) => node.type === 'ImportDeclaration').at(-1);
+  return {
+    last,
+    quote: last && edit.code[last.source.start] === '"' ? '"' : "'",
+    semi: last && edit.code[last.end - 1] !== ';' ? '' : ';',
+  };
+}
+
+// after the last import, or after 'use client', which is one only while nothing goes before it
 export function addImports(edit: Edit, lines: [names: string, from: string][]): void {
-  const imports = edit.body.filter((node) => node.type === 'ImportDeclaration');
-  const last = imports.at(-1);
-  const quote = last && edit.code[last.source.start] === '"' ? '"' : "'";
-  const semi = last && edit.code[last.end - 1] !== ';' ? '' : ';';
-  const text = lines.map(([what, from]) => `import ${what} from ${quote}${from}${quote}${semi}`);
-  if (last) edit.s.appendLeft(last.end, `\n${text.join('\n')}`);
-  else edit.s.prepend(`${text.join('\n')}\n\n`);
+  const { last, quote, semi } = styleOf(edit);
+  const text = lines
+    .map(([what, from]) => `import ${what} from ${quote}${from}${quote}${semi}`)
+    .join('\n');
+  if (last) edit.s.appendLeft(last.end, `\n${text}`);
+  else if (edit.head > 0) edit.s.appendLeft(edit.head, `\n\n${text}`);
+  else edit.s.prepend(`${text}\n\n`);
 }
 
 export function unwrapped(node: AstNode | null | undefined): AstNode | undefined {

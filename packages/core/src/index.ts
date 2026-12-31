@@ -19,6 +19,8 @@ export {
   switchLocale,
 } from './locale';
 export { scoped } from './scoped';
+// what the adapters are made of
+export { appInstance, chooseLocale, putOnPage } from './page';
 export { parse } from './parse';
 export { parseIcu } from './icu';
 export { dateFormats } from './dates';

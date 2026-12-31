@@ -609,6 +609,31 @@ describe('createVerbalyMcp: the onboarding half of the cycle', () => {
     expect(readFileSync(join(root, 'src', 'Page.jsx'), 'utf8')).toContain('<p>Hello there</p>');
   });
 
+  it('wrap brings t to a component that plainly has none, and says which', async () => {
+    const root = makeProject();
+    writeFileSync(
+      join(root, 'package.json'),
+      JSON.stringify({ dependencies: { react: '19', vite: '8', '@verbaly/react': '*' } }),
+    );
+    writeFileSync(join(root, 'index.html'), '');
+    writeFileSync(join(root, 'src', 'Page.jsx'), 'export const Page = () => <p>Hello there</p>;\n');
+    const client = await connect(root);
+    const reply = await client.callTool({ name: 'verbaly_wrap', arguments: { write: true } });
+    expect(structured(reply)).toMatchObject({
+      blocked: [],
+      bound: [
+        {
+          file: 'src/Page.jsx',
+          components: ['Page'],
+          line: 'const t = useT()',
+          from: '@verbaly/react',
+        },
+      ],
+    });
+    expect(resultText(reply)).toContain('added the line that brings t:');
+    expect(readFileSync(join(root, 'src', 'Page.jsx'), 'utf8')).toContain('const t = useT();');
+  });
+
   it('wrap tells an agent where t comes from in this project, and "use client" only in Next', async () => {
     const root = makeProject();
     writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { vue: '^3.5.0' } }));

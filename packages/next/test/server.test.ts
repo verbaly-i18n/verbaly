@@ -42,11 +42,14 @@ async function load(
     routing?: Routing;
     trailingSlash?: TrailingSlash;
     rootLocale?: () => Promise<string | undefined>;
+    pageMessages?: (locale: string) => Promise<Record<string, string> | undefined>;
   } = {},
 ) {
   vi.resetModules();
   const virtual = await import('./mocks/virtual-verbaly');
-  (await import('./mocks/virtual-verbaly-server')).setRootLocale(options.rootLocale);
+  const server = await import('./mocks/virtual-verbaly-server');
+  server.setRootLocale(options.rootLocale);
+  server.setPageMessages(options.pageMessages);
   virtual.requestOptions.cookie = options.cookie;
   virtual.requestOptions.fallback = options.fallback;
   virtual.setRouting(options.routing ?? 'no-prefix');
@@ -156,6 +159,20 @@ describe('@verbaly/next/server', () => {
       locale: 'es',
       messages: { greeting: 'Hola', farewell: 'Chau' },
     });
+  });
+
+  it('sends what a build says its pages need, and the whole catalog where it says nothing', async () => {
+    jar.header = 'es';
+    const page = async (locale: string) => (locale === 'es' ? { greeting: 'Hola' } : undefined);
+    const server = await load({ pageMessages: page });
+    expect(await server.getVerbalyProps()).toEqual({
+      locale: 'es',
+      messages: { greeting: 'Hola' },
+    });
+    // a Server Component still reads all of it
+    expect((await server.getT())('farewell')).toBe('Chau');
+    const whole = await load({ pageMessages: async () => undefined });
+    expect((await whole.getVerbalyProps()).messages).toHaveProperty('farewell');
   });
 });
 

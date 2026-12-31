@@ -14,4 +14,6 @@ declare module 'virtual:verbaly' {
 
 declare module 'virtual:verbaly/server' {
   export const rootLocale: (() => Promise<string | undefined>) | undefined;
+  export const pageMessages:
+    ((locale: string) => Promise<Record<string, string> | undefined>) | undefined;
 }

@@ -1,7 +1,7 @@
 import { existsSync, readdirSync, readFileSync } from 'node:fs';
 import { join } from 'node:path';
 import { walk, type AstNode, type NodeOf } from '../scan/ast';
-import { addImports, names, openEdit, save, unwrapped, type Edit } from './edit';
+import { addImports, names, openEdit, save, unwrapped, type Edit } from '../scan/edit';
 import type { Wiring } from './wire';
 
 const GUIDE = 'https://verbaly.dev/docs/frameworks/react#next';

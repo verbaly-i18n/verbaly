@@ -22,7 +22,7 @@ import {
   sourceLocale,
   trailingSlash,
 } from 'virtual:verbaly';
-import { rootLocale } from 'virtual:verbaly/server';
+import { pageMessages, rootLocale } from 'virtual:verbaly/server';
 
 interface RequestState {
   locale: string;
@@ -194,9 +194,9 @@ export interface VerbalyProviderProps {
   messages?: Record<string, string>;
 }
 
-// messages omitted for the source locale: it already ships inline in the client bundle
+// no messages in the source, which ships with the code, and none only a Server Component says
 export async function getVerbalyProps(): Promise<VerbalyProviderProps> {
   const { locale } = await getRequestState();
   if (locale === sourceLocale) return { locale };
-  return { locale, messages: await loadMessages(locale) };
+  return { locale, messages: (await pageMessages?.(locale)) ?? (await loadMessages(locale)) };
 }

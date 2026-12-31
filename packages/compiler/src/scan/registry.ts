@@ -33,14 +33,23 @@ export class MessageRegistry {
 
   // the keys whose every place carries its own text, so a page needs no catalog to say them
   carried(): Set<string> {
+    return this.everywhere('carries');
+  }
+
+  // the keys only a server says, so a page it wrote needs none of their texts
+  serverOnly(): Set<string> {
+    return this.everywhere('server');
+  }
+
+  private everywhere(mark: 'carries' | 'server'): Set<string> {
     const out = new Set<string>();
     // a key somebody names as a string is read with no text beside it
     const read = this.usedKeys();
     for (const analysis of this.inOrder()) {
-      for (const msg of analysis.tagged) if (msg.carries && !read.has(msg.key)) out.add(msg.key);
+      for (const msg of analysis.tagged) if (msg[mark] && !read.has(msg.key)) out.add(msg.key);
     }
     for (const analysis of this.inOrder()) {
-      for (const msg of analysis.tagged) if (!msg.carries) out.delete(msg.key);
+      for (const msg of analysis.tagged) if (!msg[mark]) out.delete(msg.key);
     }
     return out;
   }

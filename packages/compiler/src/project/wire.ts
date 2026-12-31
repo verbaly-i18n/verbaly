@@ -12,7 +12,7 @@ import {
   useOf,
   type Edit,
   type Use,
-} from './edit';
+} from '../scan/edit';
 import { wireLayout } from './wire-next';
 import { wireSvelteKit } from './wire-sveltekit';
 

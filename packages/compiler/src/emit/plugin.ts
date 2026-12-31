@@ -62,6 +62,8 @@ export interface ClientModules {
   runtime(): string;
   // one language's messages, as the browser receives them
   locale(locale: string): string;
+  // the same without what only a server says, for the page it writes; nothing where that is none
+  page(locale: string): string | undefined;
   // every format, for a page that meets one no message used when it was built
   formats(): string;
   // what each language holds, for a dev server that sends a page only what changed
@@ -85,6 +87,7 @@ export function clientModules(
   // filtered before the detectors run: a group that leaves the bundle takes its parsers with it
   const client = clientCatalogs(cfg, catalogs);
   const inline = cfg.render.inlineCatalog === true;
+  let said: Set<string> | undefined;
   return {
     runtime: () =>
       generateRuntimeModule(cfg, {
@@ -98,6 +101,12 @@ export function clientModules(
       }),
     // a request names the locale, and a name every object inherits is no catalog
     locale: (locale) => generateLocaleModule(own(client, locale) ?? {}),
+    page: (locale) => {
+      const all = own(client, locale) ?? {};
+      const spoken = (said ??= registry?.serverOnly() ?? new Set());
+      const left = without(all, spoken);
+      return left && generateLocaleModule(left);
+    },
     formats: generateFormatsModule,
     messages: client,
   };
@@ -109,11 +118,14 @@ function uncarried(
   client: Catalogs,
   registry: MessageRegistry,
 ): Catalog | undefined {
-  const carried = registry.carried();
-  const source = own(client, cfg.sourceLocale) ?? {};
+  return without(own(client, cfg.sourceLocale) ?? {}, registry.carried());
+}
+
+// the catalog with those keys out of it, or nothing where it has none of them
+function without(catalog: Catalog, keys: ReadonlySet<string>): Catalog | undefined {
   const left = emptyCatalog();
-  for (const [key, message] of Object.entries(source)) if (!carried.has(key)) left[key] = message;
-  return Object.keys(left).length < Object.keys(source).length ? left : undefined;
+  for (const [key, message] of Object.entries(catalog)) if (!keys.has(key)) left[key] = message;
+  return Object.keys(left).length < Object.keys(catalog).length ? left : undefined;
 }
 
 export function loadVirtualModule(

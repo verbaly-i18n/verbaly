@@ -1,11 +1,15 @@
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { join } from 'node:path';
 import MagicString from 'magic-string';
 import { glob } from 'tinyglobby';
 import { cleanJsxText, isTReference } from './analyze';
 import { lineOf, parseModule, walk, type AstNode, type NodeOf } from './ast';
+import { bindT, type Bound, type Hook, type Where } from './bind';
+import { editOf } from './edit';
 import { reachAt, tScopes, type Reach, type TScope } from './reach';
 import type { ResolvedConfig } from '../config/config';
-import { componentAdapters } from '../config/host';
+import { componentAdapters, readDependencies } from '../config/host';
+import { withLineEndings } from '../util/eol';
 import { counted } from '../util/text';
 import { relativePath } from '../util/path';
 
@@ -33,11 +37,17 @@ export interface WrapBlocked {
   binding: string;
 }
 
+// a file whose components had no t, and the line wrap writes in each so they do
+export interface WrapBound extends Bound {
+  file: string;
+}
+
 export interface WrapResult {
   files: number;
   changed: string[];
   wrapped: WrapEntry[];
   skipped: WrapSkip[];
+  bound: WrapBound[];
   blocked: WrapBlocked[];
 }
 
@@ -72,6 +82,39 @@ function bindingFor(cfg: ResolvedConfig, adapters: () => string[], client: boole
   return `no "use client": a Server Component takes \`const t = await getT()\` from @verbaly/next/server, a client one ${onClient}`;
 }
 
+// files of the App Router no Client Component imports: what is in them renders on the server
+const SERVER_ENTRY = /^(?:src\/)?app\/(?:.+\/)?(?:page|layout|template|default|not-found)\.[jt]sx$/;
+
+// what a test or a story renders is an example, and no visitor reads it
+const EXAMPLE = /(?:^|\/)__tests__\/|\.(?:test|spec|stories|story)\.[jt]sx$/;
+
+// the hook a component of this file takes for sure; with nothing, a person says where t comes from
+function hookIn(
+  cfg: ResolvedConfig,
+  adapters: () => string[],
+  file: string,
+  { client, async }: Where,
+): Hook | undefined {
+  if (EXAMPLE.test(file)) return undefined;
+  const has = (path: string): boolean => existsSync(join(cfg.root, path));
+  const declared = (from: string): boolean => Object.hasOwn(readDependencies(cfg.root), from);
+  if (cfg.host === 'next') {
+    // pages/ has no provider of ours
+    if (!declared('@verbaly/next') || !(has('app') || has('src/app'))) return undefined;
+    if (client) return { name: 'useT', from: '@verbaly/next/client' };
+    // with no directive, a file is on the side of whoever imports it, and only these say which
+    return async || SERVER_ENTRY.test(file)
+      ? { name: 'getT', from: '@verbaly/next/server' }
+      : undefined;
+  }
+  // on a server the hook needs a provider: an island of Astro, or an app of Vite with no page
+  if (!cfg.host || cfg.host === 'astro' || (cfg.host === 'vite' && !has('index.html'))) {
+    return undefined;
+  }
+  const only = adapters().length === 1 && adapters()[0] === '@verbaly/react';
+  return only && declared('@verbaly/react') ? { name: 'useT', from: '@verbaly/react' } : undefined;
+}
+
 // a line to add is no help where t already names something else: that one has to be renamed
 function adviceFor({ taken, bare }: Omit<Reach, 'bound'>, binding: () => string): string {
   if (!taken) return binding();
@@ -97,6 +140,7 @@ export async function wrapProject(
     changed: [],
     wrapped: [],
     skipped: [],
+    bound: [],
     blocked: [],
   };
   // read package.json once, and only when a file outside Next needs the hint
@@ -106,7 +150,7 @@ export async function wrapProject(
   for (const file of files) {
     const code = readFileSync(file, 'utf8');
     const label = relativePath(cfg.root, file);
-    const out = wrapCode(code, label);
+    const out = wrapCode(code, label, (where) => hookIn(cfg, adapters, label, where));
     result.wrapped.push(...out.wrapped);
     result.skipped.push(...out.skipped);
     if (out.code === undefined) continue;
@@ -117,7 +161,8 @@ export async function wrapProject(
       result.blocked.push({ file: label, texts: out.wrapped.length, client: out.client, binding });
       continue;
     }
-    if (options.write) writeFileSync(file, out.code);
+    if (out.bound) result.bound.push({ file: label, ...out.bound });
+    if (options.write) writeFileSync(file, withLineEndings(out.code, code));
   }
   return result;
 }
@@ -127,31 +172,38 @@ export interface WrapCodeResult {
   wrapped: WrapEntry[];
   skipped: WrapSkip[];
   hasT: boolean;
+  // what brought t where it was missing
+  bound?: Bound;
   // why the texts wait: a t that is something else, and whether verbaly's is missing as well
   taken?: TScope;
   bare: boolean;
   client: boolean;
 }
 
-export function wrapCode(code: string, file: string): WrapCodeResult {
+export function wrapCode(
+  code: string,
+  file: string,
+  hookOf?: (where: Where) => Hook | undefined,
+): WrapCodeResult {
   const wrapped: WrapEntry[] = [];
   const skipped: WrapSkip[] = [];
 
-  let ast: NodeOf<'Program'>;
+  let parsed: NodeOf<'File'>;
   try {
-    ast = parseModule(code, true).program;
+    parsed = parseModule(code, true);
   } catch {
     // unparseable file: leave it alone
     return { wrapped, skipped, hasT: false, bare: true, client: false };
   }
 
+  const ast = parsed.program;
   const scopes = tScopes(ast);
   const client = hasDirective(ast, 'use client');
   const s = new MagicString(code);
   const visited = new Set<AstNode>();
   let changed = false;
   // every text wrap writes needs a t that reaches it: one that does not keeps the file waiting
-  let reached = true;
+  const unreached: number[] = [];
   let taken: TScope | undefined;
   let bare = false;
   const write = (start: number, end: number, template: string): void => {
@@ -159,7 +211,7 @@ export function wrapCode(code: string, file: string): WrapCodeResult {
     changed = true;
     const reach = reachAt(scopes, start);
     if (reach.bound) return;
-    reached = false;
+    unreached.push(start);
     taken ??= reach.taken;
     bare ||= reach.bare;
   };
@@ -170,8 +222,12 @@ export function wrapCode(code: string, file: string): WrapCodeResult {
     processElement(node);
   });
 
+  // a t that is something else is a person's to rename, and a line of ours would not reach past it
+  const edit = unreached.length > 0 && !taken && hookOf ? editOf(parsed, code, s) : undefined;
+  const bound = edit && bindT(edit, unreached, hookOf!);
+  const reached = unreached.length === 0 || Boolean(bound);
   const hasT = changed ? reached : scopes.some((scope) => scope.bound);
-  const found = { wrapped, skipped, hasT, taken, bare, client };
+  const found = { wrapped, skipped, hasT, taken, bare, client, ...(bound && { bound }) };
   return changed ? { code: s.toString(), ...found } : found;
 
   function processElement(node: NodeOf<'JSXElement' | 'JSXFragment'>): void {
@@ -397,6 +453,12 @@ export function formatWrapResult(result: WrapResult, write: boolean): WrapReport
   for (const entry of write ? texts : result.wrapped) {
     const attr = entry.kind === 'attribute' ? `${entry.attribute} → ` : '';
     lines.push(`  ${entry.file}:${entry.line}  ${attr}"${entry.text}"`);
+  }
+  if (result.bound.length > 0) {
+    lines.push(`  ${write ? 'added' : 'and would add'} the line that brings t:`);
+    for (const { file, line, from, components } of result.bound) {
+      lines.push(`  ${file}  \`${line}\` from ${from}, in ${components.join(', ')}`);
+    }
   }
   if (result.skipped.length > 0) {
     lines.push('  needs a human:');

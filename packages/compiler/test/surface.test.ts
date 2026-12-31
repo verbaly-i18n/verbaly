@@ -146,6 +146,7 @@ const TYPES = [
   'UnreadDrafts',
   'VerbalyConfig',
   'WrapBlocked',
+  'WrapBound',
   'WrapEntry',
   'WrapOptions',
   'WrapResult',

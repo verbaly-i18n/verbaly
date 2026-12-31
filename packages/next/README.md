@@ -74,6 +74,8 @@ export default async function RootLayout({ children }: { children: React.ReactNo
 }
 ```
 
+In a build, the page hands the browser only what a Client Component may show: a text you write with `getT()`, or in the `<Trans>` of `@verbaly/next/server`, is already in the page and does not travel twice. There is nothing to set up.
+
 `export const instant = false` is for `cacheComponents`, which `create-next-app` turns on: a layout that reads the request outside `<Suspense>` fails the build there, and a language chosen by cookie is exactly that. Without `cacheComponents`, leave the line out. To keep pages static instead, put the language in the URL (step 5).
 
 **3. Write text**: Server Components use `getT()`:

@@ -76,23 +76,29 @@ export function writeGeneratedModules(
   const target = registry && 'server';
   const modules = compiler.clientModules(cfg, catalogs, { ...shared, target });
   changed = writeIfChanged(join(dir, 'index.js'), modules.runtime()) || changed;
-  if (registry) {
-    const browser = compiler.clientModules(cfg, catalogs, {
-      ...shared,
-      target: 'browser',
-      registry,
-    });
+  const browser =
+    registry && compiler.clientModules(cfg, catalogs, { ...shared, target: 'browser', registry });
+  if (browser) {
     changed = writeIfChanged(join(dir, 'client.js'), browser.runtime()) || changed;
     changed = writeIfChanged(join(dir, 'formats.js'), browser.formats()) || changed;
   }
-  changed = writeIfChanged(join(dir, 'server.js'), generateServerModule(cfg)) || changed;
 
-  const expected = new Set(cfg.locales.map((locale) => `${locale}.js`));
+  const files = new Map<string, string>();
+  const pages: string[] = [];
   for (const locale of cfg.locales) {
-    changed = writeIfChanged(join(localeDir, `${locale}.js`), modules.locale(locale)) || changed;
+    files.set(`${locale}.js`, modules.locale(locale));
+    // the source ships with the code, and getVerbalyProps never sends it
+    const page = locale === cfg.sourceLocale ? undefined : browser?.page(locale);
+    if (page === undefined) continue;
+    files.set(`${locale}.page.js`, page);
+    pages.push(locale);
+  }
+  changed = writeIfChanged(join(dir, 'server.js'), generateServerModule(cfg, pages)) || changed;
+  for (const [file, content] of files) {
+    changed = writeIfChanged(join(localeDir, file), content) || changed;
   }
   for (const file of readdirSync(localeDir)) {
-    if (!expected.has(file)) {
+    if (!files.has(file)) {
       rmSync(join(localeDir, file));
       changed = true;
     }

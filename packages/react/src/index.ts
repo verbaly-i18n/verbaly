@@ -9,7 +9,9 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  persistLocale,
+  appInstance,
+  chooseLocale,
+  putOnPage,
   type DictionaryInput,
   type Params,
   type TFunction,
@@ -20,28 +22,6 @@ import { renderTrans, type TransProps } from './render';
 export type { TransOptions, TransProps } from './render';
 
 const VerbalyContext = createContext<Verbaly | null>(null);
-
-// what verbaly/app registers in a browser; a server holds one instance per request instead
-const APP_INSTANCE = Symbol.for('verbaly.app');
-
-function appInstance(): Verbaly | null {
-  if (typeof document === 'undefined') return null;
-  return ((globalThis as Record<symbol, unknown>)[APP_INSTANCE] as Verbaly | undefined) ?? null;
-}
-
-// the instances this page renders with, the first one first: verbaly/app's switchLocale reads it
-const PAGE = Symbol.for('verbaly.page');
-
-function putOnPage(instance: unknown): () => void {
-  const page = globalThis as Record<symbol, unknown[] | undefined>;
-  const shown = (page[PAGE] ??= []);
-  shown.push(instance);
-  // one entry: a dialog in an app of its own can share the instance of the page
-  return () => {
-    const at = shown.indexOf(instance);
-    if (at >= 0) shown.splice(at, 1);
-  };
-}
 
 export interface VerbalyProviderProps<D extends DictionaryInput> {
   instance: Verbaly<D>;
@@ -86,24 +66,8 @@ function bound<T extends Pick<TFunction, 'id'>>(t: T): T {
 export function useLocale(): [string, (locale: string) => void] {
   const instance = useVerbaly();
   useVersion(instance);
-  const set = useMemo(() => (locale: string) => choose(instance, locale), [instance]);
+  const set = useMemo(() => (locale: string) => chooseLocale(instance, locale), [instance]);
   return [instance.locale, set];
-}
-
-// how the app changes language, put on its instances by verbaly/app or by the framework
-const SWITCH = Symbol.for('verbaly.switch');
-
-type Switch = (locale: string, options: { now: true }) => unknown;
-
-// at once, so the last write wins; the page follows: <html lang>, dir and the stored choice
-function choose(instance: Verbaly, locale: string): void {
-  const run = (instance as unknown as Record<symbol, Switch | undefined>)[SWITCH];
-  if (run) {
-    void run(locale, { now: true });
-    return;
-  }
-  instance.setLocale(locale);
-  persistLocale(locale);
 }
 
 function useVersion<D extends DictionaryInput>(instance: Verbaly<D>): number {

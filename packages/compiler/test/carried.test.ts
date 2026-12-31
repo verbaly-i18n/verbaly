@@ -99,6 +99,65 @@ describe('a text its call can carry', () => {
   });
 });
 
+describe('a text only a server says', () => {
+  const said = (files: Record<string, string>): string[] => {
+    const registry = new MessageRegistry();
+    for (const [file, code] of Object.entries(files))
+      registry.update(file, analyzeFile(code, file));
+    const texts = registry.messages();
+    return [...registry.serverOnly()].map((key) => texts.get(key)!.message).sort();
+  };
+  const SERVER = '@verbaly/next/server';
+  const page = (line: string, from = SERVER, name = 'getT') =>
+    `import { ${name} } from '${from}';\nexport default async function P() { ${line} }`;
+
+  it.each([
+    ['the t of getT', page('const t = await getT(); return t`Hi`;')],
+    ['one for a language', page("const t = await getT({ locale: 'es' }); return t`Hi`;")],
+    ['getT by another name', page('const t = await mine(); return t`Hi`;', SERVER, 'getT as mine')],
+    ['the instance', page('const { t } = await getVerbaly(); return t`Hi`;', SERVER, 'getVerbaly')],
+    ['<Trans>', page('return <Trans>Hi</Trans>;', SERVER, 'Trans')],
+  ])('%s', (_, code) => {
+    expect(said({ 'app/page.tsx': code })).toEqual(['Hi']);
+  });
+
+  it.each([
+    ['a hook', page('const t = useT(); return t`Hi`;', '@verbaly/next/client', 'useT')],
+    ['<Trans> of a component', page('return <Trans>Hi</Trans>;', '@verbaly/react', 'Trans')],
+    ['a getT of the project', page('const t = await getT(); return t`Hi`;', './i18n')],
+    ['the t of verbaly/app', `${APP}t\`Hi\`;`],
+    ['a parameter inside that page', page('const t = await getT(); return [1].map((t) => t`Hi`);')],
+    ['a key somebody may put together', page("const t = await getT(); return t.id('a.b')`Hi`;")],
+  ])('never %s', (_, code) => {
+    expect(said({ 'app/page.tsx': code })).toEqual([]);
+  });
+
+  it('is one a page still needs while anything else says it, or names its key', () => {
+    const server = page('const t = await getT(); return [t`Hi`, t`Bye`];');
+    const client =
+      "import { useT } from '@verbaly/react';\nfunction A() { const t = useT(); return t`Hi`; }";
+    expect(said({ 'a.tsx': server, 'b.tsx': client })).toEqual(['Bye']);
+    const names = `${APP}t('${stableKey('Bye')}');`;
+    expect(said({ 'a.tsx': server, 'b.tsx': client, 'c.ts': names })).toEqual([]);
+  });
+
+  it('leaves the texts of its page and stays in the catalog of the language', () => {
+    const cfg = resolveConfig({ root: '.', sourceLocale: 'en', locales: ['en', 'es'] });
+    const registry = new MessageRegistry();
+    const code = page('const t = await getT(); return t`Hi`;');
+    registry.update('app/page.tsx', analyzeFile(code, 'app/page.tsx'));
+    const es = { [stableKey('Hi')]: 'Hola', other: 'Otro' };
+    const modules = clientModules(cfg, { en: {}, es }, { registry });
+    expect(modules.page('es')).toBe('export default {"other":"Otro"};\n');
+    expect(modules.locale('es')).toContain('Hola');
+    // nothing to leave out, and no scan to know it: the page takes the catalog as it is
+    expect(clientModules(cfg, { en: {}, es: { other: 'Otro' } }, { registry }).page('es')).toBe(
+      undefined,
+    );
+    expect(clientModules(cfg, { en: {}, es }).page('es')).toBe(undefined);
+  });
+});
+
 describe('a call written with its text', () => {
   const HI = stableKey('Hi');
 

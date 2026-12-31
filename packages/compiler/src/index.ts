@@ -131,7 +131,14 @@ export type { DoctorEntry, DoctorResult } from './project/doctor';
 
 // formatWrapResult is public because verbaly_wrap says a run in the words the CLI uses
 export { formatWrapResult, wrapProject } from './scan/wrap';
-export type { WrapBlocked, WrapEntry, WrapOptions, WrapResult, WrapSkip } from './scan/wrap';
+export type {
+  WrapBlocked,
+  WrapBound,
+  WrapEntry,
+  WrapOptions,
+  WrapResult,
+  WrapSkip,
+} from './scan/wrap';
 
 export { formatRenderWarnings, renderSite } from './emit/site';
 export type { RenderSiteOptions, RenderSiteResult } from './emit/site';

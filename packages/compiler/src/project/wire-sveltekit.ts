@@ -1,6 +1,6 @@
 import { existsSync, readFileSync, rmSync } from 'node:fs';
 import { join } from 'node:path';
-import { names, openEdit, save } from './edit';
+import { names, openEdit, save } from '../scan/edit';
 import type { Wiring } from './wire';
 
 const GUIDE = 'https://verbaly.dev/docs/frameworks/svelte#sveltekit';

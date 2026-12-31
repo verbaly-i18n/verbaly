@@ -42,6 +42,8 @@ export interface TaggedMessage {
   singleQuote?: boolean;
   // its key is its text's hash and its t or <Trans> is verbaly's own: the call can carry the text
   carries?: true;
+  // and that t or <Trans> is one only a server has, so no page asks for the text
+  server?: true;
 }
 
 export interface UsedKey {
@@ -247,11 +249,13 @@ export function analyzeScript(
 
   const given = new Set(options.ours);
   const oursTrans = bindings.named(TRANS, CARRIES_TEXT).has(TRANS);
+  const serverTrans = bindings.named(TRANS, SERVER_ONLY).has(TRANS);
   for (const entry of tagged) {
     if (!entry.carries) continue;
     const name = code.slice(entry.tagStart, entry.tagEnd);
     const known = entry.jsx ? oursTrans : (bindings.ours(name, entry.tagStart) ?? given.has(name));
     if (!known) delete entry.carries;
+    else if (entry.jsx ? serverTrans : bindings.onServer(name, entry.tagStart)) entry.server = true;
   }
 
   const renamed = bindings.renamed(options.renamed);
@@ -300,6 +304,8 @@ export const OTHER_I18N =
 const TRANS = 'Trans';
 // the <Trans> that reads the text its call carries: only jsx is written back with one
 const CARRIES_TEXT = /^@verbaly\/(?:react|next)(?:\/|$)/;
+// it reads the request, so Next refuses it in a file a browser loads
+const SERVER_ONLY = /^@verbaly\/next\/server$/;
 
 // what hands out verbaly's t: the core and every adapter; isAppModule covers the project's
 export const VERBALY_SOURCE = /^(?:verbaly|@verbaly\/[\w-]+(?:\/[\w-]+)*)$/;
@@ -409,8 +415,26 @@ class Bindings {
   ours(name: string, at?: number): boolean | undefined {
     // $t reads the store t holds
     const read = name.replace(/^\$/, '');
+    const bound = this.nearest(read, at);
+    if (bound) return bound.gives?.() ?? false;
     const found = this.imports.get(read);
-    let answer = found && isAppModule(found.source) && found.imported === 't';
+    return found && isAppModule(found.source) && found.imported === 't';
+  }
+
+  // the t there is what getT() or getVerbaly() of a server hands out
+  onServer(name: string, at: number): boolean {
+    const init = this.nearest(name, at)?.init;
+    const inner = init?.type === 'AwaitExpression' ? init.argument : init;
+    const read = inner?.type === 'CallExpression' ? inner.callee : undefined;
+    return SERVER_ONLY.test(this.imports.get(identifierName(read))?.source ?? '');
+  }
+
+  // the declaration that says what the name is there, or an empty one for a parameter
+  private nearest(
+    read: string,
+    at?: number,
+  ): { init?: AstNode; gives?: () => boolean } | undefined {
+    let found: { init?: AstNode; gives?: () => boolean } | undefined;
     let reach = Infinity;
     const nearer = (bound: string, scope: AstNode): boolean => {
       const holds =
@@ -421,14 +445,14 @@ class Bindings {
       return true;
     };
     for (const { name: bound, init, scope } of this.declared) {
-      if (nearer(bound, scope)) answer = this.handsOutT(init);
+      if (nearer(bound, scope)) found = { init, gives: () => this.handsOutT(init) };
     }
     for (const { name: bound, init, scope } of this.destructured) {
-      if (nearer(bound, scope)) answer = this.carriesT(init);
+      if (nearer(bound, scope)) found = { init, gives: () => this.carriesT(init) };
     }
     // a parameter is whatever its caller passes: a wrapper may take a key and its values alone
-    for (const { name: bound, scope } of this.params) if (nearer(bound, scope)) answer = false;
-    return answer;
+    for (const { name: bound, scope } of this.params) if (nearer(bound, scope)) found = {};
+    return found;
   }
 
   renamed(seed: readonly string[] = []): Set<string> {
