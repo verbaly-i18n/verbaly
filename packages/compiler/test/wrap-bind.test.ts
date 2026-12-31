@@ -108,6 +108,19 @@ describe('wrap brings t to a component that plainly has none', () => {
     expect(code.slice(code.indexOf('Three'))).not.toContain('useT');
   });
 
+  it('leaves alone the component that has its own, in a file with both', async () => {
+    const one =
+      "import { useT } from '@verbaly/react';\nexport function One() {\n  const t = useT();\n  return <h1>First title</h1>;\n}\n";
+    const { code, result } = await wrap(
+      `${one}export function Two() {\n  return <h1>Second title</h1>;\n}\n`,
+    );
+    expect(result.bound[0]!.components).toEqual(['Two']);
+    expect(code.match(/const t = useT\(\);/g)).toHaveLength(2);
+    expect(code.match(/import \{ useT \}/g)).toHaveLength(1);
+    expect(code).toContain('{t`First title`}');
+    expect(code).toContain('{t`Second title`}');
+  });
+
   it('goes in the import the file already has, and after use client', async () => {
     const held = await wrap(
       'import { Trans } from \'@verbaly/react\';\nexport function App() {\n  return <p title="Good day"><Trans>Read <b>it</b></Trans></p>;\n}\n',

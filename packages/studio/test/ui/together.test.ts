@@ -48,6 +48,8 @@ const git = (...args: string[]) =>
   execFileSync('git', [...OURS.flatMap((setting) => ['-c', setting]), ...args], { cwd: root, env });
 
 const realFetch = globalThis.fetch;
+// git answers in its own time on a busy machine: one that never does is what fails here
+const soon = (check: () => void) => vi.waitFor(check, { timeout: 15_000 });
 
 beforeEach(async () => {
   root = mkdtempSync(join(tmpdir(), 'verbaly-studio-together-'));
@@ -97,12 +99,12 @@ describe('the panel on the real server', () => {
 
   it('saves, shows it as a change, and takes it back with who wrote it', async () => {
     expect(await studio.save('es', 'nav.home', 'Portada', 'Inicio')).toBeNull();
-    await vi.waitFor(() => expect(changed()).toEqual(['nav.home Portada']));
+    await soon(() => expect(changed()).toEqual(['nav.home Portada']));
     expect(studio.changes?.files).toEqual(['locales/es.json', 'verbaly.lock']);
     await studio.undo();
     expect(es()['nav.home']).toBe('Inicio');
-    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home unread'));
-    await vi.waitFor(() => expect(changed()).toEqual([]));
+    await soon(() => expect(kinds()[0]).toBe('nav.home unread'));
+    await soon(() => expect(changed()).toEqual([]));
   });
 
   it('refuses what the gate refuses, with the same sentence the editor shows', async () => {
@@ -119,16 +121,14 @@ describe('the panel on the real server', () => {
       'pay.old',
     ]);
     expect(loadState(cfg).drafts.es).toBeUndefined();
-    await vi.waitFor(() =>
-      expect(kinds().slice(0, 2)).toEqual(['nav.home ready', 'pay.old ready']),
-    );
+    await soon(() => expect(kinds().slice(0, 2)).toEqual(['nav.home ready', 'pay.old ready']));
   });
 
   it('keeps one for the text of today, and goes back', async () => {
     await studio.keep('es', 'pay.old');
     expect(kinds()[1]).toBe('pay.old ready');
     await studio.undo();
-    await vi.waitFor(() => expect(kinds()[1]).toBe('pay.old outdated'));
+    await soon(() => expect(kinds()[1]).toBe('pay.old outdated'));
   });
 
   it('hears an agent, loses no text to it, and puts its text back as the commit had it', async () => {
@@ -139,10 +139,10 @@ describe('the panel on the real server', () => {
     expect(es()['nav.home']).toBe('Pantalla de inicio');
 
     await studio.pulse();
-    await vi.waitFor(() => expect(changed()).toEqual(['nav.home Pantalla de inicio']));
+    await soon(() => expect(changed()).toEqual(['nav.home Pantalla de inicio']));
     await studio.putBack(studio.changes!.changes[0]!);
     expect(es()['nav.home']).toBe('Inicio');
-    await vi.waitFor(() => expect(changed()).toEqual([]));
+    await soon(() => expect(changed()).toEqual([]));
   });
 
   // Proved able to fail by leaving the approval out of what undo hands back: it was unread again.
@@ -164,7 +164,7 @@ describe('the panel on the real server', () => {
     // and without the line the same text waits for you again
     config(['en', 'es']);
     await studio.pulse();
-    await vi.waitFor(() => expect(kinds()[0]).toBe('nav.home unread'));
+    await soon(() => expect(kinds()[0]).toBe('nav.home unread'));
   });
 
   // Proved able to fail by undoing the first language only: the second stayed marked as read.
@@ -180,7 +180,7 @@ describe('the panel on the real server', () => {
     expect(loadState(await loadConfig(root)).drafts).toEqual({});
     await studio.undo();
     expect(lock()).toBe(before);
-    await vi.waitFor(() => expect(studio.unreadCount).toBe(2));
+    await soon(() => expect(studio.unreadCount).toBe(2));
   });
 
   // an agent wrote "6 days" for 60 in the second language while the first was being saved
@@ -237,7 +237,7 @@ describe('the panel on the real server', () => {
     expect(home().row.source).toBe('Leave the site');
     expect(home().kind).toBe('outdated');
     expect(await studio.save('es', 'nav.home', 'Salir del sitio', 'Inicio')).toBeNull();
-    await vi.waitFor(() => expect(home().kind).toBe('ready'));
+    await soon(() => expect(home().kind).toBe('ready'));
   });
 
   it('never calls up to date a text written next to an older source', async () => {
@@ -245,7 +245,7 @@ describe('the panel on the real server', () => {
     await studio.refresh();
     await codeSays('Leave the site');
     expect(await studio.save('es', 'nav.home', 'Portada', 'Inicio')).toBeNull();
-    await vi.waitFor(() => expect(home().row.source).toBe('Leave the site'));
+    await soon(() => expect(home().row.source).toBe('Leave the site'));
     expect(home().kind).toBe('outdated');
   });
 
@@ -254,7 +254,7 @@ describe('the panel on the real server', () => {
     await studio.refresh();
     await codeSays('Close the page');
     await studio.keep('es', 'nav.home');
-    await vi.waitFor(() => expect(home().row.source).toBe('Close the page'));
+    await soon(() => expect(home().row.source).toBe('Close the page'));
     expect(home().kind).toBe('outdated');
   });
 

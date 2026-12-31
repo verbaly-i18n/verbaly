@@ -5,7 +5,7 @@ import { defineConfig } from 'vitest/config';
 export default defineConfig({
   // the store is written with runes, so its tests need the compiler that reads them
   plugins: [svelte({ configFile: false })],
-  test: { testTimeout: 20000 },
+  test: { testTimeout: 20000, hookTimeout: 20000 },
   resolve: {
     // the build of Svelte a browser gets: the server one has no reactivity to test
     conditions: ['browser'],
