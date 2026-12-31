@@ -50,6 +50,15 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
               .describe('What to write or rename so t is in scope, for this framework'),
           }),
         ),
+        outside: z
+          .array(z.object({ pattern: z.string(), files: z.array(z.string()), texts: z.number() }))
+          .describe(
+            'Folders with hardcoded texts that include leaves out, so nothing there was read',
+          ),
+        include: z
+          .string()
+          .optional()
+          .describe('The include line for the verbaly config that takes those folders in'),
       }),
       annotations: writes(true),
     },

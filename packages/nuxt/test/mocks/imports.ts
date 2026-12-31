@@ -3,7 +3,12 @@ import { shallowRef, type Ref } from 'vue';
 export const headInputs: unknown[] = [];
 const states = new Map<string, Ref<unknown>>();
 let runtimePublic: Record<string, unknown> = {};
-let runtimeApp: { baseURL?: string } = {};
+interface AppConfig {
+  baseURL?: string;
+  buildAssetsDir?: string;
+  cdnURL?: string;
+}
+let runtimeApp: AppConfig = {};
 let requestUrl = new URL('http://localhost/');
 
 // what Nuxt's two routers share, the one of pages and the one of an app without them
@@ -74,6 +79,10 @@ export function setRequestUrl(path: string, baseURL?: string): void {
   runtimeApp = baseURL === undefined ? {} : { baseURL };
 }
 
+export function setAppConfig(app: AppConfig): void {
+  runtimeApp = app;
+}
+
 // simulates a value already hydrated from the SSR payload
 export function seedState(key: string, value: unknown): void {
   states.set(key, shallowRef(value));
@@ -94,7 +103,7 @@ export function useState<T>(key: string, init?: () => T): Ref<T> {
 
 export function useRuntimeConfig(): {
   public: Record<string, unknown>;
-  app?: { baseURL?: string };
+  app?: AppConfig;
 } {
   return { public: runtimePublic, app: runtimeApp };
 }

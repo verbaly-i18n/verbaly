@@ -28,6 +28,8 @@ export interface RuntimeModuleOptions {
   uncarried?: Catalog;
   // a dev server's page: what changes arrives over its socket and repaints in place
   hot?: boolean;
+  // the files each language reads in the browser build, for a server that names them in its page
+  files?: Record<string, string[]>;
 }
 
 export const HOT_MESSAGES = 'verbaly:messages';
@@ -128,6 +130,14 @@ export function adoptPage(options) {
 `;
 }
 
+// verbalyHandle and the Nuxt plugin read it: nobody has to pass it in the app they already have
+function leaveFiles(files: Record<string, string[]>): string {
+  return `// what a page announces, so its language is on the way before the script that asks for it
+globalThis[Symbol.for('verbaly.files')] = ${literal(files)};
+
+`;
+}
+
 // "__proto__": in an object literal sets the prototype; computed, it stays a key like any other
 function loaderKey(locale: string): string {
   return locale === '__proto__' ? '["__proto__"]' : JSON.stringify(locale);
@@ -160,7 +170,7 @@ export function generateRuntimeModule(
   const sourceImport = lazy
     ? ''
     : uncarried
-      ? `\n// what the code does not say where it shows it\nconst source = ${catalogLiteral(uncarried)};\n`
+      ? `\n// what the code does not say where it shows it\nconst source = ${literal(uncarried)};\n`
       : `import source from ${singleQuoted(importPath(cfg.sourceLocale))};\n`;
   const zone = cfg.timeZone
     ? // after the options: undefined is a visitor with no zone saved, not a choice
@@ -197,7 +207,7 @@ export function generateRuntimeModule(
     ? `, lateFormats({${groups.map((name) => ` ...${name},`).join('')} }, () => import(${singleQuoted(options.formatsImport ?? FORMATS_IMPORT)}), () => made.addMessages(made.locale, {}))`
     : '';
 
-  const saved = keepsChoice(cfg, inline);
+  const saved = startsIn(cfg, inline) === 'choice';
 
   return `import {
   ${create},
@@ -259,7 +269,7 @@ export async function loadMessages(locale) {${lazy || uncarried ? '' : `\n  if (
   return loader ? (await loader()).default : {};
 }
 
-${server ? READ_ONCE : ''}${slices}${options.hot ? HOT_MODULE : ''}${saved ? '// an instance the app makes, or a language it sets, wins over the saved one\nlet decided = false;\n\n' : ''}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
+${server ? READ_ONCE : ''}${options.files ? leaveFiles(options.files) : ''}${slices}${options.hot ? HOT_MODULE : ''}${saved ? '// an instance the app makes, or a language it sets, wins over the saved one\nlet decided = false;\n\n' : ''}// per-request/per-instance factory (SSR): the singleton below is browser/SPA-only
 export function createInstance(options) {${inline ? '\n  const page = readSlice();' : ''}${saved ? '\n  decided = true;' : ''}
   const made = ${options.hot ? 'track(' : ''}${browser ? 'createRuntime' : 'createVerbaly'}({
     locale: ${inline ? `page ? page.locale : ${src}` : src},
@@ -321,15 +331,16 @@ const PER_REQUEST = new Set<ResolvedConfig['host']>(['next', 'nuxt', 'sveltekit'
 
 // a page render wrote in Spanish, bound by an instance in the source, would be painted back to it
 function startLocale(cfg: ResolvedConfig, inline: boolean): string {
-  if (inline || cfg.routing === 'no-prefix' || PER_REQUEST.has(cfg.host)) return '';
+  if (startsIn(cfg, inline) !== 'address') return '';
   return `{ locale: ${readAddress(cfg)} ?? sourceLocale }`;
 }
 
-// one address for every language and nothing on it but this instance: only the browser remembers
-function keepsChoice(cfg: ResolvedConfig, inline: boolean): boolean {
-  return (
-    !inline && cfg.routing === 'no-prefix' && !PER_REQUEST.has(cfg.host) && cfg.host !== 'astro'
-  );
+// where the module's own instance takes its first language from: neither is a page that says it
+export function startsIn(cfg: ResolvedConfig, inline: boolean): 'address' | 'choice' | undefined {
+  if (inline || PER_REQUEST.has(cfg.host)) return undefined;
+  if (cfg.routing !== 'no-prefix') return 'address';
+  // one address for every language and nothing on it but this instance: only the browser remembers
+  return cfg.host === 'astro' ? undefined : 'choice';
 }
 
 // never the browser's own language: only a choice says a half translated one is wanted
@@ -386,8 +397,8 @@ if (typeof document !== 'undefined') {
 }
 
 // "__proto__": in an object literal sets the prototype; computed, it stays a key like any other
-function catalogLiteral(catalog: Catalog): string {
-  return JSON.stringify(catalog).replace(/([{,])"__proto__":/, '$1["__proto__"]:');
+function literal(map: Record<string, unknown>): string {
+  return JSON.stringify(map).replace(/([{,])"__proto__":/, '$1["__proto__"]:');
 }
 
 // a module of its own, so the formats no message uses stay in a file no page asks for
@@ -396,7 +407,7 @@ export function generateFormatsModule(): string {
 }
 
 export function generateLocaleModule(catalog: Catalog): string {
-  return `export default ${catalogLiteral(catalog)};\n`;
+  return `export default ${literal(catalog)};\n`;
 }
 
 export interface DtsOptions {

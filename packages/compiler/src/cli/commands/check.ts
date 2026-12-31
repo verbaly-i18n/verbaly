@@ -1,8 +1,8 @@
-import { loadCatalogs } from '../../catalog/catalog';
+import { loadCatalogs, type Catalogs } from '../../catalog/catalog';
 import { unreadDrafts } from '../../catalog/state';
 import { loadState, readState, type State } from '../../catalog/lock';
 import type { ResolvedConfig } from '../../config/config';
-import { check } from '../../gate/check';
+import { check, relativeCheck } from '../../gate/check';
 import {
   checkNextSteps,
   formatCheckResult,
@@ -10,6 +10,7 @@ import {
   githubCheckAnnotations,
 } from '../../gate/report';
 import { extractProject } from '../../scan/extract';
+import type { MessageRegistry } from '../../scan/registry';
 import { counted } from '../../util/text';
 import type { CliValues } from '../args';
 import { byLocale, fail, say, warn } from '../output';
@@ -21,8 +22,14 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
     process.exitCode = 1;
     return;
   }
+  if (values.json && values.reporter) {
+    fail('[verbaly] --json and --reporter are two formats of the same answer, use one');
+    process.exitCode = 1;
+    return;
+  }
   const registry = await extractProject(cfg);
   const catalogs = loadCatalogs(cfg);
+  if (values.json) return printJson(cfg, values, catalogs, registry);
   const state = checkState(cfg, values.drafts === true || values.outdated === true);
   const result = check(cfg, catalogs, registry, state.fingerprints);
   // opt-in: unreviewed machine translations and outdated ones block the merge too
@@ -67,6 +74,37 @@ export async function checkCommand(cfg: ResolvedConfig, values: CliValues): Prom
     );
   }
   process.exitCode = 1;
+}
+
+// the lists of verbaly_missing for whoever has no MCP; ok says what the exit code says
+function printJson(
+  cfg: ResolvedConfig,
+  values: CliValues,
+  catalogs: Catalogs,
+  registry: MessageRegistry,
+): void {
+  const gating = values.drafts === true || values.outdated === true;
+  const { state, problem } = gating
+    ? { state: loadState(cfg), problem: undefined }
+    : readState(cfg);
+  const result = check(cfg, catalogs, registry, state.fingerprints);
+  const unreviewed = values.drafts
+    ? Object.entries(unreadDrafts(cfg, catalogs, state).waiting).map(([locale, keys]) => ({
+        locale,
+        keys,
+      }))
+    : undefined;
+  const ok =
+    result.ok && !unreviewed?.length && !(values.outdated === true && result.outdated.length > 0);
+  console.log(
+    JSON.stringify({
+      ...relativeCheck(cfg.root, result),
+      ok,
+      ...(unreviewed && { unreviewed }),
+      ...(problem && { stateProblem: problem }),
+    }),
+  );
+  if (!ok) process.exitCode = 1;
 }
 
 // check reads the state for its warnings, and it only has to be readable when a flag gates on it

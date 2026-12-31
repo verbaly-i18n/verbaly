@@ -634,6 +634,23 @@ describe('createVerbalyMcp: the onboarding half of the cycle', () => {
     expect(readFileSync(join(root, 'src', 'Page.jsx'), 'utf8')).toContain('const t = useT();');
   });
 
+  it('wrap names the folder include leaves out, with the line that takes it in', async () => {
+    const root = makeProject();
+    mkdirSync(join(root, 'components'));
+    writeFileSync(
+      join(root, 'components', 'Cart.jsx'),
+      'export const Cart = () => <p>Your cart</p>;\n',
+    );
+    const client = await connect(root);
+    const reply = await client.callTool({ name: 'verbaly_wrap', arguments: {} });
+    expect(structured(reply)).toMatchObject({
+      wrapped: [],
+      outside: [{ files: ['components/Cart.jsx'], texts: 1 }],
+      include: expect.stringMatching(/^include: \['\{src,app\}.*', 'components\/.*'\]$/),
+    });
+    expect(resultText(reply)).toContain('components/  1 text in 1 file');
+  });
+
   it('wrap tells an agent where t comes from in this project, and "use client" only in Next', async () => {
     const root = makeProject();
     writeFileSync(join(root, 'package.json'), JSON.stringify({ dependencies: { vue: '^3.5.0' } }));

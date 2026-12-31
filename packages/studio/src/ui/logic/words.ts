@@ -97,6 +97,7 @@ export function whyOf(cell: Cell, kind: Kind): string {
 export const HEALTH: Record<string, string> = {
   config: 'Your settings',
   cli: 'The verbaly command',
+  versions: 'The Verbaly packages you have installed',
   catalogs: 'Your catalogs',
   locales: 'The names of your languages',
   routing: 'Where the language lives in your urls',

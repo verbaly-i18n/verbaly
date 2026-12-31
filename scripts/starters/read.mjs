@@ -1,6 +1,6 @@
 // how a built starter is read: as files, over http as a browser asks, and in a real browser
 import { execFileSync, spawn } from 'node:child_process';
-import { readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readFileSync, writeFileSync } from 'node:fs';
 import { createServer } from 'node:net';
 import { createRequire } from 'node:module';
 import { delimiter, join, resolve } from 'node:path';
@@ -70,8 +70,31 @@ export function expectPainted(where, locale, page, extra = {}) {
   }
 }
 
+// the file of es a page asks for along with its script, in an app with no server or with one
+function announcedIn(html) {
+  const said = /data-language-files="([^"]+)"/.exec(html)?.[1];
+  if (said) return JSON.parse(said.replaceAll('&quot;', '"')).files.es?.[0];
+  return /<link rel="modulepreload" href="([^"]*\/es-[^"]*)"/.exec(html)?.[1];
+}
+
+// it has to be there, and hold that language: a wrong name is a download for nothing
+async function expectAnnounced(where, html, read) {
+  const file = announcedIn(html);
+  if (!file) throw new Failure(`read ${where}`, 'the page never asks for the texts in es');
+  const text = await read(file);
+  if (!text.includes(PAINTED.es[0]))
+    throw new Failure(`read ${where}`, `${file} has no "${PAINTED.es[0]}": ${text.slice(0, 300)}`);
+}
+
+const over = (url) => async (file) => (await fetch(new URL(file, url))).text();
+
 // a built single-page app: no saved choice, the second language saved, and its language control
-export function spa(dir, extra) {
+export async function spa(dir, extra) {
+  const inDist = (file) => {
+    const path = join(dir, 'dist', file);
+    return existsSync(path) ? readFileSync(path, 'utf8') : 'no such file';
+  };
+  await expectAnnounced('index.html', inDist('index.html'), inDist);
   for (const [where, locale, flags] of [
     ['en, saved nothing', 'en', []],
     ['es, saved es', 'es', ['es']],
@@ -146,7 +169,7 @@ async function serving(dir, start, visit) {
 }
 
 // a server-rendered app, asked in each language the way a browser asks
-export function server(start) {
+export function server(start, { announces = false } = {}) {
   return (dir, extra) =>
     serving(dir, start, async (url, output) => {
       // the last asks the way a browser does after a language control saved its choice
@@ -163,6 +186,7 @@ export function server(start) {
         if (page.status !== 200)
           throw new Failure(`read ${where}`, `${page.status}\n${output().slice(-3000)}`);
         expectPainted(where, locale, page, extra);
+        if (announces && locale === 'es') await expectAnnounced(where, page.html, over(url));
       }
       return 'en and es rendered by the server, and es from the saved choice';
     });
@@ -174,6 +198,7 @@ async function ask(url, headers = {}) {
   const html = await response.text();
   return {
     status: response.status,
+    html,
     path: new URL(response.url).pathname,
     text: textOf(html),
     lang: /<html[^>]*\slang="([^"]*)"/.exec(html)?.[1],
@@ -213,7 +238,10 @@ const ADDRESSES = {
 };
 
 // what a person does: open the page, change the language, reload, come back in another browser
-export function visit(start, { routing = 'no-prefix', from, html = true, missing, then } = {}) {
+export function visit(
+  start,
+  { routing = 'no-prefix', from, html = true, missing, then, announces = false } = {},
+) {
   return (dir, extra) =>
     serving(dir, start, async (url, output) => {
       const { en, es, click } = { ...ADDRESSES[routing], ...from };
@@ -243,6 +271,11 @@ export function visit(start, { routing = 'no-prefix', from, html = true, missing
           if (page.status !== 404)
             throw new Failure(`read ${missing}`, `it answered ${page.status}, not 404`);
         }
+      }
+      if (announces) {
+        const path = routing === 'no-prefix' ? '/' : '/es';
+        const page = await ask(at(path), { 'accept-language': 'es' });
+        await expectAnnounced(`${path} for its language`, page.html, over(url));
       }
       const browser = await launch();
       try {

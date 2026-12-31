@@ -357,7 +357,7 @@ describe('doctor', () => {
     expect(outside?.level).toBe('warn');
     expect(outside?.message).toContain('components/save.ts');
     expect(outside?.fix).toContain(
-      '"components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}"',
+      "include: ['{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}', 'components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}']",
     );
   });
 

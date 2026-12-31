@@ -38,6 +38,26 @@ export interface VerbalyHandleOptions {
   base?: string;
 }
 
+// where Kit's own script starts from, in the page: with no script there, nothing reads a language
+const KIT_START = '/immutable/entry/start.';
+
+// the page's language along with that script, instead of once it has arrived and asked for it
+function announce(html: string, locale: string): string {
+  const files = (globalThis as Record<symbol, Record<string, string[]> | undefined>)[
+    Symbol.for('verbaly.files')
+  ];
+  const at = files && Object.hasOwn(files, locale) ? html.indexOf(KIT_START) : -1;
+  if (at < 0) return html;
+  const from = Math.max(html.lastIndexOf('"', at), html.lastIndexOf("'", at)) + 1;
+  const folder = `${html.slice(from, at)}/immutable/chunks/`;
+  // a security policy that names each script holds a preload to the same nonce
+  const nonce = /\snonce="[^"]{1,200}"/.exec(html)?.[0] ?? '';
+  const links = files![locale]!.map(
+    (file) => `<link rel="modulepreload" href="${folder}${file}"${nonce}>`,
+  );
+  return html.replace('</head>', () => `${links.join('')}</head>`);
+}
+
 // server hook: sets event.locals.verbalyLocale, fills %verbaly.lang% and opens the front door
 export function verbalyHandle(options: VerbalyHandleOptions) {
   const { locales, cookie = LOCALE_COOKIE } = options;
@@ -79,7 +99,7 @@ export function verbalyHandle(options: VerbalyHandleOptions) {
     event.locals.verbalyLocale = resolved;
     return resolve(event, {
       transformPageChunk: ({ html }) =>
-        html
+        announce(html, resolved)
           .replaceAll(LANG_PLACEHOLDER, resolved)
           .replaceAll(DIR_PLACEHOLDER, localeDirection(resolved)),
     });

@@ -2,7 +2,14 @@
 import { afterEach, beforeEach, describe, expect, it } from 'vitest';
 import type { Verbaly } from 'verbaly';
 import plugin from '../src/runtime/plugin';
-import { headInputs, navigate, resetNuxtMock, seedState, setRequestUrl } from './mocks/imports';
+import {
+  headInputs,
+  navigate,
+  resetNuxtMock,
+  seedState,
+  setAppConfig,
+  setRequestUrl,
+} from './mocks/imports';
 import { loadedLocales, setRouting } from './mocks/virtual-verbaly';
 
 const runPlugin = plugin as unknown as (nuxtApp: unknown) => Promise<void>;
@@ -230,6 +237,49 @@ describe('runtime plugin (a link inside the app)', () => {
     const instance = await run({ 'accept-language': 'pt' });
     await navigate('/es');
     expect(instance.locale).toBe('pt');
+  });
+});
+
+describe('runtime plugin (the language asked for along with the page)', () => {
+  const FILES = Symbol.for('verbaly.files');
+  const left = globalThis as Record<symbol, unknown>;
+  beforeEach(() => {
+    left[FILES] = { es: ['es-a.js'], pt: ['pt-b.js', 'x.js'] };
+  });
+  afterEach(() => {
+    delete left[FILES];
+  });
+  const links = (): unknown[] =>
+    headInputs.flatMap((input) => (input as { link?: { href: string }[] }).link ?? []);
+
+  it.each([
+    [{}, '/_nuxt/'],
+    [{ baseURL: '/', buildAssetsDir: '/_nuxt/', cdnURL: '' }, '/_nuxt/'],
+    [{ baseURL: '/shop/', buildAssetsDir: 'files' }, '/shop/files/'],
+    [
+      { baseURL: '/shop/', buildAssetsDir: '/_nuxt/', cdnURL: 'https://cdn.x' },
+      'https://cdn.x/_nuxt/',
+    ],
+  ])('names its files where %o serves them', async (app, folder) => {
+    setAppConfig(app);
+    await run({ 'accept-language': 'pt' });
+    expect(links()).toEqual([
+      { rel: 'modulepreload', href: `${folder}pt-b.js` },
+      { rel: 'modulepreload', href: `${folder}x.js` },
+    ]);
+  });
+
+  it('names nothing in the source language, nor in the browser', async () => {
+    await run({ 'accept-language': 'en' });
+    seedState('verbaly:locale', 'es');
+    await run();
+    expect(links()).toEqual([]);
+  });
+
+  it('names nothing where the build left no names', async () => {
+    delete left[FILES];
+    await run({ 'accept-language': 'es' });
+    expect(links()).toEqual([]);
   });
 });
 

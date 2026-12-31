@@ -140,13 +140,16 @@ export const HOSTS = {
         ],
       },
     ],
-    read: server((port) => [
-      'node_modules/vite/bin/vite.js',
-      'preview',
-      '--port',
-      String(port),
-      '--strictPort',
-    ]),
+    read: server(
+      (port) => [
+        'node_modules/vite/bin/vite.js',
+        'preview',
+        '--port',
+        String(port),
+        '--strictPort',
+      ],
+      { announces: true },
+    ),
   },
   next: {
     create: ['create-next-app@latest', 'app', '--yes', '--use-pnpm', '--disable-git'],
@@ -208,7 +211,7 @@ export const HOSTS = {
       ),
     },
     builds: [{ steps: [['pnpm', 'run', 'build']] }],
-    read: server(() => ['.output/server/index.mjs']),
+    read: server(() => ['.output/server/index.mjs'], { announces: true }),
   },
   astro: {
     create: ['create-astro@latest', 'app', '--template', 'minimal', '--no-install', '--no-git'],

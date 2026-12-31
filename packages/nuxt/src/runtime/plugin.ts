@@ -28,6 +28,12 @@ import {
 } from 'virtual:verbaly';
 import { shallowRef } from 'vue';
 
+interface AppConfig {
+  baseURL?: string;
+  buildAssetsDir?: string;
+  cdnURL?: string;
+}
+
 interface VerbalyRuntimeConfig {
   cookie?: string | false;
   fallback?: string;
@@ -80,6 +86,17 @@ function followAddress(instance: Verbaly, unprefixed: string | undefined): void 
     current = next;
     instance.setLocale(next);
   });
+}
+
+// the page's language along with the page's script, and not once that script asks for it
+function announce(locale: string, app: AppConfig = {}): void {
+  const files = (globalThis as Record<symbol, Record<string, string[]> | undefined>)[
+    Symbol.for('verbaly.files')
+  ];
+  if (!files || !Object.hasOwn(files, locale)) return;
+  const dir = (app.buildAssetsDir ?? '/_nuxt/').split('/').filter(Boolean).join('/');
+  const folder = `${(app.cdnURL || app.baseURL || '/').replace(/\/$/, '')}/${dir}/`;
+  useHead({ link: files[locale]!.map((file) => ({ rel: 'modulepreload', href: folder + file })) });
 }
 
 // what useLocale and switchLocale run here: the cookie the server reads, and Nuxt's own router
@@ -150,6 +167,7 @@ export default defineNuxtPlugin(async (nuxtApp: NuxtAppLike) => {
   const instance = await createRequestInstance(locale.value);
   nuxtApp.vueApp.use(verbalyPlugin(instance));
   switchInNuxt(instance, cookieName, runtime.app?.baseURL);
+  if (nuxtApp.ssrContext) announce(locale.value, runtime.app);
 
   // <html lang> and <html dir> follow the live locale
   const lang = shallowRef(instance.locale);

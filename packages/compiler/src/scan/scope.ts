@@ -5,12 +5,13 @@ import { SOURCE_EXTENSIONS, type ResolvedConfig } from '../config/config';
 import { analyzeFile } from './sfc';
 import { warnOnce } from '../util/warn';
 import { relativePath } from '../util/path';
+import { singleQuoted } from '../util/text';
 
 // a hint before Babel is asked: t`, t.id('…')` or a Svelte $t`
 const TAGGED_HINT = /(?<![\w$.])\$?t(?:\.id\s*\([^)]*\))?\s*`/;
 
 // folders that hold builds or vendored code, never the app's own source
-const NOT_SOURCE = [
+export const NOT_SOURCE = [
   '**/node_modules/**',
   '**/dist/**',
   '**/build/**',
@@ -23,9 +24,14 @@ function relativeId(cfg: ResolvedConfig, id: string): string {
 }
 
 // the include pattern that would cover a file: its top folder with the extensions extract reads
-function suggestedPattern(rel: string): string {
+export function suggestedPattern(rel: string): string {
   const slash = rel.indexOf('/');
   return slash < 0 ? rel : `${rel.slice(0, slash)}/**/*.${SOURCE_EXTENSIONS}`;
+}
+
+// the whole line: written with the new folder alone, include would lose the ones it had
+export function includeWith(cfg: ResolvedConfig, patterns: string[]): string {
+  return `include: [${[...cfg.include, ...patterns].map(singleQuoted).join(', ')}]`;
 }
 
 export interface OutsideFile {
@@ -34,7 +40,7 @@ export interface OutsideFile {
 }
 
 // the relative path of a project file neither include nor exclude names, judged before any read
-function outsidePath(cfg: ResolvedConfig): (id: string) => string | undefined {
+export function outsidePath(cfg: ResolvedConfig): (id: string) => string | undefined {
   const included = picomatch(cfg.include);
   const excluded = picomatch(cfg.exclude);
   return (id) => {
@@ -63,8 +69,8 @@ export function createOutsideCheck(
 export function formatOutside(cfg: ResolvedConfig, found: OutsideFile): string {
   return (
     `${relativeId(cfg, found.file)} uses t\`…\` outside the include of your verbaly config, so its ` +
-    `texts are never extracted and show in ${cfg.sourceLocale} in every language: add ` +
-    `"${found.pattern}" to include (or the file to exclude, if it is not app code)`
+    `texts are never extracted and show in ${cfg.sourceLocale} in every language: set ` +
+    `${includeWith(cfg, [found.pattern])} (or add the file to exclude, if it is not app code)`
   );
 }
 

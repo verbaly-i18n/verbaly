@@ -130,13 +130,21 @@ const react = (change = {}) =>
   cell('vite-react', {
     pages: ['react'],
     catalog: pick(['guests']),
-    read: visit(VITE_PREVIEW, { html: false }),
+    read: visit(VITE_PREVIEW, { html: false, announces: true }),
     ...change,
   });
 const vue = (change = {}) =>
-  cell('vite-vue', { pages: ['vue'], read: visit(VITE_PREVIEW, { html: false }), ...change });
+  cell('vite-vue', {
+    pages: ['vue'],
+    read: visit(VITE_PREVIEW, { html: false, announces: true }),
+    ...change,
+  });
 const svelte = (change = {}) =>
-  cell('vite-svelte', { pages: ['svelte'], read: visit(VITE_PREVIEW, { html: false }), ...change });
+  cell('vite-svelte', {
+    pages: ['svelte'],
+    read: visit(VITE_PREVIEW, { html: false, announces: true }),
+    ...change,
+  });
 // a link to this page in another language, and the back button, with no load
 const languageLinks = (routing) => {
   if (routing === 'no-prefix') return undefined;
@@ -157,21 +165,21 @@ const kit = (routing, change = {}) =>
   cell('sveltekit', {
     pages: routing === 'no-prefix' ? ['sveltekit'] : ['sveltekit', 'sveltekit-prefix'],
     config: routing === 'no-prefix' ? undefined : { routing },
-    read: visit(VITE_PREVIEW, { routing, then: languageLinks(routing) }),
+    read: visit(VITE_PREVIEW, { routing, then: languageLinks(routing), announces: true }),
     ...change,
   });
 const nuxt = (routing, change = {}) =>
   cell('nuxt', {
     pages: ['nuxt'],
     config: routing === 'no-prefix' ? undefined : { routing },
-    read: visit(NUXT_START, { routing }),
+    read: visit(NUXT_START, { routing, announces: true }),
     ...change,
   });
 
 const nuxtPages = (routing) =>
   nuxt(routing, {
     pages: ['nuxt-pages'],
-    read: visit(NUXT_START, { routing, then: languageLinks(routing) }),
+    read: visit(NUXT_START, { routing, then: languageLinks(routing), announces: true }),
   });
 
 const TURBOPACK = { label: 'turbopack', steps: [['pnpm', 'run', 'build']] };

@@ -118,6 +118,59 @@ describe('verbalyHandle', () => {
     expect(opts?.transformPageChunk?.({ html, done: true })).toBe('<html lang="ar" dir="rtl">');
   });
 
+  describe('the language asked for along with the page', () => {
+    const FILES = Symbol.for('verbaly.files');
+    const left = globalThis as Record<symbol, unknown>;
+    beforeEach(() => {
+      left[FILES] = { es: ['es-a.js'], pt: ['pt-b.js', 'x.js'] };
+    });
+    afterEach(() => {
+      delete left[FILES];
+    });
+    const START = 'import("./_app/immutable/entry/start.B1.js")';
+    const page = (script: string): string =>
+      `<html lang="%verbaly.lang%"><head><title>x</title></head><body><script>${script}</script></body></html>`;
+    const shown = async (html: string, language: string): Promise<string> => {
+      const { opts } = await run(
+        verbalyHandle({ locales: LOCALES }),
+        makeEvent({ 'accept-language': language }),
+      );
+      return opts!.transformPageChunk!({ html, done: true })!;
+    };
+
+    it.each([
+      ['./_app', START],
+      ['/shop/_app', START.replace('./', '/shop/')],
+      ['https://cdn.x/_app', START.replace('./', 'https://cdn.x/')],
+      ['../_app', "import('../_app/immutable/entry/start.B1.js')"],
+    ])('names its files under %s, where Kit starts from', async (folder, script) => {
+      const html = await shown(page(script), 'pt');
+      expect(html).toContain(
+        `<title>x</title><link rel="modulepreload" href="${folder}/immutable/chunks/pt-b.js">` +
+          `<link rel="modulepreload" href="${folder}/immutable/chunks/x.js"></head>`,
+      );
+      expect(html).toContain('<html lang="pt">');
+    });
+
+    it('takes the nonce a security policy gave the page', async () => {
+      const html = await shown(page(START).replace('<script>', '<script nonce="N0">'), 'es');
+      expect(html).toContain('/es-a.js" nonce="N0"></head>');
+    });
+
+    it.each([
+      ['the source language', START, 'en'],
+      ['a page with no script of Kit', '', 'es'],
+      ['a build in one file', 'import("./_app/immutable/bundle.B1.js")', 'es'],
+    ])('leaves %s as it was', async (_, script, language) => {
+      expect(await shown(page(script), language)).not.toContain('modulepreload');
+    });
+
+    it('leaves the page as it was where the build left no names', async () => {
+      delete left[FILES];
+      expect(await shown(page(START), 'es')).not.toContain('modulepreload');
+    });
+  });
+
   it('reads the locale from the url, over a cookie that says otherwise', async () => {
     const event = makeEvent({ 'accept-language': 'en' }, { [LOCALE_COOKIE]: 'en' }, '/es/docs');
     await run(verbalyHandle({ locales: LOCALES, routing: 'prefix-except-source' }), event);

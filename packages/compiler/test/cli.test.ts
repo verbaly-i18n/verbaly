@@ -802,6 +802,69 @@ describe('runCli: check', () => {
     expect(process.exitCode).toBe(1);
   });
 
+  describe('--json', () => {
+    // one object and nothing else, or a script that parses it breaks
+    const answer = (): Record<string, unknown> => {
+      expect(vi.mocked(console.error)).not.toHaveBeenCalled();
+      expect(vi.mocked(console.log)).toHaveBeenCalledTimes(1);
+      return JSON.parse(output(log)) as Record<string, unknown>;
+    };
+    const hello = stableKey('Hello {name}');
+    const code = 'export const x = t`Hello ${name}`;\nexport const y = t("ghost");\n';
+
+    it('gives the lists of the gate, with paths of the project, and exits 1', async () => {
+      const root = makeProject({ en: { [hello]: 'Hello {name}' }, es: { [hello]: 'Hola' } }, code);
+      await runCli(['check', '--root', root, '--json']);
+      expect(answer()).toMatchObject({
+        ok: false,
+        missing: [],
+        unknown: [{ key: 'ghost', files: ['src/app.ts'] }],
+        broken: [{ locale: 'es', key: hello, severity: 'error' }],
+        collisions: [],
+      });
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('says ok and leaves the exit code alone where the gate passes', async () => {
+      const root = makeProject({ en: { hi: 'Hi' }, es: { hi: 'Hola' } });
+      await runCli(['check', '--root', root, '--json']);
+      expect(answer().ok).toBe(true);
+      expect(process.exitCode).toBeUndefined();
+    });
+
+    it.each([
+      ['--drafts', { drafts: { es: ['hi'] } }, { unreviewed: [{ locale: 'es', keys: ['hi'] }] }],
+      [
+        '--outdated',
+        { fingerprints: { es: { hi: stamp('Hey', 'Hola') } } },
+        { outdated: [{ locale: 'es', key: 'hi' }] },
+      ],
+    ])('fails under %s on what the text report fails on', async (flag, lock, found) => {
+      const root = makeProject({ en: { hi: 'Hi' }, es: { hi: 'Hola' } });
+      writeFileSync(join(root, 'verbaly.lock'), JSON.stringify({ version: 1, ...lock }));
+      await runCli(['check', '--root', root, '--json']);
+      expect(process.exitCode).toBeUndefined();
+      vi.mocked(console.log).mockClear();
+      await runCli(['check', '--root', root, '--json', flag]);
+      expect(answer()).toMatchObject({ ok: false, ...found });
+      expect(process.exitCode).toBe(1);
+    });
+
+    it('says a lock it could not read inside the answer', async () => {
+      const root = makeProject({ en: { hi: 'Hi' }, es: { hi: 'Hola' } });
+      writeFileSync(join(root, 'verbaly.lock'), '{ half');
+      await runCli(['check', '--root', root, '--json']);
+      expect(answer().stateProblem).toContain('verbaly.lock');
+    });
+
+    it('refuses a reporter beside it', async () => {
+      const root = makeProject({ en: {} });
+      await runCli(['check', '--root', root, '--json', '--reporter', 'github']);
+      expect(output(error)).toContain('use one');
+      expect(process.exitCode).toBe(1);
+    });
+  });
+
   it('passes when every locale is complete', async () => {
     const root = makeProject({ en: {}, es: {} }, 'export const x = t`Hello there`;\n');
     await runCli(['extract', '--root', root]);

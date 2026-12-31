@@ -15,6 +15,7 @@ import { statusCommand } from './commands/status';
 import { studioCommand } from './commands/studio';
 import { translateCommand } from './commands/translate';
 import { typegenCommand } from './commands/typegen';
+import { upgradeCommand } from './commands/upgrade';
 import { wrapCommand } from './commands/wrap';
 import { fail } from './output';
 
@@ -23,6 +24,7 @@ const HELP = `verbaly · i18n compiler
 Usage:
   verbaly init       set a project up: config, catalogs, packages and your build (detects your framework)
   verbaly doctor     diagnose the setup (config, catalogs, plugin, types, keys)
+  verbaly upgrade    move every Verbaly package to the newest version, together
   verbaly wrap       find hardcoded JSX text and wrap it in t\`…\` (report; --write applies)
   verbaly migrate    port catalogs from another i18n library (report; --write applies)
   verbaly extract    scan sources, update catalogs and types
@@ -46,7 +48,7 @@ Options:
   --watch            keep extracting as source files change (extract)
   --write            apply the rewrites instead of only reporting (wrap, migrate)
   --plurals          also merge _one/_other into one message with variants (migrate)
-  --json             machine-readable output (status, studio)
+  --json             machine-readable output (status, check, studio)
   --port <n>         start on another port than 4747 (studio)
   --no-open          do not open the browser (studio)
   --no-install       connect the project and leave the packages for you to install (init)
@@ -56,7 +58,7 @@ Options:
   --agent            sign as an agent where the config says review: 'agent' (review --approve, import)
   --reporter <name>  failure format: text (default) or github annotations (check)
   --model <id>       model override for the claude provider (translate)
-  --dry-run          list what would happen, write nothing (translate, import, extract)
+  --dry-run          list what would happen, write nothing (translate, import, extract, upgrade)
   --format <f>       export format: xliff (default), csv, excel, po, android-xml or ios-strings (export)
   --out <path>       export directory (export, default: verbaly-export)
   --missing          export only untranslated entries (export)
@@ -78,7 +80,7 @@ The claude provider needs @anthropic-ai/sdk installed and ANTHROPIC_API_KEY set.
 
 type Command = (cfg: ResolvedConfig, values: CliValues, positionals: string[]) => Promise<void>;
 
-// every command but init, which runs before a config exists
+// every command but init and upgrade, which run before a config is read
 const COMMANDS: Record<string, Command> = {
   doctor: doctorCommand,
   extract: extractCommand,
@@ -127,6 +129,8 @@ export async function runCli(args: string[] = process.argv.slice(2)): Promise<vo
   }
 
   if (command === 'init') return initCommand(values);
+  // a config can import a package that is half moved, and this is what puts it right
+  if (command === 'upgrade') return upgradeCommand(values);
 
   // a command name is data: constructor or toString is no command either, and it is said first
   if (!Object.hasOwn(COMMANDS, command)) {
@@ -166,12 +170,13 @@ const COMMON_FLAGS = new Set(['root', 'dir', 'source', 'locales', 'help', 'versi
 export const COMMAND_FLAGS: Record<string, string[]> = {
   init: ['no-install'],
   doctor: [],
+  upgrade: ['dry-run'],
   extract: ['prune', 'dry-run', 'watch'],
   typegen: [],
   wrap: ['write'],
   migrate: ['write', 'plurals'],
   status: ['json'],
-  check: ['reporter', 'drafts', 'outdated'],
+  check: ['reporter', 'drafts', 'outdated', 'json'],
   translate: ['model', 'dry-run'],
   review: ['approve', 'agent', 'locale'],
   export: ['format', 'out', 'missing'],

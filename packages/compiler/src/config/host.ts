@@ -89,7 +89,7 @@ const HOSTS: (HostSetup & { dep: string; bundler?: true })[] = [
 export const WIRING_PACKAGES = [...new Set(HOSTS.map((host) => host.pkg))];
 
 // package.json as it parses, or nothing: a folder without one, or one that is not an object
-function readManifest(root: string): Record<string, unknown> | undefined {
+export function readManifest(root: string): Record<string, unknown> | undefined {
   try {
     const manifest: unknown = JSON.parse(readFileSync(join(root, 'package.json'), 'utf8'));
     return typeof manifest === 'object' && manifest !== null

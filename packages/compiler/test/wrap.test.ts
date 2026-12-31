@@ -4,7 +4,7 @@ import { join } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { resolveConfig } from '../src/config/config';
 import { analyzeFile } from '../src/scan/sfc';
-import { wrapCode, wrapProject } from '../src/scan/wrap';
+import { formatWrapResult, wrapCode, wrapProject } from '../src/scan/wrap';
 
 const APP_WITH_T = 'const t = useT();\nexport const x = <h1>Welcome back</h1>;\n';
 
@@ -392,5 +392,61 @@ export function A() {
     expect(await told(code.replace('react-i18next', './i18n'))).toContain(
       '(it comes from useTranslation)',
     );
+  });
+});
+
+describe('the folders wrap did not look at', () => {
+  const CARD = 'export const Card = () => <h2>Your cart</h2>;\n';
+  const DEFAULT = '{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}';
+  const OTHER = 'components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}';
+
+  async function wrapIn(files: Record<string, string>, include?: string[], write = false) {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-outside-'));
+    for (const [file, code] of Object.entries(files)) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), code);
+    }
+    const result = await wrapProject(resolveConfig({ root, include }), { write });
+    return { root, result, lines: formatWrapResult(result, write).lines.join('\n') };
+  }
+
+  it('says how many texts each has, and the whole include line that takes them in', async () => {
+    const { result, lines } = await wrapIn({
+      'app/page.tsx': APP_WITH_T,
+      'components/cart.tsx': CARD,
+      'components/ui/pay.tsx': CARD.replace('Your cart', 'Pay now'),
+    });
+    expect(result.wrapped.map((entry) => entry.file)).toEqual(['app/page.tsx']);
+    expect(result.outside).toEqual([
+      { pattern: OTHER, files: ['components/cart.tsx', 'components/ui/pay.tsx'], texts: 2 },
+    ]);
+    // the folder alone would take app/ out
+    expect(result.include).toBe(`include: ['${DEFAULT}', '${OTHER}']`);
+    expect(lines).toContain('components/  2 texts in 2 files');
+    expect(lines).toContain(result.include!);
+  });
+
+  it('never writes in them', async () => {
+    const { root } = await wrapIn({ 'components/cart.tsx': CARD }, undefined, true);
+    expect(readFileSync(join(root, 'components/cart.tsx'), 'utf8')).toBe(CARD);
+  });
+
+  it.each([
+    ['a test', 'components/cart.test.tsx'],
+    ['a folder of tests', 'tests/helpers/page.tsx'],
+    ['a story', 'components/cart.stories.tsx'],
+    ['a build', 'dist/cart.jsx'],
+    ['a package', 'node_modules/ui/cart.jsx'],
+  ])('keeps quiet about %s', async (_, file) => {
+    const { result, lines } = await wrapIn({ [file]: CARD });
+    expect(result.outside).toEqual([]);
+    expect(result.include).toBeUndefined();
+    expect(lines).toBe('');
+  });
+
+  it('keeps quiet about a folder with nothing to wrap, and where scanning is off', async () => {
+    const plain = { 'components/cart.tsx': 'export const Card = () => <Icon />;\n' };
+    expect((await wrapIn(plain)).result.outside).toEqual([]);
+    expect((await wrapIn({ 'components/cart.tsx': CARD }, [])).result.outside).toEqual([]);
   });
 });

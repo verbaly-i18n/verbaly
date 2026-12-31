@@ -58,6 +58,8 @@ export {
   transformSource,
   writeBuildTypes,
 } from './emit/plugin';
+// a page that names the files of its language, so they come along with its script
+export { announceLanguages } from './emit/announce';
 export { SOURCE_FILE_RE } from './config/config';
 export type { ClientModules, PluginOptions } from './emit/plugin';
 export { transformCode } from './scan/transform';
@@ -136,6 +138,7 @@ export type {
   WrapBound,
   WrapEntry,
   WrapOptions,
+  WrapOutside,
   WrapResult,
   WrapSkip,
 } from './scan/wrap';

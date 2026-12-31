@@ -6,7 +6,7 @@ declare module '#imports' {
   export function useState<T>(key: string, init?: () => T): Ref<T>;
   export function useRuntimeConfig(): {
     public: Record<string, unknown>;
-    app?: { baseURL?: string };
+    app?: { baseURL?: string; buildAssetsDir?: string; cdnURL?: string };
   };
   export function useHead(input: Record<string, unknown>): void;
   export function useRequestURL(): URL;

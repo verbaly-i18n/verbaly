@@ -13,6 +13,7 @@ import {
 } from '../catalog/catalog';
 import { check, gatePasses, warningCount, type CheckResult } from '../gate/check';
 import { checkNextSteps, formatBuildReport, formatCheckResult } from '../gate/report';
+import { filesByLanguage, languageFile } from './announce';
 import {
   generateFormatsModule,
   generateLocaleModule,
@@ -66,6 +67,8 @@ export interface ClientModules {
   page(locale: string): string | undefined;
   // every format, for a page that meets one no message used when it was built
   formats(): string;
+  // the file a language gets in a browser build; nothing where the bundler names it by itself
+  file(locale: string): string | undefined;
   // what each language holds, for a dev server that sends a page only what changed
   messages: Catalogs;
 }
@@ -76,18 +79,24 @@ export interface ClientOptions extends Pick<
 > {
   // the scan of a build that writes each text into its call: those leave the source catalog
   registry?: MessageRegistry;
+  // a build of the browser's half too, so the server can name its files: a dev server has none
+  named?: boolean;
 }
 
 // what the browser receives, decided in one place for a virtual module and for files on disk
 export function clientModules(
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  { registry, ...options }: ClientOptions = {},
+  { registry, named, ...options }: ClientOptions = {},
 ): ClientModules {
   // filtered before the detectors run: a group that leaves the bundle takes its parsers with it
   const client = clientCatalogs(cfg, catalogs);
   const inline = cfg.render.inlineCatalog === true;
   let said: Set<string> | undefined;
+  // a request names the locale, and a name every object inherits is no catalog
+  const localeModule = (locale: string): string => generateLocaleModule(own(client, locale) ?? {});
+  const file = (locale: string): string | undefined =>
+    languageFile(cfg, locale, () => localeModule(locale));
   return {
     runtime: () =>
       generateRuntimeModule(cfg, {
@@ -98,9 +107,9 @@ export function clientModules(
         formats: options.target === 'browser' ? formatGroups(catalogs) : undefined,
         inlineCatalog: inline,
         uncarried: registry && !inline ? uncarried(cfg, client, registry) : undefined,
+        files: named && options.target === 'server' ? filesByLanguage(cfg, file) : undefined,
       }),
-    // a request names the locale, and a name every object inherits is no catalog
-    locale: (locale) => generateLocaleModule(own(client, locale) ?? {}),
+    locale: localeModule,
     page: (locale) => {
       const all = own(client, locale) ?? {};
       const spoken = (said ??= registry?.serverOnly() ?? new Set());
@@ -108,6 +117,7 @@ export function clientModules(
       return left && generateLocaleModule(left);
     },
     formats: generateFormatsModule,
+    file,
     messages: client,
   };
 }
@@ -132,7 +142,7 @@ export function loadVirtualModule(
   id: string,
   cfg: ResolvedConfig,
   catalogs: Catalogs,
-  options: Pick<ClientOptions, 'target' | 'hot' | 'registry'> = {},
+  options: Pick<ClientOptions, 'target' | 'hot' | 'registry' | 'named'> = {},
 ): string | undefined {
   if (id === RESOLVED_VIRTUAL_ID) return clientModules(cfg, catalogs, options).runtime();
   if (id === FORMATS_MODULE) return generateFormatsModule();

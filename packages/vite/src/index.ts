@@ -19,20 +19,22 @@ import {
   runBuildGate,
   shippedCatalogs,
   SOURCE_FILE_RE,
+  announceLanguages,
   syncCatalogs,
   syncProject,
   transformSource,
   writeBuildTypes,
   writeDts,
   type Catalogs,
+  type ClientModules,
   type DevReporter,
   type PluginOptions,
   type ResolvedConfig,
   type SyncProjectResult,
 } from '@verbaly/compiler';
 import { readFileSync } from 'node:fs';
-import { dirname, resolve } from 'node:path';
-import type { Plugin, ViteDevServer } from 'vite';
+import { dirname, posix, resolve } from 'node:path';
+import type { Plugin, ResolvedConfig as ViteConfig, Rolldown, ViteDevServer } from 'vite';
 
 function safeRead(file: string): string | undefined {
   try {
@@ -59,6 +61,18 @@ const VIRTUAL_ID_FILTER = new RegExp(
 const RESOLVED_ID_FILTER = new RegExp(`^${RESOLVED_VIRTUAL_ID}(?:/|$)`);
 const ANY_RESOLVED_ID = new RegExp(`^${RESOLVED_VIRTUAL_ID.charAt(0)}`);
 
+// what the page loads at once: a language counts only where verbaly/app is in there
+function loadsApp(entry: Rolldown.OutputChunk, bundle: Rolldown.OutputBundle): boolean {
+  const seen = new Set([entry.fileName]);
+  for (const name of seen) {
+    const chunk = bundle[name];
+    if (chunk?.type !== 'chunk') continue;
+    if (chunk.moduleIds.includes(RESOLVED_VIRTUAL_ID)) return true;
+    for (const next of chunk.imports) seen.add(next);
+  }
+  return false;
+}
+
 export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
   let cfg: ResolvedConfig;
   let catalogs: Catalogs;
@@ -67,6 +81,7 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
   // what the open pages hold, so a change sends them the difference
   let shown: { runtime: string; messages: Catalogs };
   let isBuild = false;
+  let vite: ViteConfig;
   let server: ViteDevServer | undefined;
   let writeTimer: ReturnType<typeof setTimeout> | undefined;
   let included: (id: string) => boolean;
@@ -189,6 +204,7 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
     enforce: 'pre',
 
     async configResolved(viteConfig) {
+      vite = viteConfig;
       isBuild = viteConfig.command === 'build';
       cfg = await loadConfig(options.root ?? viteConfig.root, options, { plugin: true });
       catalogs = loadCatalogs(cfg);
@@ -256,6 +272,7 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
           target,
           hot: !target,
           registry: target === 'browser' ? scan : undefined,
+          named: isBuild,
         });
       },
     },
@@ -272,6 +289,49 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
 
         if (!isBuild) take(messages);
         return result ?? undefined;
+      },
+    },
+
+    // the server's build names these files too, and it never meets the browser's: see languageFile
+    outputOptions(output) {
+      if (!isBuild || this.environment?.config.consumer === 'server') return undefined;
+      // nothing to name: the bundler's own names stay as they were
+      if (!cfg.locales.some(clientModules(cfg, catalogs).file)) return undefined;
+      const before = output.chunkFileNames;
+      // read when a chunk gets its name: by then the catalogs hold the code's texts
+      let named: ClientModules | undefined;
+      return {
+        ...output,
+        chunkFileNames(chunk) {
+          const name = typeof before === 'function' ? before(chunk) : before;
+          const id = chunk.facadeModuleId;
+          const file = id?.startsWith(LOCALE_MODULE_PREFIX)
+            ? (named ??= clientModules(cfg, catalogs)).file(id.slice(LOCALE_MODULE_PREFIX.length))
+            : undefined;
+          return file && name ? name.slice(0, name.lastIndexOf('/') + 1) + file : name!;
+        },
+      };
+    },
+
+    // an app with no server: its index.html asks for the visitor's language along with the script
+    transformIndexHtml: {
+      order: 'post',
+      handler(html, { bundle, chunk, path }) {
+        const { base, build, experimental } = vite;
+        // modulePreload: false is Vite's own way to say that a page announces nothing
+        if (!bundle || !chunk || build.modulePreload === false || experimental.renderBuiltUrl)
+          return;
+        const near = base === '' || base === './';
+        // a copy of this page in /es/ would look for them next to itself
+        if (near && cfg.routing !== 'no-prefix') return;
+        if (!loadsApp(chunk, bundle)) return;
+        const chunks = Object.values(bundle).filter((file) => file.type === 'chunk');
+        return announceLanguages(cfg, html, (locale) => {
+          const id = LOCALE_MODULE_PREFIX + locale;
+          const file = chunks.find((it) => it.moduleIds.includes(id))?.fileName;
+          if (!file) return undefined;
+          return near ? posix.relative(posix.dirname(path), `/${file}`) : base + file;
+        });
       },
     },
 

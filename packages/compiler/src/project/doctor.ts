@@ -19,7 +19,8 @@ import {
   readDependencies,
   WIRING_PACKAGES,
 } from '../config/host';
-import { filesOutsideInclude } from '../scan/scope';
+import { installedPackages, mixedVersions } from '../config/versions';
+import { filesOutsideInclude, includeWith } from '../scan/scope';
 import { typesIncluded } from '../config/tsconfig';
 import { counted } from '../util/text';
 import { isLocaleTag, suggestTag } from '../util/tag';
@@ -101,6 +102,7 @@ type Messages = ReturnType<MessageRegistry['messages']>;
 type CheckName =
   | 'config'
   | 'cli'
+  | 'versions'
   | 'catalogs'
   | 'locales'
   | 'source'
@@ -180,7 +182,30 @@ function checkSetup(report: Report, cfg: ResolvedConfig): string | undefined {
   // the build works without it: what breaks is every command we tell people to run
   if (cliReachable(cfg.root)) ok('cli', 'the verbaly command is available in this project');
   else warn('cli', 'the verbaly command is not linked in node_modules/.bin', CLI_INSTALL_FIX);
+  checkVersions(report, cfg);
   return configFile;
+}
+
+// thirteen packages that go out together: a project that moved one of them builds on luck
+function checkVersions({ ok, warn, error }: Report, cfg: ResolvedConfig): void {
+  const installed = installedPackages(cfg.root);
+  const versions = [...new Set(Object.values(installed))];
+  // yarn with no node_modules, or an install still to run: nothing on disk to compare
+  if (versions.length === 0) return;
+  const mixed = mixedVersions(installed);
+  const fix = 'run `npx verbaly upgrade`, which moves all of them together';
+  if (mixed?.ahead) {
+    error(
+      'versions',
+      `${mixed.ahead} is ahead of verbaly ${installed.verbaly}, so a build can ask it for something it does not have (${mixed.shown})`,
+      fix,
+    );
+  } else if (mixed) {
+    warn('versions', `Verbaly packages from different releases (${mixed.shown})`, fix);
+  } else {
+    const count = counted(Object.keys(installed).length, 'Verbaly package');
+    ok('versions', `${count} at ${versions.join(' and ')}`);
+  }
 }
 
 function checkCatalogs(
@@ -408,11 +433,11 @@ async function checkSources(
   const outside = await filesOutsideInclude(cfg);
   if (outside.length > 0) {
     const files = outside.map((entry) => rel(entry.file));
-    const patterns = [...new Set(outside.map((entry) => `"${entry.pattern}"`))];
+    const patterns = [...new Set(outside.map((entry) => entry.pattern))];
     warn(
       'sources',
       `t\`…\` is written in ${counted(outside.length, 'file')} outside include, and those texts are never extracted or translated (${preview(files)})`,
-      `add ${patterns.join(' and ')} to include in your verbaly config, or the files to exclude if they are not app code`,
+      `set ${includeWith(cfg, patterns)} in your verbaly config, or add the files to exclude if they are not app code`,
     );
   }
   const stray = registry.strayImports();

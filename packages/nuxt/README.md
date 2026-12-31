@@ -15,7 +15,7 @@
 
 ---
 
-Server-rendered pages arrive already translated in the visitor's language (the address first when your URLs carry it, then the cookie, then `Accept-Language`, then your fallback) and the client hydrates with the **same locale and the same catalog**, so there's no flash of untranslated text and no hydration mismatch. Each request gets its **own instance**: no locale leaking between concurrent users.
+Server-rendered pages arrive already translated in the visitor's language (the address first when your URLs carry it, then the cookie, then `Accept-Language`, then your fallback) and the client hydrates with the **same locale and the same catalog**, so there's no flash of untranslated text and no hydration mismatch. Each request gets its **own instance**: no locale leaking between concurrent users. In a build, the page also names the file of its language next to your scripts, so the browser has it when hydration starts.
 
 One line in `nuxt.config` wires everything: the Vite plugin (live extraction + the `verbaly/app` module), the per-request negotiation and `<html lang>`/`<html dir>`.
 

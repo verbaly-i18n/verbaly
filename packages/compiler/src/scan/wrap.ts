@@ -7,6 +7,7 @@ import { lineOf, parseModule, walk, type AstNode, type NodeOf } from './ast';
 import { bindT, type Bound, type Hook, type Where } from './bind';
 import { editOf } from './edit';
 import { reachAt, tScopes, type Reach, type TScope } from './reach';
+import { includeWith, NOT_SOURCE, outsidePath, suggestedPattern } from './scope';
 import type { ResolvedConfig } from '../config/config';
 import { componentAdapters, readDependencies } from '../config/host';
 import { withLineEndings } from '../util/eol';
@@ -42,6 +43,13 @@ export interface WrapBound extends Bound {
   file: string;
 }
 
+// a folder with texts to wrap that include leaves out, so this run never touched it
+export interface WrapOutside {
+  pattern: string;
+  files: string[];
+  texts: number;
+}
+
 export interface WrapResult {
   files: number;
   changed: string[];
@@ -49,6 +57,9 @@ export interface WrapResult {
   skipped: WrapSkip[];
   bound: WrapBound[];
   blocked: WrapBlocked[];
+  outside: WrapOutside[];
+  // what include has to say to take those folders in; nothing where there are none
+  include?: string;
 }
 
 export interface WrapOptions {
@@ -126,6 +137,39 @@ function adviceFor({ taken, bare }: Omit<Reach, 'bound'>, binding: () => string)
     : `give the t of line ${taken.line} another name (${why})`;
 }
 
+// its folder says it is no screen, where its name does not
+const EXAMPLE_FOLDER = /(?:^|\/)(?:tests?|e2e|stories|cypress|playwright)\//;
+
+// said and never written: whether a folder is part of the app is for its include to say
+async function textsOutside(cfg: ResolvedConfig): Promise<WrapOutside[]> {
+  if (cfg.include.length === 0) return [];
+  const outside = outsidePath(cfg);
+  const files = await glob(['**/*.{jsx,tsx}'], {
+    cwd: cfg.root,
+    ignore: [...NOT_SOURCE, ...cfg.exclude],
+    absolute: true,
+  });
+  const found = new Map<string, WrapOutside>();
+  for (const file of files.sort()) {
+    const rel = outside(file);
+    if (rel === undefined || EXAMPLE.test(rel) || EXAMPLE_FOLDER.test(rel)) continue;
+    let code: string;
+    try {
+      code = readFileSync(file, 'utf8');
+    } catch {
+      continue; // gone or not ours to read, in a folder nobody asked about
+    }
+    const texts = wrapCode(code, rel).wrapped.length;
+    if (texts === 0) continue;
+    const pattern = suggestedPattern(rel);
+    const entry = found.get(pattern) ?? { pattern, files: [], texts: 0 };
+    entry.files.push(rel);
+    entry.texts += texts;
+    found.set(pattern, entry);
+  }
+  return [...found.values()];
+}
+
 // onboarding codemod: errs on skipping, never on inventing (ambiguous goes to the report)
 export async function wrapProject(
   cfg: ResolvedConfig,
@@ -142,7 +186,14 @@ export async function wrapProject(
     skipped: [],
     bound: [],
     blocked: [],
+    outside: await textsOutside(cfg),
   };
+  if (result.outside.length > 0) {
+    result.include = includeWith(
+      cfg,
+      result.outside.map((entry) => entry.pattern),
+    );
+  }
   // read package.json once, and only when a file outside Next needs the hint
   let found: string[] | undefined;
   const adapters = (): string[] => (found ??= jsxAdapters(cfg.root));
@@ -473,6 +524,14 @@ export function formatWrapResult(result: WrapResult, write: boolean): WrapReport
     for (const entry of result.blocked) {
       lines.push(`  ${entry.file}  ${counted(entry.texts, 'text')}, ${entry.binding}`);
     }
+  }
+  if (result.outside.length > 0) {
+    lines.push('  not looked at, since include leaves them out:');
+    for (const { files, texts } of result.outside) {
+      const where = files[0]!.includes('/') ? `${files[0]!.split('/')[0]}/` : files[0]!;
+      lines.push(`  ${where}  ${counted(texts, 'text')} in ${counted(files.length, 'file')}`);
+    }
+    lines.push(`    fix: set ${result.include} in your verbaly config, and run verbaly wrap again`);
   }
   return { counts, lines, files: done.length };
 }

@@ -6,6 +6,7 @@ import type { RichLink, Routing, TrailingSlash } from 'verbaly';
 import { relativePath } from '../util/path';
 import { stripBom } from '../util/text';
 import { defaultTypesPath, detectHost, type Host } from './host';
+import { warnMixedVersions } from './versions';
 import { warnOnce } from '../util/warn';
 import type { TranslateProvider } from '../exchange/translate';
 
@@ -288,6 +289,7 @@ export async function loadConfig(
   const fileConfig = await loadConfigFile(root);
   const cfg = resolveConfig({ ...fileConfig, ...definedOnly(overrides), root });
   if (from.plugin) {
+    warnMixedVersions(root);
     warnPluginOnly(root, fileConfig, overrides);
     return cfg;
   }
