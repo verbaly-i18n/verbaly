@@ -8,6 +8,72 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.109.0] · 2026-12-31
+
+**Your site is ready sooner for people who read it in another language.** You notice it on a first visit, and most of all on a slow connection. Updating Verbaly takes one command now. Nothing breaks.
+
+### Highlights
+
+- **The language of each visitor arrives with the page.** Before, the browser asked for it once your app had loaded, about half a second later on a slow phone connection.
+- **Nobody reads the wrong language first.** In an app with no server, the text you wrote showed for a moment before its translation.
+- **One command updates every Verbaly package.** It is `npx verbaly upgrade`, and it checks your project when it ends.
+- **A half-done update explains itself.** If your packages are at different versions, your build says so and gives you the command that fixes it.
+- **You know which folders were not read.** `npx verbaly wrap` now names the ones with text it did not look at.
+
+### Added
+
+- **A page asks for its language along with its script (`@verbaly/vite`, `@verbaly/sveltekit`, `@verbaly/nuxt`, `@verbaly/compiler`)**, in a build. In SvelteKit and Nuxt the server names the file in the page (`<link rel="modulepreload">`), with nothing to change in your app. In a single-page app, `index.html` carries one small script that reads the language saved in the browser, or the one in the address, and asks for its file. Its text is the same in every project, so a Content-Security-Policy allows it with one hash, which the README of `@verbaly/vite` gives. A policy that blocks it leaves an error in the browser's console, and the page works as before. Vite's `build.modulePreload: false` turns it off, and `html.cspNonce` reaches it. A project with `render.inlineCatalog` has nothing to ask for.
+- **`verbaly upgrade` (`@verbaly/compiler`)**: every Verbaly package of `package.json` in one command of your own package manager (npm, pnpm, Yarn 1, Yarn 4 or Bun), then the version each had and has, and `doctor`. `--dry-run` prints the command and runs nothing. A package you take from a folder or a repository stays, and it is named.
+- **Versions that do not match are said (`@verbaly/compiler`, and every plugin through it)**: a build names them before the bundler fails, and `doctor` has a `versions` line, which is an error where `verbaly` is the one left behind. It used to end in "setup works" over a build that failed with `"createRuntime" is not exported`.
+- **`verbaly check --json` (`@verbaly/compiler`)**: the lists of the gate as one object, for a script or an agent with no MCP. `ok` says what the exit code says, with `--drafts` and `--outdated` counted.
+- **`WrapResult.outside` and `WrapResult.include`, and the type `WrapOutside` (`@verbaly/compiler`, `@verbaly/mcp`)**: the folders with plain text that `include` leaves out, and the line that takes them in. `verbaly wrap` prints them and `verbaly_wrap` answers with them. A Next app with no `src/` keeps its components outside the default `include`, and `wrap` said nothing.
+- **`announceLanguages` and `ClientModules.file` (`@verbaly/compiler`)**, for the integrations.
+
+### Changed
+
+- **The advice about `include` is the whole line (`@verbaly/compiler`)**, in a build and in `doctor`. It used to name only the new folder, and a config with that folder alone stopped reading `src/` and `app/`.
+- **In a build of SvelteKit or Nuxt, the file of a language is named after it and what it holds**, like `es-` and eight characters. The server and the browser are built apart, and this gives both the same name.
+- **Studio's Setup** has a title for the new line of `doctor`.
+
+### Notes
+
+- **Where this comes from:** Aron asked how Verbaly could be faster and how people learn that a new version is out. The plan had translations loaded by screen. Measured, that was not where the time went.
+- **How the time was measured:** real builds in Chrome with the CPU slowed four times, some 300 texts, medians of five to seven visits with nothing saved. In an app of Vite that paints from its first file, Spanish shows at 1 845 ms on slow 4G, was 2 373 (678 on fast 4G, was 831), and the 569 ms of English before it are gone (151 on fast 4G). SvelteKit is ready at 2 065 ms, was 2 552 (663, was 873), and Nuxt at 1 657, was 2 246 (528, was 726).
+- **With the files already in the browser nothing changes:** 338 ms against 343.
+- **Translations by screen were built and left out.** With 1 000 texts a Spanish reader downloads 24 KB less and reads 56 ms sooner out of 2 406. With 300 texts the difference is noise. When a screen asks for its own, it is 500 ms slower.
+- **Why the script is inline:** in a file of its own it gets nearly the same time back, but the source language still shows for 80 to 190 ms.
+- **Why there is no notice of a new version:** the privacy page says that Verbaly makes no network request on its own, and it stays true. `verbaly upgrade` leaves the question to your package manager. pnpm and Yarn 4 hold a release back for a day, so they may give you the one before.
+- **Why the command exists:** `pnpm update` and `npm update` leave a project on `^0.104.0` at 0.104.0, because before 1.0 a range stops at the minor.
+- **The commands of `upgrade`** ran on a real project of npm, pnpm 12, Yarn 1 and Yarn 4. Bun's comes from its documentation.
+- **What the support matrix found before anyone else did:** in `nuxt dev` the page asked for a file that only a build writes. The starters and the matrix check now that each page asks for its language, and that the file holds it.
+- **Known:** a Nuxt route with `noScripts` downloads the file of its language and does not use it.
+- **The support matrix, its Vite, SvelteKit and Nuxt half:** the twenty-one cells that ran are green, on Vite 7.0 to 8.4, SvelteKit 2 and 3, and Nuxt 4.1 and 4.7, the dev servers included.
+- **The official starters** are green too: Vite 8.4.6, React 19.3.1, Vue 3.5.48, Svelte 5.64.0, SvelteKit 3.7.0, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.7.
+- **From the canonical tarballs:** the official starters are green again, verbaly-web builds and passes its whole `pnpm check`, the portfolio checks its texts and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **Against what npm serves of 0.108.0, file by file:** `verbaly`, React, Vue, Svelte, Next, Astro and unplugin change only their version.
+- **First contact:** green under pnpm and npm.
+- **The differential** (0.108.0 from npm against this build): nothing differs on verbaly-web (6 870 renders), the portfolio (638) and the fixture (35).
+- **Linux:** the whole suite passes in a container with Node 22.
+- **Sizes** (`pnpm --filter verbaly size`): the five as in 0.108.0. The runtime did not change.
+- **Dependencies:** only the lockfile moves. For development, `svelte` 5.64.0 and the fonts of Studio (Geist and JetBrains Mono 6.0.2, Outfit 6.0.1): no character is lost, the font of the code has nine more, and the main Latin files are the same. `pnpm outdated -r` is empty and `pnpm audit` has nothing.
+- **Pins seen red** with their guard broken: twenty-four.
+- **Tests:** 3 238 under `pnpm test` and 1 skipped, on Windows with Node 24: 87 more than 0.108.0 (3 151). **3 242 under `pnpm coverage`** and 1 skipped, with 97.4% of lines covered.
+- **Bench:** 10.1x, 9.8x, 4.2x and 5.2x against i18next on plain lookup, two params, a plural and a currency. The build receipt is +86 ms at 200 modules and +511 ms at 1 500.
+- **The eval of the skill did not run:** the skill did not change.
+
+### Docs impact
+
+- **`/docs/reference/cli`:** a new command, `upgrade`, in `src/data/cli.ts` (group "Set up", so the count of commands moves) with its section: what it runs, `--dry-run`, why `pnpm update` is not enough, and that it ends with `doctor`. `check` gets `--json` (its flags and one sentence), `doctor` its versions line (`li_doctor_setup`), and `wrap` (`p_wrap`) the folders it names.
+- **`/docs/frameworks/vite`:** one short section, or a point beside `li_chunks`: the page asks for the visitor's language along with the app, `build.modulePreload: false` turns it off, and the hash for a Content-Security-Policy, the one of the README.
+- **`/docs/frameworks/svelte` and `/docs/frameworks/vue#nuxt`:** one sentence beside the promise of no flash.
+- **`/docs/guide/server`:** the same sentence, if it says how the browser gets the language.
+- **`/docs/guide/migrate` (`p_wrap`) and `/docs/guide/troubleshooting`:** a file outside `include`: the line to write is the whole `include`. A new entry for a build that says `"createRuntime" is not exported by verbaly`: versions that do not match, `npx verbaly upgrade`.
+- **`/docs/init/packages` (`callout_body`, "Upgrade them together"):** name the command.
+- **The page on performance or `/docs/guide/static`, where 0.107.0 put its table:** the first visit in another language, before and after.
+- **`/docs/guide/agents` (`td_t_wrap`):** `verbaly_wrap` also answers `outside` and `include`.
+- **The privacy page:** nothing. What it promises is still so.
+- **Studio's scene, the names of the MCP tools, the copy of the skill and the figures of size:** nothing.
+
 ## [0.108.0] · 2026-12-30
 
 **Pages made with Next.js download fewer texts in every other language.** You notice it when someone reads your site in a language you did not write it in. An app you already have also needs fewer edits by hand to start using Verbaly. Nothing breaks.
