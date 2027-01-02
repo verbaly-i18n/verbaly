@@ -8,6 +8,77 @@ Format follows [Keep a Changelog](https://keepachangelog.com/) and [Semantic Ver
 
 ---
 
+## [0.110.0] · 2027-01-01
+
+**An app you already built gets its texts ready with one command.** You notice it when you add Verbaly to a project whose screens are written. Buttons, menus and sentences with links are prepared for you. One thing to look at before you update, at the end of the list.
+
+### Highlights
+
+- **The whole project is read, in every folder.** Before, a text in `components/` could stay in your language for everyone, and nothing told you while you worked.
+- **Nine of every ten texts need no edit by hand.** Measured in 16 public apps: `npx verbaly wrap --write` now takes the words beside an icon and the sentences with a link or bold words.
+- **One line works on the server and in the browser with Next.js.** A component that both sides show no longer needs you to know which one it is on.
+- **Setup finishes more projects by itself.** It edits the main layout of 11 of 13 public Next.js apps. Before, it was 5.
+- **Before you update:** if your config has no `include`, the texts you wrote outside `src` and `app` now enter your translation files. They wait there for a translation, so `npx verbaly check` lists them. To keep a folder out, name it in `exclude`.
+
+### Added
+
+- **`useT()`, `useVerbaly()` and `useLocale()` of `@verbaly/next/client` work in a Server Component (`@verbaly/next`).** A component with no `'use client'` renders on the side of whoever imports it, and that import used to fail on the server. There they answer in the language of the request, and `<Trans>` reads the provider of your layout, as before. Nothing has a new name. The setter of `useLocale()` is for the browser, and says so.
+- **`verbaly wrap` writes the text beside an icon, a field or a line break (`@verbaly/compiler`, `@verbaly/mcp`)**: `<LogOut /> Log out`, `<Checkbox /> Remember me`, `{busy && <Spinner />} Save`. It knows an icon by the module it comes from or by its name.
+- **`verbaly wrap` puts a sentence with marked words in a `<Trans>` (`@verbaly/compiler`, `@verbaly/mcp`)**, with its import: `Already have an account? <Link>Sign in</Link>`. The translator gets the whole sentence and can move the link. In the report its `kind` is `rich`.
+- **`verbaly init` says how many texts your app already has (`@verbaly/compiler`)**, and the command that prepares them. It counts apart the ones that wait for you.
+- **A file outside your `include` is named when you save it (`@verbaly/compiler`, `@verbaly/next`, `@verbaly/vite`, `@verbaly/unplugin`)**, and not only when the server starts. `reportOutsideInclude` takes that file as its second argument.
+
+### Changed
+
+- **With no `include`, the whole project is read (`@verbaly/compiler`, and every plugin through it).** It was `src/` and `app/`. It leaves out `node_modules`, `dist`, folders that start with a dot, minified files, and the folders at the root that hold builds, other people's code, native apps, tests or stories. A route of your app with one of those names is read. Your `exclude` adds to the list. If a folder it leaves out writes `t`, the build and `doctor` name the file. An `include` you wrote works as it did.
+- **`verbaly init` connects layouts as people write them (`@verbaly/compiler`)**: one with a `locale` in its metadata, one with `<html>` inside a provider or a fragment, one kept in a constant, one with its return type written, and one beside a folder like `app/[page]`, which it took for a language.
+- **`verbaly wrap` chooses the hook of each component (`@verbaly/compiler`)**: in Next, `getT()` in a page or an `async` component and `useT()` in any other, and a file may hold both. It waits in an email, a generated image, a route and a cached function, and in a shared component of a project that also has pages in `pages/`.
+- **`verbaly wrap` leaves tests and stories out of its report (`@verbaly/compiler`).** It used to ask for a line in each.
+
+### Fixed
+
+- **`verbaly wrap` wrapped sentences that could not be translated (`@verbaly/compiler`).** A word picked in the code, like `n > 1 ? 'tasks' : 'task'`, stayed in your language inside the message, and a value that is an element, like `{children}`, showed as `[object Object]`. Both wait for a person now, with the reason.
+- **A sentence `wrap` left for a person hid every text inside it (`@verbaly/compiler`).** One loose word in a `<main>` kept the whole page out of the report.
+- **`verbaly check` no longer asks for the keys of another library (`@verbaly/compiler`).** A `t('key')` whose `t` comes from i18next, next-intl or another one on the list is still kept by `--prune`.
+- **Verbaly no longer warns about the copies of your app inside a dot folder**, where coding agents keep them.
+
+### Notes
+
+- **Where this comes from:** Aron asked for the next iteration, and the plan had five candidates. Until now `init` and `wrap` had been measured on the official starters, which have none of the shapes real apps have. Run on 16 public apps nobody here wrote (13 of Next, 3 of Vite; 2 421 texts, read and never run), the first two places where texts were lost were not in the plan.
+- **What was lost, on 0.109.0:** 9 of the 13 Next apps keep texts outside `src/` and `app/`, at least 337 of the 611 those nine have. In `next dev`, a new text there showed in the source language, never reached the catalog, and nothing said so.
+- **What `wrap` writes by itself** went from 1 785 to 2 222 texts, from 74% to 92%, and the 74% was after widening `include` by hand. Written for real on the 16 apps, every file is valid code, `extract` reads each text as `wrap` said it, and a second run writes nothing.
+- **What still waits:** a sentence that opens with a value, a text at the top of a module, and a `t` that is something else.
+- **The two layouts that stay by hand:** one with `cacheComponents` on Next 16.2, which has no way to allow it, and one with no root layout.
+- **Why one name for both sides of Next:** a new entry would be one more thing to choose. With the `react-server` condition, the import people already write is the one that works.
+- **Tried on two apps that had no Verbaly**, one of Next and one of Vite, with those shapes: `init`, `wrap --write`, `extract`, translate and build, with no component touched by hand and the types clean. The Next one was then served and read in both languages.
+- **Against 0.109.0 from npm** (`diff-release`): nothing differs on verbaly-web (6 927 renders), the portfolio (638) and the fixture (35). The three write their `include` or keep their code in `src/`.
+- **The review** (`/code-review`, high): twenty findings, all fixed, each with a test. The ones that mattered: a hook written in the icon of a Next app or in an email, the `<Trans>` of `@verbaly/next/client` changing what it reads for who already shows it in a Server Component, a text in `stories/` or `vendor/` left out with no word, and `init` asking again in a SvelteKit app it had connected.
+- **The support matrix, its Next half:** eleven of fourteen cells green on 16.5.3, 16.2.12, 16.0.0, 15.5.31 and 15.0.4, on Turbopack and webpack. The three red ones are `next dev`, which reloads the page for a new text, as before. Every cell of Next now shows one component with no directive from both sides.
+- **Its Vite half** is green, the nineteen cells of React, Preact, Vue and Svelte on Vite 7.0 to 8.4, the dev servers included.
+- **The official starters** are green too: Vite 8.4.6, React 19.3.1, Vue 3.5.48, Svelte 5.64.0, SvelteKit 3.7.1, Next 16.5.3 on Turbopack and webpack, Nuxt 4.7.1 and Astro 7.5.8.
+- **From the canonical tarballs:** the official starters are green again, verbaly-web builds and passes its whole `pnpm check`, the portfolio checks its texts and builds, webpack and esbuild run through unplugin, and the bin of the MCP answers. publint is green on all thirteen, and `mcp-tdqs` keeps its one known warning.
+- **Against what npm serves of 0.109.0, file by file:** `verbaly`, React, Vue, Svelte, SvelteKit, Nuxt, Astro and Studio change only their version.
+- **Linux:** the whole suite passes in a container with Node 22.
+- **First contact:** green under pnpm and npm.
+- **Sizes** (`pnpm --filter verbaly size`): the five as in 0.109.0. The runtime did not change.
+- **Dependencies:** only the lockfile moves, for development: `@sveltejs/kit` 3.7.1 and `astro` 7.5.8. `pnpm outdated -r` is empty and `pnpm audit` has nothing.
+- **Pins seen red** with their guard broken: twenty-nine.
+- **Tests:** 3 355 under `pnpm test` and 1 skipped, on Windows with Node 24: 117 more than 0.109.0 (3 238). **3 359 under `pnpm coverage`** and 1 skipped, with 97.5% of lines covered.
+- **Bench:** 11.1x, 10.1x, 4.4x and 5.2x against i18next on plain lookup, two params, a plural and a currency. The build receipt is +126 ms at 200 modules and +776 ms at 1 500, more than the +511 of 0.109.0, so it was built in turns with that version from npm, a new process each: 874 ms against 1 052. The machine moves more than that from one minute to the next, so the two count as the same.
+- **The eval of the skill:** (`pnpm eval:skill`, Sonnet, three runs per arm, 54 runs, 3.99 USD at list price): the nine cases score 1.00 with the plugin. `SKILL.md` goes from 13 487 to 13 682 bytes. The case about `include` names its folders now, since its old project works with nothing to fix.
+
+### Docs impact
+
+- **`/docs/guide/troubleshooting` and `/docs/frameworks/react#next` (`li_opt_include`, and the sentence that tells a project with no `src/` to add `components/`):** it is no longer true. With no `include`, the whole project is read; the warning is for a config that names its folders, and it comes at the start and when a file is saved.
+- **`/docs/reference/config`, `include` and `exclude`:** the new default, what it leaves out, and that `exclude` adds to it.
+- **`/docs/frameworks/react#next`:** a component with no `'use client'` takes `useT()` from `@verbaly/next/client` on both sides, with a short example, and why a page prefers `getT()`.
+- **`/docs/reference/cli` (`p_wrap`), `/docs/guide/migrate` (`h_wrap`, `p_wrap`) and the page of `wrap`:** it also writes the text beside an icon and a `<Trans>` around a sentence with a link or marked words. What waits for a person: a sentence that opens with a value, a word picked in the code, a value that may be an element, an email or a generated image.
+- **`/docs/guide/agents` (`td_t_wrap`):** the same, in one sentence.
+- **"Getting started" and every framework page that shows the output of `init`:** the step that counts the texts of the app.
+- **The home:** the promise of adding Verbaly to an app that exists can carry the figure, 92 of every 100 texts in 16 public apps, if Aron wants it there.
+- **The copy of the skill the web serves:** the sentence about `include`, the one about `wrap` and the one about a shared component in Next.
+- **Studio's scene, the names of the MCP tools and the figures of size:** nothing.
+
 ## [0.109.0] · 2026-12-31
 
 **Your site is ready sooner for people who read it in another language.** You notice it on a first visit, and most of all on a slow connection. Updating Verbaly takes one command now. Nothing breaks.
