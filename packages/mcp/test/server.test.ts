@@ -635,7 +635,7 @@ describe('createVerbalyMcp: the onboarding half of the cycle', () => {
   });
 
   it('wrap names the folder include leaves out, with the line that takes it in', async () => {
-    const root = makeProject();
+    const root = makeProject("include: ['src/**/*.jsx']");
     mkdirSync(join(root, 'components'));
     writeFileSync(
       join(root, 'components', 'Cart.jsx'),
@@ -646,7 +646,7 @@ describe('createVerbalyMcp: the onboarding half of the cycle', () => {
     expect(structured(reply)).toMatchObject({
       wrapped: [],
       outside: [{ files: ['components/Cart.jsx'], texts: 1 }],
-      include: expect.stringMatching(/^include: \['\{src,app\}.*', 'components\/.*'\]$/),
+      include: expect.stringMatching(/^include: \['src\/\*\*\/\*\.jsx', 'components\/.*'\]$/),
     });
     expect(resultText(reply)).toContain('components/  1 text in 1 file');
   });

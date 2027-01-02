@@ -77,6 +77,18 @@ describe('startWatcher', { timeout: COMPILER_TIMEOUT }, () => {
     );
   });
 
+  it('names a file outside include that is saved while it runs', async () => {
+    const own = { ...makeProject(), include: ['src/**/*.tsx'] };
+    mkdirSync(join(own.root, 'components'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    await startLive(compiler, own);
+    writeFileSync(join(own.root, 'components', 'late.tsx'), 'export const x = t`Late`;\n');
+    await vi.waitFor(
+      () => expect(warn.mock.calls.flat().join()).toContain('components/late.tsx uses t`…`'),
+      { timeout: EVENT },
+    );
+  });
+
   it('is one watcher per root: a second start returns the existing dispose', () => {
     const cfg = makeProject();
     const dispose = startWatcher(compiler, cfg, {});

@@ -305,6 +305,77 @@ describe('init connects the layout of a Next app', () => {
     expect(next.join('\n')).toContain('init again');
   });
 
+  // the layouts of apps people wrote, which no starter looks like
+  const PROVIDED = '<VerbalyProvider {...props}>{children}</VerbalyProvider>';
+  const HTML = '<html lang="en"><body>{children}</body></html>';
+  const SPOKEN = `<html lang={locale} dir={localeDirection(locale)}><body>${PROVIDED}</body></html>`;
+  const rootOf = (jsx: string, before = ''): string =>
+    `${before}export default function RootLayout({ children }) {\n  return ${jsx};\n}\n`;
+
+  it.each([
+    ['the locale of its metadata', "export const metadata = { openGraph: { locale: 'en_US' } };\n"],
+    ['a prop called like ours', 'export const Aside = () => <Map locale="en" props={{}} />;\n'],
+    ['the option that asks for the request', "export const dynamic = 'force-dynamic';\n"],
+    ['something that loads late', "import dynamic from 'next/dynamic';\n"],
+  ])('is not stopped by %s', async (_, before) => {
+    const { after, connected } = await layout(rootOf(HTML, before));
+    expect(connected).toContain('app/layout.tsx');
+    expect(after).toContain(SPOKEN);
+  });
+
+  it.each([
+    [
+      'a provider',
+      `<ClerkProvider>${HTML}</ClerkProvider>`,
+      `<ClerkProvider>${SPOKEN}</ClerkProvider>`,
+    ],
+    ['a fragment', `<>${HTML}</>`, `<>${SPOKEN}</>`],
+  ])('finds the page inside %s', async (_, jsx, out) => {
+    expect((await layout(rootOf(jsx))).after).toContain(`return ${out};`);
+  });
+
+  it('follows the name of a layout kept in a constant, or declared before', async () => {
+    const arrow = `const RootLayout = async ({ children }) => {\n  return ${HTML};\n};\n\nexport default RootLayout;\n`;
+    const { after } = await layout(arrow);
+    expect(after).toContain('const RootLayout = async ({ children }) => {\n  const locale = await');
+    expect(after).toContain(SPOKEN);
+    const waits = arrow.replace('async ', '');
+    expect((await layout(waits)).after).toContain('const RootLayout = async ({ children }) => {');
+    const named = rootOf(HTML).replace('export default ', '') + 'export default RootLayout;\n';
+    expect((await layout(named)).after).toContain('async function RootLayout');
+  });
+
+  it('keeps the type it returns true, now that it waits', async () => {
+    const typed = rootOf(HTML).replace(') {', '): React.ReactNode {');
+    expect((await layout(typed)).after).toContain('): Promise<React.ReactNode> {');
+    const waits = typed
+      .replace('function', 'async function')
+      .replace('React.ReactNode', 'Promise<X>');
+    expect((await layout(waits)).after).toContain('): Promise<X> {');
+  });
+
+  it('takes another name where the layout calls its own props', async () => {
+    const own = rootOf(HTML)
+      .replace('{ children }', 'props')
+      .replace('{children}', '{props.children}');
+    const { after } = await layout(own);
+    expect(after).toContain('const verbaly = await getVerbalyProps();');
+    expect(after).toContain('<VerbalyProvider {...verbaly}>{props.children}</VerbalyProvider>');
+  });
+
+  it('leaves it to a person where the folder has another name and its page says a language', async () => {
+    const page = 'export default ({ params }) => <Home lang={params.culture} />;\n';
+    const { after } = await layout(LAYOUT, undefined, { 'app/[zone]/page.tsx': page });
+    expect(after).toBe(LAYOUT);
+  });
+
+  it('reads the request under a folder that is no language', async () => {
+    for (const folder of ['[page]', '[...slug]', '[username]']) {
+      const { connected } = await layout(LAYOUT, undefined, { [`app/${folder}/page.tsx`]: '' });
+      expect(connected, folder).toContain('app/layout.tsx');
+    }
+  });
+
   it('leaves it to a person where the language is not the request to give', async () => {
     const same = async (code: string, config?: string, extra?: object) => {
       const { after, next } = await layout(code, config, extra);
@@ -329,7 +400,20 @@ describe('init connects the layout of a Next app', () => {
     const { after, connected } = await layout(title + LAYOUT);
     expect(connected).toContain('app/layout.tsx');
     expect(after).toContain('<VerbalyProvider {...props}>');
-    await same(LAYOUT, undefined, { 'app/[locale]/page.tsx': '' });
+    for (const folder of ['[locale]', '[lang]', '[[lng]]', '[country]', '[l]', '[culture]']) {
+      await same(LAYOUT, undefined, { [`app/${folder}/page.tsx`]: '' });
+    }
+    await same(rootOf(HTML).replace('  return', '  useTheme();\n  return'));
+    await same(rootOf(`on ? ${HTML} : ${HTML}`));
+    await same(
+      `const RootLayout: FC = ({ children }) => {\n  return ${HTML};\n};\nexport default RootLayout;\n`,
+    );
+    await same(
+      `let RootLayout = ({ children }) => {\n  return ${HTML};\n};\nexport default RootLayout;\n`,
+    );
+    await same(
+      rootOf(HTML).replace('export default ', '') + 'export default withTheme(RootLayout);\n',
+    );
     await same(LAYOUT.replace('lang="en"', 'lang={lang}'));
     await same(LAYOUT.replace(/<body[^]*<\/body>/, '<Shell>{children}</Shell>'));
     await same(`'use client';\n${LAYOUT}`);
@@ -353,6 +437,16 @@ describe('init connects a SvelteKit app', () => {
     'src/routes/+layout.svelte':
       '<script lang="ts">\n\timport favicon from \'$lib/favicon.svg\';\n\n\tlet { children } = $props();\n</script>\n\n{@render children()}\n',
   };
+
+  it('asks for nothing the second time in a SvelteKit app it connected', async () => {
+    const root = project('sveltekit', FILES);
+    await init({ root });
+    const before = read(root, 'src/app.d.ts');
+    const { connected, created, next } = await init({ root });
+    expect([...connected, ...created]).toEqual([]);
+    expect(next.join('\n')).not.toContain('waits for you');
+    expect(read(root, 'src/app.d.ts')).toBe(before);
+  });
 
   it('answers each request in its language, from the hook to the layout', async () => {
     const root = project('sveltekit', FILES);

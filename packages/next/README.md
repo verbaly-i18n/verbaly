@@ -113,7 +113,7 @@ export async function GET() {
 
 With `routing: 'no-prefix'`, a share card can mix two languages: the crawler reads the page in the language it negotiates, while an image that names its language is always in that one. To keep them together, give each language its own url (a prefix routing mode), or let the image read the request like the page does, with `getT()` and no locale, which renders it on every request.
 
-Client Components use the React bindings (re-exported from `@verbaly/next/client`):
+Any other component uses the React bindings, from `@verbaly/next/client`:
 
 ```tsx
 'use client';
@@ -124,6 +124,20 @@ export function Counter() {
   return <p>{t`You have new messages`}</p>;
 }
 ```
+
+The same import works in a component with no `'use client'`, which Next renders on the side of whoever imports it. On the server, `useT()` and `useVerbaly()` answer in the language of the request, and `useLocale()` says which one that is (its setter is for the browser). `<Trans>` reads the provider of your layout, on both sides. So a shared component needs nothing else:
+
+```tsx
+// components/empty.tsx, shown by a page and by a Client Component
+import { useT } from '@verbaly/next/client';
+
+export function Empty() {
+  const t = useT();
+  return <p>{t`Nothing here yet`}</p>;
+}
+```
+
+Prefer `getT()` in a page: a text only the server says does not travel to the browser, and one in a shared component does, since a Client Component may show it.
 
 **4. Switching languages**: persists the cookie the server reads and re-renders Server Components,
 or, when your `routing` puts the language in the URL, moves to the same page in the new language:
@@ -215,7 +229,7 @@ that read is what makes the route dynamic. With either, no header is read at all
 
 **Keys are typed.** `getT()` and `useT()` check every key and its params against your catalog, and `getRequestLocale()` returns one of your locales, so `ogLocale[await getRequestLocale()]` needs no cast. The types live in `.verbaly/types.d.ts`, next to the generated modules and never committed; TypeScript skips a dot folder, so Verbaly adds that file to the `include` of your `tsconfig.json`, the way Next adds `.next/types`. On a fresh clone, `next typegen && tsc --noEmit` writes them before it checks them.
 
-That's it. `next dev` extracts your messages live (catalogs and types stay fresh) and says in the terminal what it would otherwise do quietly: a hand edit of a text your code owns, a key written with two texts, a translation that is now older than its source. Each one is said once, and again if it goes away and comes back; a long list stays a few lines, and a catalog saved half-typed pauses live extraction with a one-line reason instead of stopping the server. `next build` reports missing, broken and unknown keys once it has compiled and goes on, so `next typegen`, which loads the same config, never meets the report, with Yarn PnP too; `verbaly check` is the gate for CI. Both say once when they start if a file outside your `include` writes a `` t`…` ``, which no build translates: in a project without `src/`, add `components/` there. With `failOnMissing: true` the build stops there instead, and the report prints once, above Next's own failure line. Dev and build show the same words: a text written in the code wins over the catalog in both.
+That's it. `next dev` extracts your messages live (catalogs and types stay fresh) and says in the terminal what it would otherwise do quietly: a hand edit of a text your code owns, a key written with two texts, a translation that is now older than its source. Each one is said once, and again if it goes away and comes back; a long list stays a few lines, and a catalog saved half-typed pauses live extraction with a one-line reason instead of stopping the server. `next build` reports missing, broken and unknown keys once it has compiled and goes on, so `next typegen`, which loads the same config, never meets the report, with Yarn PnP too; `verbaly check` is the gate for CI. With no `include` in your config, the whole project is read. With one, both name a file outside it that writes a `` t`…` ``, which no build translates: when they start, and when you save it. With `failOnMissing: true` the build stops there instead, and the report prints once, above Next's own failure line. Dev and build show the same words: a text written in the code wins over the catalog in both.
 
 The report rides on `compiler.runAfterProductionCompile`, and `withVerbaly` keeps any hook of your own there (yours runs first). A wrapper applied **outside** `withVerbaly` that replaces that hook instead of calling the one it got would silence the report, so keep `withVerbaly` outermost or compose the hook.
 

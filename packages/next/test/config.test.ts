@@ -63,8 +63,8 @@ describe('withVerbaly', { timeout: COMPILER_TIMEOUT }, () => {
         loader: '@verbaly/next/loader',
         options: {
           root,
-          include: ['{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}'],
-          exclude: ['**/node_modules/**', '**/dist/**'],
+          include: ['**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}'],
+          exclude: expect.arrayContaining(['**/node_modules/**', '**/dist/**', 'public/**']),
           carry: true,
         },
       },
@@ -223,13 +223,13 @@ describe('withVerbaly', { timeout: COMPILER_TIMEOUT }, () => {
   });
 
   it('names a file outside include once, however many times the config is evaluated', async () => {
-    // create-next-app with no src/: components/ sits outside the default include
     const root = makeProject({ source: 'export const s = t`Hello`;' });
     mkdirSync(join(root, 'components'), { recursive: true });
     writeFileSync(join(root, 'components', 'save.tsx'), 'export const b = () => <b>{t`Save`}</b>;');
+    const own = { root, ...inline, include: ['src/**/*.tsx'], failOnMissing: false };
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    await withVerbaly({}, { root, ...inline, failOnMissing: false })(BUILD);
-    await withVerbaly({}, { root, ...inline, failOnMissing: false })(BUILD);
+    await withVerbaly({}, own)(BUILD);
+    await withVerbaly({}, own)(BUILD);
     const said = warn.mock.calls
       .flat()
       .filter((line) => String(line).includes('components/save.tsx'));

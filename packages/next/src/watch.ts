@@ -1,5 +1,5 @@
 import type { ResolvedConfig } from '@verbaly/compiler';
-import { basename, relative } from 'node:path';
+import { basename, join, relative } from 'node:path';
 import { GENERATED_DIR, syncAndWrite, type Compiler, type RequestOptions } from './codegen';
 import type { CodeTexts } from './report';
 
@@ -71,7 +71,9 @@ export function startWatcher(
       file.startsWith(`${catalogDir}/`) &&
       file.endsWith('.json') &&
       !basename(file).startsWith('.');
-    if (isCatalog || compiler.SOURCE_FILE_RE.test(file)) schedule();
+    const isSource = compiler.SOURCE_FILE_RE.test(file);
+    if (isSource) void compiler.reportOutsideInclude(cfg, join(cfg.root, file));
+    if (isCatalog || isSource) schedule();
   });
 
   const dispose = (): void => {

@@ -1,6 +1,7 @@
 import { createVerbaly, parseTags } from 'verbaly';
 import { describe, expect, it } from 'vitest';
 import { analyze } from '../src/scan/analyze';
+import { MessageRegistry } from '../src/scan/registry';
 import { analyzeFile } from '../src/scan/sfc';
 import { stableKey } from '../src/util/key';
 import { transformCode } from '../src/scan/transform';
@@ -729,6 +730,18 @@ describe('a t or a Trans another i18n library owns', () => {
   ])('leaves a tagged t that came from it as written', (code) => {
     expect(analyze(code, 'a.tsx').tagged).toEqual([]);
     expect(transformCode(code, 'a.tsx')).toBeNull();
+  });
+
+  it('keeps a key asked of another library for prune, and never asks a catalog of ours for it', () => {
+    const registry = new MessageRegistry();
+    const mail = "import { t } from 'i18next';\nexport const subject = t('mail.subject');\n";
+    registry.update('functions/mail.ts', analyze(mail, 'functions/mail.ts'));
+    registry.update(
+      'src/a.ts',
+      analyze("import { t } from 'verbaly/app';\nt('home.title');\n", 'src/a.ts'),
+    );
+    expect([...registry.usedKeys().keys()].sort()).toEqual(['home.title', 'mail.subject']);
+    expect([...registry.usedKeys(true).keys()]).toEqual(['home.title']);
   });
 
   it('keeps the key a call on that t reads, so prune never drops a catalog it still uses', () => {

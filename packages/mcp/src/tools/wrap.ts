@@ -9,7 +9,7 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
     {
       title: 'Wrap hardcoded JSX text',
       description:
-        'Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. Text it cannot wrap safely (a sentence split across markup, an expression rendering JSX) is listed as needing a human. Where a component plainly has no t, it also adds the line and the import that bring it, listed in bound. Where that is in doubt the file is not written, because the rewrite would not compile: it comes back in blocked, with the binding this project needs there, so you can add it and run again.',
+        'Find hardcoded user-visible text in JSX/TSX files and wrap it in a t tagged template so the compiler can extract it (what `verbaly wrap` does). This is how an existing codebase is onboarded, and verbaly_extract then adds the wrapped texts to the catalogs. It only reports unless write is set, and text already wrapped is skipped, so running it again is safe. A sentence with marked words or a link goes whole in a <Trans>. Text it cannot wrap safely (an expression rendering JSX, a plural written in code) is listed as needing a human. Where a component plainly has no t, it also adds the line and the import that bring it, listed in bound. Where that is in doubt the file is not written, because the rewrite would not compile: it comes back in blocked, with the binding this project needs there, so you can add it and run again.',
       inputSchema: z.object({
         root: rootInput,
         write: z.boolean().optional().describe('Apply the rewrites instead of only reporting'),
@@ -23,7 +23,9 @@ export function registerWrap(server: McpServer, ctx: ToolContext): void {
             file: z.string(),
             line: z.number(),
             text: z.string(),
-            kind: z.enum(['text', 'attribute']),
+            kind: z
+              .enum(['text', 'attribute', 'rich'])
+              .describe('rich: a sentence with marked words, which goes in a <Trans>'),
             attribute: z.string().optional(),
           }),
         ),

@@ -11,7 +11,10 @@ import {
   reportOutsideInclude,
 } from '../src/scan/scope';
 
-// create-next-app with no src/, plus shadcn: app/ is included by default and components/ is not
+// a project that names its folders: one it never named is outside, and its texts are lost
+const OWN = ['{src,app}/**/*.{ts,tsx}'];
+
+// create-next-app with no src/, plus shadcn
 function nextLayout(): string {
   const root = mkdtempSync(join(tmpdir(), 'verbaly-scope-'));
   mkdirSync(join(root, 'app'));
@@ -31,7 +34,7 @@ const SAVE = 'export function Save() { return <button>{t`Save changes`}</button>
 describe('a file outside include that writes t`…`', () => {
   it('is found, with the include pattern that would cover it', () => {
     const root = nextLayout();
-    const cfg = resolveConfig({ root });
+    const cfg = resolveConfig({ root, include: OWN });
     const found = createOutsideCheck(cfg)(SAVE, join(root, 'components', 'save.tsx'));
     expect(found?.pattern).toBe('components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}');
     expect(formatOutside(cfg, found!)).toContain(
@@ -43,20 +46,23 @@ describe('a file outside include that writes t`…`', () => {
   it('names a file at the root by itself', () => {
     const root = nextLayout();
     const code = 'export const banner = t`Maintenance tonight`;\n';
-    const found = createOutsideCheck(resolveConfig({ root }))(code, join(root, 'middleware.ts'));
+    const found = createOutsideCheck(resolveConfig({ root, include: OWN }))(
+      code,
+      join(root, 'middleware.ts'),
+    );
     expect(found?.pattern).toBe('middleware.ts');
   });
 
   it('is only a real tagged template: text that mentions one is not', () => {
     const root = nextLayout();
-    const check = createOutsideCheck(resolveConfig({ root }));
+    const check = createOutsideCheck(resolveConfig({ root, include: OWN }));
     const prose = "export const tip = 'wrap text in t`…` to translate it';\n";
     expect(check(prose, join(root, 'components', 'docs.tsx'))).toBeUndefined();
   });
 
   it('says nothing about a file the config includes or excludes on purpose', () => {
     const root = nextLayout();
-    const cfg = resolveConfig({ root, exclude: ['components/stories/**'] });
+    const cfg = resolveConfig({ root, include: OWN, exclude: ['components/stories/**'] });
     const check = createOutsideCheck(cfg);
     expect(check(SAVE, join(root, 'app', 'save.tsx'))).toBeUndefined();
     expect(check(SAVE, join(root, 'components', 'stories', 'save.tsx'))).toBeUndefined();
@@ -72,7 +78,7 @@ describe('a file outside include that writes t`…`', () => {
 
   it('is said once per file, however often a config is evaluated', async () => {
     const root = nextLayout();
-    const cfg = resolveConfig({ root });
+    const cfg = resolveConfig({ root, include: OWN });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await reportOutsideInclude(cfg);
     await reportOutsideInclude(cfg);
@@ -83,9 +89,72 @@ describe('a file outside include that writes t`…`', () => {
     warn.mockRestore();
   });
 
+  it('is said for the one file somebody saved, which no start has seen', async () => {
+    const root = nextLayout();
+    const cfg = resolveConfig({ root, include: OWN });
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const late = join(root, 'components', 'late.tsx');
+    writeFileSync(late, SAVE);
+    writeFileSync(join(root, 'components', 'plain.tsx'), 'export const n = 1;\n');
+    mkdirSync(join(root, 'build'));
+    writeFileSync(join(root, 'build', 'late.js'), 'export const s = t`Save changes`;\n');
+    for (const file of [
+      'components/late.tsx',
+      'components/plain.tsx',
+      'build/late.js',
+      'gone.ts',
+    ]) {
+      await reportOutsideInclude(cfg, join(root, file));
+    }
+    await reportOutsideInclude(cfg, late);
+    const said = warn.mock.calls.flat().map(String);
+    expect(said).toHaveLength(1);
+    expect(said[0]).toContain('components/late.tsx uses t`…` outside the include');
+    warn.mockRestore();
+  });
+
+  it('is a folder the default leaves out by its name, with a line that takes it in', async () => {
+    const root = nextLayout();
+    mkdirSync(join(root, 'stories'));
+    writeFileSync(join(root, 'stories', 'card.tsx'), SAVE);
+    const cfg = resolveConfig({ root });
+    const [found, ...rest] = await filesOutsideInclude(cfg);
+    expect(rest).toEqual([]);
+    expect(formatOutside(cfg, found!)).toContain("set include: ['**/*.{js");
+    expect(found?.pattern).toMatch(/^stories\//);
+    const own = resolveConfig({ root, exclude: ['stories/**'] });
+    expect(await filesOutsideInclude(own)).toEqual([]);
+    const taken = resolveConfig({ root, include: [...cfg.include, found!.pattern] });
+    expect(await filesOutsideInclude(taken)).toEqual([]);
+  });
+
+  it('is never a file of a dot folder, where an agent keeps a copy of the app', async () => {
+    const root = nextLayout();
+    const copy = join(root, '.claude', 'worktrees', 'fix', 'src');
+    mkdirSync(copy, { recursive: true });
+    writeFileSync(join(copy, 'save.tsx'), SAVE);
+    const cfg = resolveConfig({ root, include: OWN });
+    expect(await filesOutsideInclude(cfg, join(copy, 'save.tsx'))).toEqual([]);
+  });
+
+  it('is nobody where the project left include out, and the app is not read twice', async () => {
+    const root = nextLayout();
+    const cfg = resolveConfig({ root });
+    const read = vi.spyOn(fs, 'readFileSync');
+    syncBuiltinESMExports();
+    try {
+      expect(await filesOutsideInclude(cfg)).toEqual([]);
+      expect(await filesOutsideInclude(cfg, join(root, 'components', 'save.tsx'))).toEqual([]);
+      expect(read).not.toHaveBeenCalled();
+    } finally {
+      read.mockRestore();
+      syncBuiltinESMExports();
+    }
+  });
+
   it('is listed for doctor across the project, never inside node_modules', async () => {
     const root = nextLayout();
-    const found = await filesOutsideInclude(resolveConfig({ root }));
+    const found = await filesOutsideInclude(resolveConfig({ root, include: OWN }));
     const files = found.map((entry) => entry.file.replaceAll('\\', '/'));
     expect(files).toEqual([join(root, 'components', 'save.tsx').replaceAll('\\', '/')]);
   });
@@ -95,7 +164,7 @@ describe('a file outside include that writes t`…`', () => {
     const root = nextLayout();
     mkdirSync(join(root, 'components', 'stories'));
     writeFileSync(join(root, 'components', 'stories', 'card.tsx'), SAVE);
-    const cfg = resolveConfig({ root, exclude: ['components/stories/**'] });
+    const cfg = resolveConfig({ root, include: OWN, exclude: ['components/stories/**'] });
     const read = vi.spyOn(fs, 'readFileSync');
     syncBuiltinESMExports();
     try {

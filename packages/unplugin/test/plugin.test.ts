@@ -24,8 +24,8 @@ function rawPlugin(options: UnpluginVerbalyOptions): UnpluginOptions {
   return Array.isArray(raw) ? raw[0]! : raw;
 }
 
-async function setup(root: string) {
-  const plugin = rawPlugin({ root, sourceLocale: 'es' });
+async function setup(root: string, options: { include?: string[] } = {}) {
+  const plugin = rawPlugin({ root, sourceLocale: 'es', ...options });
   await (plugin.buildStart as () => Promise<void>).call({});
   return {
     resolveId: (id: string) => (plugin.resolveId as (id: string) => string | null).call({}, id),
@@ -95,7 +95,7 @@ describe('transform', () => {
 
   it('returns null for a transform target outside the include scope', async () => {
     const root = makeProject({ es: {} });
-    const p = await setup(root);
+    const p = await setup(root, { include: ['src/**/*.ts'] });
     // a .ts file that the extractor would never scan must not be rewritten
     expect(p.transform(CODE, join(root, 'demo', 'app.ts'))).toBeNull();
   });
@@ -224,13 +224,29 @@ describe('a file outside include', () => {
     const file = join(root, 'components', 'save.ts');
     writeFileSync(file, CODE);
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
-    const p = await setup(root);
+    const p = await setup(root, { include: ['src/**/*.ts'] });
     expect(p.transform(CODE, file)).toBeNull();
     const said = warn.mock.calls
       .flat()
       .filter((line) => String(line).includes('components/save.ts'));
     expect(said).toHaveLength(1);
     expect(String(said[0])).toContain('outside the include of your verbaly config');
+    warn.mockRestore();
+  });
+
+  it('is named when it is saved while the bundler watches, and not when it goes', async () => {
+    const root = makeProject({ es: {} });
+    mkdirSync(join(root, 'components'), { recursive: true });
+    const plugin = rawPlugin({ root, sourceLocale: 'es', include: ['src/**/*.ts'] });
+    await (plugin.buildStart as () => Promise<void>).call({});
+    const changed = plugin.watchChange as (id: string, c: { event: string }) => Promise<void>;
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const file = join(root, 'components', 'late.ts');
+    writeFileSync(file, CODE);
+    await changed.call({}, file, { event: 'delete' });
+    expect(warn).not.toHaveBeenCalled();
+    await changed.call({}, file, { event: 'update' });
+    expect(warn.mock.calls.flat().join()).toContain('components/late.ts');
     warn.mockRestore();
   });
 });

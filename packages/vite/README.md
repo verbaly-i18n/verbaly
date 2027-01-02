@@ -59,7 +59,7 @@ import { t, setLocale } from 'verbaly/app';
 - **Hooks with no provider**: a file that imports `@verbaly/react`, `@verbaly/vue` or `@verbaly/svelte` also loads `verbaly/app`, so `useT()` finds its instance in a single-page app with no provider, plugin or `provideVerbaly` above it.
 - **The language a visitor chose**: `switchLocale` and the adapters' `useLocale` save it in the browser and in a cookie, or go to the page in that language where your URLs carry it, and they and `setLocale` set `<html lang>` and `<html dir>`. A single-page app starts in the language its visitor chose last time, with nothing to write. To follow the browser's language too, or to load the catalog before anything paints, render inside `setLocale(resolveLocale({ supported: locales, path: false })).then(render)`, with `resolveLocale` from `verbaly` and the rest from `verbaly/app`.
 - **Build report**: every `vite build` says what `verbaly check` would fail on (broken translations first, then missing ones and keys no catalog has) and goes on, since a text never stops a deploy; `verbaly check` is the gate for CI. `failOnMissing: true` stops the build instead.
-- **Files outside `include`**: when the dev server or the build starts, it names once every file outside your `include` that writes a `` t`…` ``, since that text is never extracted and shows in the source language.
+- **Files outside `include`**: when your config names its folders, the plugin names once every file outside them that writes a `` t`…` ``, at the start and when you save one, since that text is never extracted and shows in the source language. With no `include`, the whole project is read.
 
 📖 Docs: **https://verbaly.dev/docs/frameworks/vite**
 

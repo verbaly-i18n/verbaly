@@ -14,7 +14,7 @@ vi.mock('next/navigation', () => ({
   },
 }));
 
-import { useLocale, useSwitchLocale, useT, VerbalyProvider } from '../src/client';
+import { useLocale, useSwitchLocale, useT, VerbalyProvider } from '../src/use-client';
 import { fetched, requestOptions, setRouting, setTrailingSlash } from './mocks/virtual-verbaly';
 
 declare global {

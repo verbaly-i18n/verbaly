@@ -57,7 +57,7 @@ describe('transformSource', () => {
     const inScope = createSourceFilter(resolveConfig({ root }));
     expect(inScope(join(realpathSync(real), 'src', 'app.ts'))).toBe(true);
     expect(inScope(join(root, 'src', 'app.ts'))).toBe(true);
-    expect(inScope(join(realpathSync(real), 'scripts', 'app.ts'))).toBe(false);
+    expect(inScope(join(realpathSync(real), 'tests', 'app.ts'))).toBe(false);
   });
 
   // Nuxt asks for a page and a Lazy component twice, and the Vue plugin keeps one copy of the two

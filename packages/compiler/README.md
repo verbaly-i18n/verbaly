@@ -27,7 +27,7 @@ Extraction covers `.js`/`.ts`/`.jsx`/`.tsx` **and `.svelte`, `.vue` and `.astro`
 npx @verbaly/compiler init # set a project up: packages, build config, languages (nothing to install first)
 npx verbaly doctor         # diagnose the setup (config, catalogs, wiring, versions, types, translations)
 npx verbaly upgrade        # move every Verbaly package to the newest version, together
-npx verbaly wrap           # onboarding codemod: report plain JSX text, --write wraps it in t`` and brings t
+npx verbaly wrap           # onboarding codemod: report plain JSX text, --write wraps it and brings t and <Trans>
 npx verbaly migrate        # port catalogs from another i18n library (--write applies, --plurals merges)
 npx verbaly extract        # sync catalogs + types
 npx verbaly extract --watch  # keep extracting as you code (dev loop)
@@ -53,6 +53,8 @@ Reads `verbaly.config.{js,mjs,ts,mts,json}` (a TypeScript config is read as writ
 ## 🪄 Setting a project up: `init`
 
 `npx @verbaly/compiler init --locales es,pt` finds the framework in your `package.json`, installs the packages it lacks with your own package manager, connects them and writes `verbaly.config` with a catalog per language. It edits `vite.config`, `next.config` and the root layout, `nuxt.config`, `astro.config`, and in SvelteKit also the hook, the layout and `app.html`. An edit keeps the quotes and the semicolons of the file, and `init` lists every file it touched.
+
+When your app already has texts, the next steps say how many and name `npx verbaly wrap`. That command lists them, and with `--write` it prepares them: `` t`…` `` around a text, `<Trans>` around a sentence with a link or marked words, and the line and the import that bring them. An icon beside a text stays as it is. What it cannot write for sure waits for you, with the reason: a sentence that starts with a value, or a word picked in the code (`n > 1 ? 'tasks' : 'task'`), which would show in your language everywhere.
 
 It changes only what it can read for sure. A config that takes running it to know its plugins, a layout that already computes its language or a hook of your own stay as they are, and the next steps name the line to add. webpack, Rollup, esbuild and Rspack always get that line. Running it again changes nothing. If the install fails, no config is touched, so a project that worked still does. `--no-install` connects everything and leaves the install to you.
 
@@ -173,7 +175,7 @@ The prefix and the rest of the key are both checked, by TypeScript and by `verba
 
 Four details that catch people out:
 
-- **Keep the files that write `t` inside `include`.** The default reads `src/` and `app/`. A file outside them, like `components/` in a Next app without `src/`, is never extracted, so its text shows in the source language in every language. `@verbaly/next`, the Vite plugin and unplugin say so once when they start, with the `include` line to write, and `doctor` lists every such file. `wrap` names the folders outside it that still have plain text to wrap.
+- **If you write `include`, name every folder that writes `t`.** Without it, Verbaly reads the whole project, except `node_modules`, `dist`, folders that start with a dot, minified files, and the folders at the root that hold no source of yours: builds (`build`, `out`, `public`), other people's code (`vendor`, `venv`), native apps (`android`, `ios`), tests and stories. Your `exclude` adds to that list. If one of those folders does write `t`, the build and `doctor` name the file, with the line that takes the folder in. With an `include` of your own, a file outside it is never extracted, so its text shows in the source language in every language. `@verbaly/next`, the Vite plugin and unplugin name such a file when they start and when you save it, with the `include` line to write, and `doctor` lists them all. `wrap` names the folders outside it that still have plain text to wrap.
 - **Name it `t`.** The compiler reads calls named `t`. `const tr = useT()` works at runtime, but `` tr`…` `` is never extracted, so that text stays in the source language. `extract`, `doctor` and the dev servers name every such call with its file and line, in `.vue`, `.svelte` and `.astro` files too, and `--prune` keeps the translations it reads until it is renamed. Only a `useT` or `getT` from a Verbaly package (or auto-imported, as Nuxt does) counts, so a `t` from another library is left alone.
 - **A number param is formatted for the language.** `{year}` with `2026` renders `2,026` in English, the same as ICU. Pass `String(year)` when the value is a label, not a quantity.
 - **Literal braces are doubled in a catalog.** `{{` shows `{`. `extract` does it for you from code, and `migrate` does it for a catalog that comes from i18next, where a lone brace was text; a catalog written by hand has to do it itself.

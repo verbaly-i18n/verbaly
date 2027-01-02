@@ -1,13 +1,21 @@
-import { existsSync, readFileSync, writeFileSync } from 'node:fs';
+import { existsSync, readdirSync, readFileSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
 import MagicString from 'magic-string';
 import { glob } from 'tinyglobby';
-import { cleanJsxText, isTReference } from './analyze';
-import { lineOf, parseModule, walk, type AstNode, type NodeOf } from './ast';
-import { bindT, type Bound, type Hook, type Where } from './bind';
-import { editOf } from './edit';
+import { buildTransMessage, cleanJsxText, isTReference, VERBALY_SOURCE } from './analyze';
+import { identifierName, lineOf, parseModule, walk, type AstNode, type NodeOf } from './ast';
+import {
+  bindT,
+  importAll,
+  transFrom,
+  type Bound,
+  type Hook,
+  type HooksOf,
+  type Where,
+} from './bind';
+import { editOf, names, unwrapped } from './edit';
 import { reachAt, tScopes, type Reach, type TScope } from './reach';
-import { includeWith, NOT_SOURCE, outsidePath, suggestedPattern } from './scope';
+import { includeWith, outsideFiles, outsidePath, suggestedPattern } from './scope';
 import type { ResolvedConfig } from '../config/config';
 import { componentAdapters, readDependencies } from '../config/host';
 import { withLineEndings } from '../util/eol';
@@ -18,7 +26,8 @@ export interface WrapEntry {
   file: string;
   line: number;
   text: string;
-  kind: 'text' | 'attribute';
+  // rich: a sentence with marked words, which goes in a <Trans> and not in a t
+  kind: 'text' | 'attribute' | 'rich';
   attribute?: string;
 }
 
@@ -84,14 +93,22 @@ function jsxAdapters(root: string): string[] {
   return named.length > 0 ? named : ['@verbaly/react'];
 }
 
-// only Next splits a component into server and client; elsewhere a component reads the hook
+// one hook everywhere; only in Next can a component wait, and there it takes the other one
 function bindingFor(cfg: ResolvedConfig, adapters: () => string[], client: boolean): string {
   if (cfg.host !== 'next')
     return `in the component: \`const t = useT()\` from ${adapters().join(' or ')}`;
-  const onClient = '`const t = useT()` from @verbaly/next/client';
-  if (client) return `"use client", so ${onClient}`;
-  return `no "use client": a Server Component takes \`const t = await getT()\` from @verbaly/next/server, a client one ${onClient}`;
+  const hook = 'in the component: `const t = useT()` from @verbaly/next/client';
+  if (client) return hook;
+  return `${hook}, or \`const t = await getT()\` from @verbaly/next/server in an async one`;
 }
+
+function bindingApart(cfg: ResolvedConfig): string {
+  const t = cfg.host === 'next' ? '`await getT({ locale })` from @verbaly/next/server' : 'a t';
+  return `it is drawn apart from the page, as an email or an image is: hand it ${t}, in the language of its reader`;
+}
+
+const ON_BOTH_SIDES: Hook = { name: 'useT', from: '@verbaly/next/client' };
+const ON_THE_SERVER: Hook = { name: 'getT', from: '@verbaly/next/server' };
 
 // files of the App Router no Client Component imports: what is in them renders on the server
 const SERVER_ENTRY = /^(?:src\/)?app\/(?:.+\/)?(?:page|layout|template|default|not-found)\.[jt]sx$/;
@@ -99,31 +116,47 @@ const SERVER_ENTRY = /^(?:src\/)?app\/(?:.+\/)?(?:page|layout|template|default|n
 // what a test or a story renders is an example, and no visitor reads it
 const EXAMPLE = /(?:^|\/)__tests__\/|\.(?:test|spec|stories|story)\.[jt]sx$/;
 
-// the hook a component of this file takes for sure; with nothing, a person says where t comes from
-function hookIn(
+// an image, an email or a pdf: drawn apart from any page, in the language of whoever gets it
+const APART_FILE =
+  /^(?:src\/)?app\/(?:.+\/)?(?:(?:(?:apple-)?icon|(?:opengraph|twitter)-image)\d*|route)\.[jt]sx$|(?:^|\/)emails?\//;
+const APART_MODULE =
+  /from\s*['"](?:next\/og|@vercel\/og|satori|react-email|@react-email\/[^'"]+|@react-pdf\/renderer)['"]/;
+
+function hasOldPages(root: string): boolean {
+  return ['pages', 'src/pages'].some((dir) => {
+    try {
+      const files = readdirSync(join(root, dir), { recursive: true, encoding: 'utf8' });
+      return files.some((file) => /\.[jt]sx?$/.test(file) && !/^api[\\/]/.test(file));
+    } catch {
+      return false;
+    }
+  });
+}
+
+// the hooks a component of this file takes for sure; with none, a person says where t comes from
+function hooksIn(
   cfg: ResolvedConfig,
   adapters: () => string[],
   file: string,
   { client, async }: Where,
-): Hook | undefined {
-  if (EXAMPLE.test(file)) return undefined;
+  coming: readonly string[],
+): Hook[] {
   const has = (path: string): boolean => existsSync(join(cfg.root, path));
-  const declared = (from: string): boolean => Object.hasOwn(readDependencies(cfg.root), from);
+  const declared = (from: string): boolean =>
+    coming.includes(from) || Object.hasOwn(readDependencies(cfg.root), from);
   if (cfg.host === 'next') {
-    // pages/ has no provider of ours
-    if (!declared('@verbaly/next') || !(has('app') || has('src/app'))) return undefined;
-    if (client) return { name: 'useT', from: '@verbaly/next/client' };
-    // with no directive, a file is on the side of whoever imports it, and only these say which
-    return async || SERVER_ENTRY.test(file)
-      ? { name: 'getT', from: '@verbaly/next/server' }
-      : undefined;
+    if (!declared('@verbaly/next') || !(has('app') || has('src/app'))) return [];
+    if (client) return [ON_BOTH_SIDES];
+    if (async) return [ON_THE_SERVER];
+    // a page of pages/ has no provider of ours, and any component may be in one
+    if (hasOldPages(cfg.root)) return [];
+    // a text only the server says does not travel, so a page that can wait does
+    return SERVER_ENTRY.test(file) ? [ON_THE_SERVER, ON_BOTH_SIDES] : [ON_BOTH_SIDES];
   }
   // on a server the hook needs a provider: an island of Astro, or an app of Vite with no page
-  if (!cfg.host || cfg.host === 'astro' || (cfg.host === 'vite' && !has('index.html'))) {
-    return undefined;
-  }
+  if (!cfg.host || cfg.host === 'astro' || (cfg.host === 'vite' && !has('index.html'))) return [];
   const only = adapters().length === 1 && adapters()[0] === '@verbaly/react';
-  return only && declared('@verbaly/react') ? { name: 'useT', from: '@verbaly/react' } : undefined;
+  return only && declared('@verbaly/react') ? [{ name: 'useT', from: '@verbaly/react' }] : [];
 }
 
 // a line to add is no help where t already names something else: that one has to be renamed
@@ -142,15 +175,10 @@ const EXAMPLE_FOLDER = /(?:^|\/)(?:tests?|e2e|stories|cypress|playwright)\//;
 
 // said and never written: whether a folder is part of the app is for its include to say
 async function textsOutside(cfg: ResolvedConfig): Promise<WrapOutside[]> {
-  if (cfg.include.length === 0) return [];
   const outside = outsidePath(cfg);
-  const files = await glob(['**/*.{jsx,tsx}'], {
-    cwd: cfg.root,
-    ignore: [...NOT_SOURCE, ...cfg.exclude],
-    absolute: true,
-  });
+  const files = (await outsideFiles(cfg)).filter((file) => /\.[jt]sx$/.test(file));
   const found = new Map<string, WrapOutside>();
-  for (const file of files.sort()) {
+  for (const file of files) {
     const rel = outside(file);
     if (rel === undefined || EXAMPLE.test(rel) || EXAMPLE_FOLDER.test(rel)) continue;
     let code: string;
@@ -175,9 +203,27 @@ export async function wrapProject(
   cfg: ResolvedConfig,
   options: WrapOptions = {},
 ): Promise<WrapResult> {
+  return wrapFiles(cfg, options, []);
+}
+
+// how many texts wrap finds, and how many it would write, once the packages on their way are in
+export async function plainTexts(
+  cfg: ResolvedConfig,
+  coming: readonly string[],
+): Promise<{ all: number; ready: number }> {
+  const { wrapped, blocked } = await wrapFiles(cfg, {}, coming);
+  const waiting = blocked.reduce((count, entry) => count + entry.texts, 0);
+  return { all: wrapped.length, ready: wrapped.length - waiting };
+}
+
+async function wrapFiles(
+  cfg: ResolvedConfig,
+  options: WrapOptions,
+  coming: readonly string[],
+): Promise<WrapResult> {
   const files = (
     await glob(cfg.include, { cwd: cfg.root, ignore: cfg.exclude, absolute: true })
-  ).filter((file) => /\.[jt]sx$/.test(file));
+  ).filter((file) => /\.[jt]sx$/.test(file) && !EXAMPLE.test(relativePath(cfg.root, file)));
 
   const result: WrapResult = {
     files: files.length,
@@ -201,18 +247,23 @@ export async function wrapProject(
   for (const file of files) {
     const code = readFileSync(file, 'utf8');
     const label = relativePath(cfg.root, file);
-    const out = wrapCode(code, label, (where) => hookIn(cfg, adapters, label, where));
+    const apart = APART_FILE.test(label) || APART_MODULE.test(code);
+    const out = wrapCode(code, label, (where) =>
+      apart ? [] : hooksIn(cfg, adapters, label, where, coming),
+    );
     result.wrapped.push(...out.wrapped);
     result.skipped.push(...out.skipped);
     if (out.code === undefined) continue;
     result.changed.push(label);
     // writing a t call into a file with no t is how wrap left 32 files uncompilable
     if (!out.hasT) {
-      const binding = adviceFor(out, () => bindingFor(cfg, adapters, out.client));
+      const binding = adviceFor(out, () =>
+        apart ? bindingApart(cfg) : bindingFor(cfg, adapters, out.client),
+      );
       result.blocked.push({ file: label, texts: out.wrapped.length, client: out.client, binding });
       continue;
     }
-    if (out.bound) result.bound.push({ file: label, ...out.bound });
+    for (const bound of out.bound ?? []) result.bound.push({ file: label, ...bound });
     if (options.write) writeFileSync(file, withLineEndings(out.code, code));
   }
   return result;
@@ -224,18 +275,14 @@ export interface WrapCodeResult {
   skipped: WrapSkip[];
   hasT: boolean;
   // what brought t where it was missing
-  bound?: Bound;
+  bound?: Bound[];
   // why the texts wait: a t that is something else, and whether verbaly's is missing as well
   taken?: TScope;
   bare: boolean;
   client: boolean;
 }
 
-export function wrapCode(
-  code: string,
-  file: string,
-  hookOf?: (where: Where) => Hook | undefined,
-): WrapCodeResult {
+export function wrapCode(code: string, file: string, hooksOf?: HooksOf): WrapCodeResult {
   const wrapped: WrapEntry[] = [];
   const skipped: WrapSkip[] = [];
 
@@ -249,8 +296,14 @@ export function wrapCode(
 
   const ast = parsed.program;
   const scopes = tScopes(ast);
+  const icons = iconNames(ast);
+  const drawn = drawnNames(ast, code);
   const client = hasDirective(ast, 'use client');
   const s = new MagicString(code);
+  const edit = hooksOf && editOf(parsed, code, s);
+  const ownTrans = importsTrans(ast);
+  const canTrans = edit && (ownTrans || !names(edit, 'Trans'));
+  const trans: string[] = [];
   const visited = new Set<AstNode>();
   let changed = false;
   // every text wrap writes needs a t that reaches it: one that does not keeps the file waiting
@@ -274,9 +327,16 @@ export function wrapCode(
   });
 
   // a t that is something else is a person's to rename, and a line of ours would not reach past it
-  const edit = unreached.length > 0 && !taken && hookOf ? editOf(parsed, code, s) : undefined;
-  const bound = edit && bindT(edit, unreached, hookOf!);
-  const reached = unreached.length === 0 || Boolean(bound);
+  const brought =
+    edit && unreached.length > 0 && !taken ? bindT(edit, unreached, hooksOf!) : undefined;
+  const bound = brought?.bound;
+  const reached = unreached.length === 0 || Boolean(brought);
+  if (edit && reached) {
+    // one name for both sides of a file is the one that works on both
+    const from = new Set(trans).size > 1 ? ON_BOTH_SIDES.from : trans[0];
+    const hooks = brought?.hooks ?? [];
+    importAll(edit, [...hooks, ...(from && !ownTrans ? [{ name: 'Trans', from }] : [])]);
+  }
   const hasT = changed ? reached : scopes.some((scope) => scope.bound);
   const found = { wrapped, skipped, hasT, taken, bare, client, ...(bound && { bound }) };
   return changed ? { code: s.toString(), ...found } : found;
@@ -293,10 +353,18 @@ export function wrapCode(
       if (name.type === 'JSXIdentifier' && CODE_TAGS.has(name.name)) {
         return markSubtree(node);
       }
+      if (isFontIcon(opening)) return markSubtree(node);
       wrapAttributes(opening);
     }
 
-    const children: AstNode[] = node.children ?? [];
+    const all: AstNode[] = node.children ?? [];
+    const children = withoutIcons(all, icons);
+    for (const child of all) {
+      if (children.includes(child)) continue;
+      walk(child, (inner) => {
+        if (!visited.has(inner) && inner.type === 'JSXElement') processElement(inner);
+      });
+    }
     const hasElementChild = children.some(
       (c) => c.type === 'JSXElement' || c.type === 'JSXFragment',
     );
@@ -309,9 +377,11 @@ export function wrapCode(
     );
 
     if (hasElementChild && hasText) {
+      if (writeTrans(children)) return markSubtree(node);
       // splitting the sentence into fragments would ship broken translations
       skip(node, snippet(children), 'mixed text and markup: wrap by hand or use <Trans>');
-      return markSubtree(node);
+      // its marked words wait with it, and a part of the screen in it is read on its own
+      return children.forEach(markWords);
     }
     if (hasText) {
       wrapSegment(node, children);
@@ -322,12 +392,92 @@ export function wrapCode(
     }
   }
 
-  function wrapSegment(parent: AstNode, children: AstNode[]): void {
-    const meaningful = children.filter(
-      (c) =>
-        (c.type === 'JSXText' && c.value.trim() !== '') ||
-        (c.type === 'JSXExpressionContainer' && c.expression.type !== 'JSXEmptyExpression'),
+  // the whole sentence, as the message extract will read in it
+  function writeTrans(children: AstNode[]): boolean {
+    if (!canTrans || !children.every(isOfSentence)) return false;
+    const sides = trimmed(children, isBlank);
+    const [first, last] = [sides[0]!, sides.at(-1)!];
+    // one that opens with a value is a fragment here as well: what comes before it is not seen
+    if (first.type === 'JSXExpressionContainer' && first.expression.type !== 'StringLiteral') {
+      return false;
+    }
+    const built = buildTransMessage(code, children, T_NAMES);
+    if (typeof built === 'string') return false;
+    const from = transFrom(edit!, first.start, hooksOf!);
+    if (!from) return false;
+    const start = first.type === 'JSXText' ? first.start + leadingWs(first.value) : first.start;
+    const end = last.type === 'JSXText' ? last.end - trailingWs(last.value) : last.end;
+    s.appendRight(start, '<Trans>');
+    s.appendLeft(end, '</Trans>');
+    changed = true;
+    trans.push(from);
+    wrapped.push({ file, line: lineAt(start), text: built.text.trim(), kind: 'rich' });
+    return true;
+  }
+
+  // what keeps a value out of a message, in the words of the report
+  function whyNot(expr: AstNode): string | undefined {
+    if (usesT(expr)) return 'already uses t: finish it by hand';
+    if (containsJsx(expr)) return 'an expression renders markup: wrap by hand or use <Trans>';
+    if (outcomes(expr).some((value) => isDrawn(value, drawn))) {
+      return 'a value may be an element, which a message would show as text: wrap by hand';
+    }
+    if (outcomes(expr).some(saysWords)) {
+      return 'picks its words in the code: write them in the text, as a plural or a select';
+    }
+    return undefined;
+  }
+
+  function lineAt(place: number): number {
+    return code.slice(0, place).split('\n').length;
+  }
+
+  function isOfSentence(node: AstNode): boolean {
+    if (node.type === 'JSXText') return true;
+    if (node.type === 'JSXFragment') return node.children.every(isOfSentence);
+    if (node.type === 'JSXExpressionContainer') {
+      const { expression } = node;
+      if (expression.type === 'StringLiteral') return true;
+      return whyNot(expression) === undefined;
+    }
+    if (node.type !== 'JSXElement' || hasWords(node.openingElement)) return false;
+    if (drawsNoText(node, icons)) return node.children.every(isBlank);
+    return MARKS_WORDS.test(tagName(node.openingElement.name)) && node.children.every(isOfSentence);
+  }
+
+  function hasWords(opening: NodeOf<'JSXOpeningElement'>): boolean {
+    return opening.attributes.some(
+      (attr) =>
+        attr.type === 'JSXAttribute' &&
+        attr.name.type === 'JSXIdentifier' &&
+        WRAP_ATTRS.has(attr.name.name) &&
+        attr.value?.type === 'StringLiteral' &&
+        LETTER.test(attr.value.value),
     );
+  }
+
+  // what belongs to the sentence waits with it, wherever an expression of it holds it
+  function markWords(child: AstNode): void {
+    let after = child.start;
+    walk(child, (node) => {
+      if (node.start < after) return;
+      const words = (child: AstNode): boolean =>
+        child.type === 'JSXText' && LETTER.test(child.value);
+      const isSentence = node.type === 'JSXFragment' && node.children.some(words);
+      if (node.type !== 'JSXElement' && !isSentence) return;
+      after = node.end;
+      if (isSentence || (node.type === 'JSXElement' && !isPartOfScreen(node))) markSubtree(node);
+    });
+  }
+
+  function wrapSegment(parent: AstNode, children: AstNode[]): void {
+    // a space written as {' '} at an end parts the text from what is next to it
+    const meaningful = trimmed(
+      children,
+      (c) =>
+        isBlank(c) ||
+        (c.type === 'JSXExpressionContainer' && c.expression.type === 'JSXEmptyExpression'),
+    ).filter((c) => !isBlank(c));
     if (meaningful.length === 0) return;
 
     const first = meaningful[0]!;
@@ -352,16 +502,9 @@ export function wrapCode(
       } else if (child.type === 'JSXExpressionContainer') {
         const expr = child.expression;
         if (expr.type === 'JSXEmptyExpression') continue;
-        if (usesT(expr)) {
-          skip(parent, snippet(children), 'already uses t: finish it by hand');
-          return;
-        }
-        if (containsJsx(expr)) {
-          skip(
-            parent,
-            snippet(children),
-            'an expression renders markup: wrap by hand or use <Trans>',
-          );
+        const why = expr.type === 'StringLiteral' ? undefined : whyNot(expr);
+        if (why) {
+          skip(parent, snippet(children), why);
           markSubtree(child);
           return;
         }
@@ -425,6 +568,112 @@ export function wrapCode(
   }
 }
 
+function importsTrans(program: NodeOf<'Program'>): boolean {
+  return program.body.some(
+    (node) =>
+      node.type === 'ImportDeclaration' &&
+      VERBALY_SOURCE.test(node.source.value) &&
+      node.specifiers.some((spec) => spec.local.name === 'Trans'),
+  );
+}
+
+// the tags that say something about the words in them, and the links: no other part of a screen
+const MARKS_WORDS =
+  /^(?:a|abbr|b|bdi|bdo|cite|code|data|del|dfn|em|i|ins|kbd|mark|q|s|samp|small|span|strong|sub|sup|time|u|var)$|(?:Link|Anchor)$|^(?:Strong|Em|Bold|Italic|Code|Kbd|Mark|Highlight)$/;
+
+// a block of the browser, or a component with elements in it: <Key>Enter</Key> may be a word
+function isPartOfScreen(node: NodeOf<'JSXElement'>): boolean {
+  const name = tagName(node.openingElement.name);
+  if (MARKS_WORDS.test(name)) return false;
+  return /^[a-z]/.test(name) || node.children.some((child) => child.type === 'JSXElement');
+}
+
+// what hands out icons, by the name of its module or of the icon itself
+const ICON_MODULE =
+  /icons(?![a-z])|(?<![a-z])icon(?![a-z])|iconoir|iconify|lucide|feather|phosphor/i;
+const ICON_NAME = /Icon$|^Icons?\./;
+// a component with no children that draws a field or a figure, never a value: <Price /> is not one
+const FIGURE =
+  /(?:Avatar|Checkbox|Divider|Dot|Flag|Image|Indicator|Input|Loader|Loading|Logo|Progress|Radio|Radio(?:Group)?Item|Separator|Skeleton|Spinner|Swatch|Switch|Toggle)$/;
+
+function iconNames(program: NodeOf<'Program'>): ReadonlySet<string> {
+  const names = new Set<string>();
+  for (const node of program.body) {
+    if (node.type !== 'ImportDeclaration' || !ICON_MODULE.test(node.source.value)) continue;
+    for (const { local } of node.specifiers) names.add(local.name);
+  }
+  return names;
+}
+
+// white space between two elements, or the {' '} that stands for it
+function isBlank(node: AstNode): boolean {
+  if (node.type === 'JSXText') return node.value.trim() === '';
+  return (
+    node.type === 'JSXExpressionContainer' &&
+    node.expression.type === 'StringLiteral' &&
+    node.expression.value.trim() === ''
+  );
+}
+
+function trimmed(nodes: AstNode[], off: (node: AstNode) => boolean): AstNode[] {
+  let [start, end] = [0, nodes.length];
+  while (start < end && off(nodes[start]!)) start++;
+  while (end > start && off(nodes[end - 1]!)) end--;
+  return nodes.slice(start, end);
+}
+
+// the children between the icons of both ends, or all of them where one is part of the sentence
+function withoutIcons(children: AstNode[], icons: ReadonlySet<string>): AstNode[] {
+  const isIcon = (node: AstNode): boolean => isBlank(node) || drawsNoText(node, icons);
+  const rest = trimmed(children, isIcon);
+  // what starts with a capital starts there: <Checkbox /> Remember me
+  const lead = rest[0];
+  if (
+    lead?.type === 'JSXElement' &&
+    lead.children.every(isBlank) &&
+    FIGURE.test(tagName(lead.openingElement.name))
+  ) {
+    const after = trimmed(rest.slice(1), isBlank);
+    if (after[0]?.type === 'JSXText' && /^\P{L}*\p{Lu}/u.test(after[0].value)) return after;
+  }
+  return rest;
+}
+
+// <i class="material-icons">home</i> draws a house, and its word is the name of the drawing
+function isFontIcon(opening: NodeOf<'JSXOpeningElement'>): boolean {
+  return opening.attributes.some(
+    (attr) =>
+      attr.type === 'JSXAttribute' &&
+      attr.name.name === 'className' &&
+      attr.value?.type === 'StringLiteral' &&
+      /\bmaterial-(?:icons|symbols)/.test(attr.value.value),
+  );
+}
+
+// an icon, a field or a break: what it draws is no part of the words next to it
+function drawsNoText(node: AstNode, icons: ReadonlySet<string>): boolean {
+  const same = (inner: AstNode): boolean => drawsNoText(inner, icons);
+  if (node.type === 'NullLiteral') return true;
+  if (node.type === 'JSXExpressionContainer') return same(node.expression);
+  if (node.type === 'LogicalExpression') return node.operator === '&&' && same(node.right);
+  if (node.type === 'ConditionalExpression') return same(node.consequent) && same(node.alternate);
+  if (node.type !== 'JSXElement') return false;
+  const name = tagName(node.openingElement.name);
+  if (name === 'svg' || isFontIcon(node.openingElement)) return true;
+  const inside = node.children.filter((child) => !isBlank(child));
+  if (inside.length > 0) return inside.every(same);
+  if (ICON_NAME.test(name) || icons.has(name.split('.')[0]!)) return true;
+  const raw = node.openingElement.attributes.some(
+    (attr) => attr.type !== 'JSXAttribute' || attr.name.name === 'dangerouslySetInnerHTML',
+  );
+  return /^[a-z]/.test(name) && !raw;
+}
+
+function tagName(name: NodeOf<'JSXOpeningElement'>['name']): string {
+  if (name.type === 'JSXMemberExpression') return `${tagName(name.object)}.${name.property.name}`;
+  return name.type === 'JSXIdentifier' ? name.name : '';
+}
+
 // one lowercase token with no space is a slug, a handle or a value, not a sentence someone wrote
 function isIdentifierLike(text: string): boolean {
   const trimmed = text.trim();
@@ -467,6 +716,57 @@ function containsJsx(node: AstNode): boolean {
   return found;
 }
 
+// what an expression may come to: every branch of a choice, and never the arguments of a call
+function outcomes(node: AstNode): AstNode[] {
+  const value = unwrapped(node)!;
+  if (value.type === 'ConditionalExpression') {
+    return [...outcomes(value.consequent), ...outcomes(value.alternate)];
+  }
+  if (value.type === 'LogicalExpression') {
+    const left = value.operator === '&&' ? [] : outcomes(value.left);
+    return [...left, ...outcomes(value.right)];
+  }
+  // (many ? 'tasks' : 'task').toUpperCase()
+  if (value.type === 'CallExpression' && value.callee.type === 'MemberExpression') {
+    return [value, ...outcomes(value.callee.object)];
+  }
+  return [value];
+}
+
+// 'task' as a value would show that word as it is in every language
+function saysWords(node: AstNode): boolean {
+  if (node.type === 'StringLiteral') return LETTER.test(node.value);
+  if (node.type === 'BinaryExpression') {
+    return node.operator === '+' && [node.left, node.right].some(saysWords);
+  }
+  return node.type === 'TemplateLiteral' && node.quasis.some((q) => LETTER.test(q.value.raw));
+}
+
+// the names of this file that hold an element: a prop typed as one, or a constant that is one
+function drawnNames(program: NodeOf<'Program'>, code: string): ReadonlySet<string> {
+  const names = new Set(['children']);
+  walk(program, (node) => {
+    if (node.type === 'TSPropertySignature' && node.typeAnnotation) {
+      const type = code.slice(node.typeAnnotation.start, node.typeAnnotation.end);
+      if (/\b(?:React(?:Node|Element|Child)|JSX\.Element)\b/.test(type)) {
+        names.add(identifierName(node.key));
+      }
+    }
+    if (node.type !== 'VariableDeclarator' || !node.init) return;
+    const isElement = (value: AstNode): boolean =>
+      value.type === 'JSXElement' || value.type === 'JSXFragment';
+    if (outcomes(node.init).some(isElement)) names.add(identifierName(node.id));
+  });
+  return names;
+}
+
+// {children}, {icon} or {renderHint()}: a message shows an element as [object Object]
+function isDrawn(node: AstNode, drawn: ReadonlySet<string>): boolean {
+  const of = node.type === 'CallExpression' ? node.callee : node;
+  const name = identifierName(of.type === 'MemberExpression' ? of.property : of);
+  return drawn.has(name) || /^icon$|Icon$|^render(?=[A-Z]|$)/.test(name);
+}
+
 // literal text run → template-literal-safe
 function escapeTemplate(text: string): string {
   return text.replace(/[\\`]/g, '\\$&').replace(/\$\{/g, '\\${');
@@ -502,8 +802,9 @@ export function formatWrapResult(result: WrapResult, write: boolean): WrapReport
   }
   const lines: string[] = [];
   for (const entry of write ? texts : result.wrapped) {
-    const attr = entry.kind === 'attribute' ? `${entry.attribute} → ` : '';
-    lines.push(`  ${entry.file}:${entry.line}  ${attr}"${entry.text}"`);
+    const at = entry.kind === 'attribute' ? `${entry.attribute} → ` : '';
+    const how = entry.kind === 'rich' ? ' in a <Trans>' : '';
+    lines.push(`  ${entry.file}:${entry.line}  ${at}"${entry.text}"${how}`);
   }
   if (result.bound.length > 0) {
     lines.push(`  ${write ? 'added' : 'and would add'} the line that brings t:`);

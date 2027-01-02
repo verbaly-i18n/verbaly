@@ -217,14 +217,14 @@ describe('hook filters', () => {
 describe('dev transform', () => {
   it('never touches files outside the include scope', async () => {
     const root = makeProject({ es: {} });
-    const { transform } = await setup(root, 'serve');
+    const { transform } = await setup(root, 'serve', { include: ['src/**/*.ts'] });
     expect(transform(CODE, join(root, 'demo', 'app.ts'))).toBeUndefined();
   });
 
   it('names a file outside include that writes t`…` once, when the server starts', async () => {
     const root = makeProject({ es: {} });
     save(root, CODE, join(root, 'components', 'card.ts'));
-    const { plugin, transform } = await setup(root, 'serve');
+    const { plugin, transform } = await setup(root, 'serve', { include: ['src/**/*.ts'] });
     const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
     await hook<() => Promise<void>>(plugin.buildStart)();
     await hook<() => Promise<void>>(plugin.buildStart)();
@@ -234,6 +234,24 @@ describe('dev transform', () => {
       .flat()
       .filter((line) => String(line).includes('components/card.ts'));
     expect(said).toHaveLength(1);
+    warn.mockRestore();
+  });
+
+  it('names one saved while the server runs, changed or new', async () => {
+    const root = makeProject({ es: {} });
+    const { plugin } = await setup(root, 'serve', { include: ['src/**/*.ts'] });
+    const { server, emit } = fakeServer();
+    hook<(s: unknown) => void>(plugin.configureServer)(server);
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    for (const [event, name] of [
+      ['change', 'changed.ts'],
+      ['add', 'new.ts'],
+    ] as const) {
+      const file = join(root, 'components', name);
+      save(root, CODE, file);
+      emit(event, file);
+      await vi.waitFor(() => expect(warn.mock.calls.flat().join()).toContain(name));
+    }
     warn.mockRestore();
   });
 
@@ -515,7 +533,7 @@ describe('a text that changes while the dev server runs', () => {
     const { root, file, state, edited } = await running({ es: {}, en: {} });
     save(root, NEWS);
     await edited(file, 'ssr');
-    await edited(save(root, NEWS, join(root, 'demo', 'app.ts')));
+    await edited(save(root, NEWS, join(root, 'tests', 'app.ts')));
     await edited(save(root, NEWS, join(root, 'src', 'notes.md')));
     expect(state.sent).toEqual([]);
   });

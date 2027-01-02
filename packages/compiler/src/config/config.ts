@@ -18,6 +18,16 @@ export const SOURCE_EXTENSIONS = '{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astr
 // the files a build hands to the transform: the same list, or a rewritten text is never extracted
 export const SOURCE_FILE_RE = /\.(?:[cm]?[jt]sx?|svelte|vue|astro)$/;
 
+// what a project that says nothing reads: all of it, since an app keeps its screens anywhere
+export const DEFAULT_INCLUDE = `**/*.${SOURCE_EXTENSIONS}`;
+const NEVER_SOURCE = ['**/node_modules/**', '**/dist/**'];
+// builds, native shells, other people's code and tests, by their name at the top of a project only
+const BESIDE_THE_APP = [
+  ...['_build', 'build', 'coverage', 'out', 'public', 'storybook-static', 'target', 'tmp', 'www'],
+  ...['android', 'deps', 'env', 'ios', 'src-tauri', 'vendor', 'venv', 'wwwroot'],
+  ...['__tests__', 'cypress', 'e2e', 'playwright', 'stories', 'test', 'tests'],
+];
+
 // what verbaly pseudo writes by default, so discovery never takes it for a real language
 export const PSEUDO_LOCALE = 'en-XA';
 
@@ -90,6 +100,8 @@ export interface ResolvedConfig {
   relative: boolean | undefined;
   include: string[];
   exclude: string[];
+  // the ones of exclude nobody wrote: folders at the root the default include leaves out by name
+  beside: string[];
   dts: string | false;
   translate: TranslateConfig;
   review: ReviewMode;
@@ -134,8 +146,8 @@ export function resolveConfig(config: VerbalyConfig = {}): ResolvedConfig {
     icu: config.icu,
     relative: config.relative,
     locales: [...locales],
-    include: config.include ?? [`{src,app}/**/*.${SOURCE_EXTENSIONS}`],
-    exclude: config.exclude ?? ['**/node_modules/**', '**/dist/**'],
+    include: config.include ?? [DEFAULT_INCLUDE],
+    ...excluded(config),
     // decided once here, so every writer and doctor look in the same place
     dts:
       typeof config.dts === 'string'
@@ -309,6 +321,30 @@ const READ_BY_CLI = ['sourceLocale', 'locales', 'dir', 'include', 'exclude'] as 
 
 // per project root, the options only the plugin sets: what the build report points check at
 const pluginOnly = new Map<string, string>();
+
+// the folder each pattern starts in: '{stories,public}/**' names two
+export function topFolders(patterns: readonly string[]): string[] {
+  return patterns.flatMap((pattern) =>
+    pattern
+      .replace(/^[.][/]/, '')
+      .split('/')[0]!
+      .split(/[{},]/),
+  );
+}
+
+// the default pattern brings its own exclusions, and a folder include names beside it is read
+function excluded({ include = [DEFAULT_INCLUDE], exclude }: VerbalyConfig): {
+  exclude: string[];
+  beside: string[];
+} {
+  if (!include.includes(DEFAULT_INCLUDE)) return { exclude: exclude ?? NEVER_SOURCE, beside: [] };
+  const named = new Set(topFolders(include));
+  const beside = BESIDE_THE_APP.filter((name) => !named.has(name))
+    .map((name) => `${name}/**`)
+    .filter((pattern) => !exclude?.includes(pattern));
+  const own = exclude ?? [];
+  return { exclude: [...NEVER_SOURCE, '**/*.min.{js,mjs,cjs}', ...beside, ...own], beside };
+}
 
 // '' when the build and verbaly check read the same options, else the names that differ
 export function pluginOnlyOptions(root: string): string {

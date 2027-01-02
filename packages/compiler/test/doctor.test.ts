@@ -12,6 +12,8 @@ import { stableKey } from '../src/util/key';
 
 const KEY = stableKey('Hola {name}');
 
+const IN_SRC = 'src/**/*.ts';
+
 interface ProjectOptions {
   config?: boolean;
   catalogs?: Record<string, Record<string, unknown> | string>; // string = raw file content
@@ -349,7 +351,7 @@ describe('doctor', () => {
   });
 
   it('lists a file outside include that writes t`…`, which no build translates', async () => {
-    const cfg = makeProject();
+    const cfg = makeProject({ include: [IN_SRC] });
     mkdirSync(join(cfg.root, 'components'));
     writeFileSync(join(cfg.root, 'components', 'save.ts'), 'export const s = t`Guardar`;\n');
     const sources = (await doctor(cfg)).entries.filter((e) => e.check === 'sources');
@@ -357,7 +359,7 @@ describe('doctor', () => {
     expect(outside?.level).toBe('warn');
     expect(outside?.message).toContain('components/save.ts');
     expect(outside?.fix).toContain(
-      "include: ['{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}', 'components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}']",
+      `include: ['${IN_SRC}', 'components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}']`,
     );
   });
 

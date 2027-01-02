@@ -87,6 +87,23 @@ async function watchLive(
 }
 
 describe('watchProject', SEVERAL, () => {
+  it('names a file outside include that is saved while it runs', async () => {
+    const cfg = { ...makeProject(), include: ['src/**/*.ts'] };
+    mkdirSync(join(cfg.root, 'components'));
+    const warn = vi.spyOn(console, 'warn').mockImplementation(() => {});
+    const stop = await watchLive(cfg, async () => {}, 10);
+    try {
+      writeFileSync(join(cfg.root, 'components', 'late.ts'), 'export const x = t`Late`;\n');
+      await vi.waitFor(
+        () => expect(warn.mock.calls.flat().join()).toContain('components/late.ts uses t`…`'),
+        { timeout: EVENT },
+      );
+    } finally {
+      stop();
+      warn.mockRestore();
+    }
+  });
+
   it('runs on source changes and ignores catalog and dts writes', async () => {
     const cfg = makeProject();
     let runs = 0;

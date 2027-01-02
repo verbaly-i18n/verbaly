@@ -184,6 +184,60 @@ describe('init in a project that already translates', () => {
   });
 });
 
+describe('init in an app that already has texts', () => {
+  const PAGE = 'export const App = () => <main><h1>Welcome back</h1><Out /> Log out</main>;\n';
+  const app = (files: Record<string, string>, dependencies = {}) => {
+    const root = makeRoot();
+    const pkg = { dependencies: { vite: '^8.0.0', react: '^19.0.0', ...dependencies } };
+    writeFileSync(join(root, 'package.json'), JSON.stringify(pkg));
+    writeFileSync(join(root, 'index.html'), '');
+    for (const [file, text] of Object.entries(files)) {
+      mkdirSync(join(root, file, '..'), { recursive: true });
+      writeFileSync(join(root, file), text);
+    }
+    return root;
+  };
+  const steps = async (root: string) => (await init({ root })).next;
+
+  it('says how many, and the command that prepares them, before the one to write new ones', async () => {
+    const next = await steps(app({ 'components/App.tsx': PAGE, 'src/App.test.tsx': PAGE }));
+    const wrap = next.findIndex((step) => step.includes('verbaly wrap'));
+    expect(next[wrap]).toBe(
+      'your app has 1 text in plain JSX: npx verbaly wrap lists it, --write prepares it',
+    );
+    expect(next[wrap + 1]).toContain('write t`…`');
+  });
+
+  it('promises only what wrap writes', async () => {
+    const email = "import { Html } from '@react-email/components';\n" + PAGE;
+    const some = await steps(app({ 'src/App.tsx': PAGE, 'src/Hi.tsx': email }));
+    expect(some.join('\n')).toContain(
+      'has 2 texts in plain JSX: npx verbaly wrap --write prepares 1, and names the line the others wait for',
+    );
+    const none = await steps(app({ 'src/Hi.tsx': email }));
+    expect(none.join('\n')).toContain('npx verbaly wrap lists it, with the line each file needs');
+  });
+
+  it('reads what the config of the project names, and nothing else', async () => {
+    const files = {
+      'src/App.tsx': PAGE.replace('<Out /> Log out', '<p>Log out</p>'),
+      'old/A.tsx': PAGE,
+    };
+    const config = { 'verbaly.config.json': '{ "include": ["src/**/*.tsx"] }' };
+    expect((await steps(app({ ...files, ...config }))).join('\n')).toContain(
+      'has 2 texts in plain JSX',
+    );
+  });
+
+  it('says nothing where there is none, or where another library has them in catalogs', async () => {
+    expect((await steps(app({ 'src/App.tsx': 'export const a = 1;\n' }))).join()).not.toContain(
+      'wrap',
+    );
+    const moving = app({ 'src/App.tsx': PAGE }, { i18next: '^27.0.0' });
+    expect((await steps(moving)).join()).not.toContain('wrap');
+  });
+});
+
 describe('init: a locale is written the way Intl reads it', () => {
   // Proved able to fail by taking the flags as typed: pt_BR.json lands and Intl rejects the name.
   it('writes pt-BR for pt_BR and says so, and leaves out a flag with no sure fix', async () => {

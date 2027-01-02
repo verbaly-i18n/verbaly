@@ -49,7 +49,7 @@ export interface TaggedMessage {
 export interface UsedKey {
   key: string;
   file: string;
-  // the key of a text never extracted (a t under another name): prune keeps it, check never asks
+  // a text never extracted (a t under another name) or another library's: prune keeps it, no more
   loose?: true;
 }
 
@@ -147,6 +147,7 @@ export function analyzeScript(
   };
   const bindings = new Bindings(names);
   const candidates: Candidate[] = [];
+  const asked: { used: UsedKey; name: string; at: number }[] = [];
   let adapterImport: number | undefined;
   let appImported = false;
 
@@ -230,7 +231,10 @@ export function analyzeScript(
         return;
       }
       const key = staticString(args[0]);
-      if (key !== undefined) usedKeys.push({ key, file });
+      if (key === undefined) return;
+      const used: UsedKey = { key, file };
+      usedKeys.push(used);
+      if (callee.type === 'Identifier') asked.push({ used, name: callee.name, at: callee.start });
     } else if (ownTrans && node.type === 'JSXElement') {
       handleTrans(code, node, file, tagged, usedKeys, names, (why) => skip(node, why));
     }
@@ -259,6 +263,8 @@ export function analyzeScript(
   }
 
   const renamed = bindings.renamed(options.renamed);
+  // the t may be another library's, whose own catalogs hold the key
+  for (const { used, name, at } of asked) if (bindings.foreign(name, at)) used.loose = true;
   const missed: MissedCall[] = [];
   for (const candidate of candidates) {
     // a key read under another name is still a key someone wrote: prune keeps it, check knows it
@@ -645,13 +651,14 @@ function explicitId(
   return { key: call.key, refStart: call.object.start, refEnd: call.object.end };
 }
 
-interface BuiltTrans {
+export interface BuiltTrans {
   text: string;
   params: TaggedParam[];
   components: TransComponent[];
 }
 
-function buildTransMessage(
+// what a <Trans> around these children says, or why it can say nothing
+export function buildTransMessage(
   code: string,
   children: AstNode[],
   names: ReadonlySet<string>,

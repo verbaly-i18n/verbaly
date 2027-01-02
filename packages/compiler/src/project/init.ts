@@ -1,10 +1,16 @@
 import { existsSync, mkdirSync, readdirSync, writeFileSync } from 'node:fs';
 import { join } from 'node:path';
-import { findConfigFile, loadConfigFile } from '../config/config';
+import {
+  findConfigFile,
+  loadConfigFile,
+  resolveConfig,
+  type VerbalyConfig,
+} from '../config/config';
 import { detectHost, installCommand, readDependencies, type Host } from '../config/host';
 import { detectLibraries } from '../catalog/migrate';
 import { isLocaleTag, suggestTag } from '../util/tag';
-import { singleQuoted } from '../util/text';
+import { plainTexts } from '../scan/wrap';
+import { counted, singleQuoted } from '../util/text';
 import { relativePath } from '../util/path';
 import { tellAgents } from './agents';
 import { wireHost } from './wire';
@@ -61,6 +67,17 @@ function existingCatalogs(root: string): string | undefined {
       return false;
     }
   });
+}
+
+// what wrap would do with the texts the app has, said as it would do it
+async function wrapStep(config: VerbalyConfig, coming: string[]): Promise<string | undefined> {
+  const { all, ready } = await plainTexts(resolveConfig(config), coming);
+  if (all === 0) return undefined;
+  const has = `your app has ${counted(all, 'text')} in plain JSX: npx verbaly wrap`;
+  const them = all === 1 ? 'it' : 'them';
+  if (ready === all) return `${has} lists ${them}, --write prepares ${them}`;
+  if (ready === 0) return `${has} lists ${them}, with the line each file needs first`;
+  return `${has} --write prepares ${ready}, and names the line the others wait for`;
 }
 
 function isInstalled(root: string, name: string): boolean {
@@ -193,6 +210,10 @@ export async function init(input: InitOptions = {}): Promise<InitResult> {
     );
   }
   if (host && !failed) {
+    // a project that moves from another library has its texts in catalogs, and migrate comes first
+    const config = { ...fromFile, ...scaffold, root };
+    const step = others.length ? undefined : await wrapStep(config, host.install);
+    if (step) next.push(step);
     next.push('write t`…` in your app and start your dev server: it fills the catalogs');
   }
   // one catalog is one language: the step after wiring is the second one

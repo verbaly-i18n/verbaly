@@ -1,6 +1,7 @@
 'use client';
 import { useState } from 'react';
 import { Trans, useLocale, useT } from '@verbaly/next/client';
+import { Notice } from './notice';
 
 export function Counter() {
   const t = useT();
@@ -15,6 +16,7 @@ export function Counter() {
           Ask <b>Ada</b> for help
         </Trans>
       </p>
+      <Notice fresh />
       <button data-more onClick={() => setLeft(left + 1)}>
         +
       </button>

@@ -386,7 +386,7 @@ describe('runCli: wrap', () => {
       "'use client';\nexport default () => <h1>Welcome back</h1>;\n",
     );
     await runCli(['wrap', '--root', next]);
-    expect(output(log)).toContain('"use client", so `const t = useT()` from @verbaly/next/client');
+    expect(output(log)).toContain('in the component: `const t = useT()` from @verbaly/next/client');
     expect(output(log)).not.toContain('getT()');
   });
 

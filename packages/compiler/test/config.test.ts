@@ -16,11 +16,18 @@ import { build } from 'esbuild';
 import { describe, expect, it, vi } from 'vitest';
 import { analyze } from '../src/scan/analyze';
 import { loadCatalogs } from '../src/catalog/catalog';
-import { loadConfig } from '../src/config/config';
+import { loadConfig, type VerbalyConfig } from '../src/config/config';
+import { createSourceFilter } from '../src/emit/plugin';
+import { extractProject } from '../src/scan/extract';
 import { pruneCatalogs } from '../src/scan/sync';
 import { MessageRegistry } from '../src/scan/registry';
 import { analyzeFile } from '../src/scan/sfc';
-import { resolveConfig, SOURCE_EXTENSIONS, SOURCE_FILE_RE } from '../src/config/config';
+import {
+  DEFAULT_INCLUDE,
+  resolveConfig,
+  SOURCE_EXTENSIONS,
+  SOURCE_FILE_RE,
+} from '../src/config/config';
 
 function makeRoot() {
   return mkdtempSync(join(tmpdir(), 'verbaly-cfg-'));
@@ -318,6 +325,77 @@ describe('the source file types', () => {
     const read = flavors.filter((extension) => SOURCE_FILE_RE.test(`page.${extension}`));
     expect(read).toEqual(flavors);
     expect(flavors.filter((extension) => !scanned.includes(extension))).toEqual([]);
+  });
+});
+
+// a project that says nothing about include: what its own code is, and what only sits next to it
+describe('the files read with no include', () => {
+  // each file says its own name, so the texts taken out are the files that were read
+  async function readIn(files: string[], config: VerbalyConfig = {}): Promise<string[]> {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-whole-'));
+    for (const file of files) {
+      mkdirSync(dirname(join(root, file)), { recursive: true });
+      writeFileSync(join(root, file), `export const s = t\`${file}\`;\n`);
+    }
+    const cfg = resolveConfig({ root, ...config });
+    const scanned = [...(await extractProject(cfg)).messages().values()]
+      .map((found) => found.message)
+      .sort();
+    // what extract reads is what a build rewrites, or a text shows the source in every language
+    const rewritten = createSourceFilter(cfg);
+    expect(files.filter((file) => rewritten(join(root, file))).sort()).toEqual(scanned);
+    return scanned;
+  }
+
+  it('reads every folder of the app, and the files at its root', async () => {
+    const app = ['App.tsx', 'app/page.tsx', 'artifacts/code.tsx', 'components/ui/nav.tsx'];
+    expect(await readIn([...app, 'src/main.ts'])).toEqual([...app, 'src/main.ts']);
+  });
+
+  it.each([
+    'build/app.js',
+    'coverage/app.js',
+    'public/app.js',
+    'vendor/app.js',
+    'venv/lib/site-packages/app.js',
+    'tests/app.ts',
+    'e2e/app.ts',
+    'android/app/src/main/assets/app.js',
+    'packages/ui/dist/app.js',
+    'packages/ui/node_modules/x/app.js',
+    '.next/app.js',
+    'lib/jquery.min.js',
+  ])('leaves out %s', async (file) => {
+    expect(await readIn([file, 'src/main.ts'])).toEqual(['src/main.ts']);
+  });
+
+  it('reads a route of the app called like one of those folders', async () => {
+    const routes = ['app/build/page.tsx', 'components/public/card.tsx', 'src/tests/list.tsx'];
+    expect(await readIn(routes)).toEqual(routes);
+  });
+
+  it('adds the exclude of the project to its own, and never reads node_modules', async () => {
+    const files = ['components/a.tsx', 'legacy/b.tsx', 'node_modules/x/c.js', 'build/d.js'];
+    expect(await readIn(files, { exclude: ['legacy/**'] })).toEqual(['components/a.tsx']);
+  });
+
+  it('reads one of those folders when include names it beside the default', async () => {
+    const include = [DEFAULT_INCLUDE, `public/**/*.${SOURCE_EXTENSIONS}`];
+    const files = ['build/a.js', 'components/b.tsx', 'public/c.js'];
+    expect(await readIn(files, { include })).toEqual(['components/b.tsx', 'public/c.js']);
+  });
+
+  it('reads the ones named in one pattern, as the watcher does', async () => {
+    const include = [DEFAULT_INCLUDE, './{public,stories}/**/*.js'];
+    const files = ['build/a.js', 'public/b.js', 'stories/c.js'];
+    expect(await readIn(files, { include })).toEqual(['public/b.js', 'stories/c.js']);
+  });
+
+  it('leaves an include of the project as it was written, and its exclude too', () => {
+    const own = resolveConfig({ include: ['src/**/*.ts'] });
+    expect(own.include).toEqual(['src/**/*.ts']);
+    expect(own.exclude).toEqual(['**/node_modules/**', '**/dist/**']);
+    expect(resolveConfig({ include: ['**/*.ts'], exclude: ['x/**'] }).exclude).toEqual(['x/**']);
   });
 });
 

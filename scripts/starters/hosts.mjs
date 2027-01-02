@@ -8,6 +8,8 @@ export const TRANSLATIONS = {
   'Welcome back': 'Bienvenido de nuevo',
   'Hello {name}': 'Hola {name}',
   'You have new messages': 'Tienes mensajes nuevos',
+  'Free for everyone': 'Gratis para todos',
+  'New this <b>month</b>': 'Novedad de este <b>mes</b>',
   'You have {count | one: # message | other: # messages}':
     'Tienes {count | one: # mensaje | other: # mensajes}',
   'Total: {total:currency/EUR}': 'Total: {total:currency/EUR}',

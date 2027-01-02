@@ -236,8 +236,11 @@ export default function verbaly(options: ViteVerbalyOptions = {}): Plugin {
         }
         queueWriteBack(true);
       };
-      devServer.watcher.on('change', onCatalogFile);
-      devServer.watcher.on('add', onCatalogFile);
+      const onSourceFile = (file: string): void => void reportOutsideInclude(cfg, file);
+      for (const event of ['change', 'add']) {
+        devServer.watcher.on(event, onCatalogFile);
+        devServer.watcher.on(event, onSourceFile);
+      }
       devServer.watcher.on('unlink', (file) => {
         if (isTransformTarget(file) && included(file)) {
           registry.remove(file);

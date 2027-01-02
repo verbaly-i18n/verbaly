@@ -11,7 +11,7 @@ export default defineConfig([
   },
   {
     // not `client`: Next 15.0 takes next/dist/client in a path for a file of its own
-    entry: { server: 'src/server.ts', 'use-client': 'src/client.ts' },
+    entry: { server: 'src/server.ts', shared: 'src/shared.ts', 'use-client': 'src/use-client.ts' },
     format: ['esm'],
     dts: true,
     fixedExtension: false,

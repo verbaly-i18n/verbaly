@@ -190,10 +190,16 @@ const TURBOPACK_15 = {
   label: 'turbopack',
   steps: [['pnpm', 'exec', 'next', 'build', '--turbopack']],
 };
+// one component with no directive, which the page and a Client Component both show
+const SHARED = {
+  en: [...CLIENT.en, 'Free for everyone', 'New this month'],
+  es: [...CLIENT.es, 'Gratis para todos', 'Novedad de este mes'],
+  link: CLIENT.link,
+};
 const next = (change = {}) =>
   cell('next', {
     pages: ['next'],
-    painted: CLIENT,
+    painted: SHARED,
     catalog: pick(['guests']),
     read: visit(NEXT_START),
     ...change,
@@ -205,6 +211,7 @@ const segment = (change = {}) =>
     move: [
       ['app/page.tsx', 'app/[locale]/page.tsx'],
       ['app/counter.tsx', 'app/[locale]/counter.tsx'],
+      ['app/notice.tsx', 'app/[locale]/notice.tsx'],
     ],
     drop: ['app/layout.tsx'],
     config: { routing: 'prefix-all' },

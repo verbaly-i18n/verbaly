@@ -55,6 +55,11 @@ const factory: UnpluginFactory<UnpluginVerbalyOptions | undefined> = (options = 
       await reportOutsideInclude(cfg);
     },
 
+    async watchChange(id, { event }) {
+      await ready;
+      if (event !== 'delete') await reportOutsideInclude(cfg, id);
+    },
+
     resolveId(id) {
       return resolveVirtualId(id) ?? null;
     },

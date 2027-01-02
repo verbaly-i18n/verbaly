@@ -1,7 +1,8 @@
 import { existsSync, lstatSync, readdirSync, watch, type FSWatcher } from 'node:fs';
 import { join } from 'node:path';
 import type { ResolvedConfig } from '../config/config';
-import { SOURCE_FILE_RE } from '../config/config';
+import { SOURCE_FILE_RE, topFolders } from '../config/config';
+import { reportOutsideInclude } from '../scan/scope';
 import { relativePath, slashed } from '../util/path';
 
 // macOS alone: one Windows watcher has one small buffer, and .git or .next fills it for the code
@@ -101,14 +102,7 @@ export function watchTree(
 
 // the top-level dot folders a pattern names, as in .vitepress/**: the only ones that hold code
 function namedDotFolders(patterns: readonly string[]): string[] {
-  return patterns
-    .flatMap((pattern) =>
-      pattern
-        .replace(/^[.][/]/, '')
-        .split('/')[0]!
-        .split(/[{},]/),
-    )
-    .filter((name) => name.startsWith('.'));
+  return topFolders(patterns).filter((name) => name.startsWith('.'));
 }
 
 export interface WatchProjectOptions {
@@ -158,7 +152,9 @@ export function watchProject(
     const file = slashed(filename);
     if (file.includes('node_modules/') || file.endsWith('.d.ts')) return;
     if (catalogDir && file.startsWith(`${catalogDir}/`)) return;
-    if (SOURCE_FILE_RE.test(file)) schedule();
+    if (!SOURCE_FILE_RE.test(file)) return;
+    void reportOutsideInclude(cfg, join(cfg.root, file));
+    schedule();
   });
 
   return (): void => {

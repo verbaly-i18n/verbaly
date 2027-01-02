@@ -1,10 +1,15 @@
 import { readFileSync } from 'node:fs';
 import picomatch from 'picomatch';
 import { glob } from 'tinyglobby';
-import { SOURCE_EXTENSIONS, type ResolvedConfig } from '../config/config';
+import {
+  DEFAULT_INCLUDE,
+  SOURCE_EXTENSIONS,
+  SOURCE_FILE_RE,
+  type ResolvedConfig,
+} from '../config/config';
 import { analyzeFile } from './sfc';
 import { warnOnce } from '../util/warn';
-import { relativePath } from '../util/path';
+import { relativePath, slashed } from '../util/path';
 import { singleQuoted } from '../util/text';
 
 // a hint before Babel is asked: t`, t.id('…')` or a Svelte $t`
@@ -18,6 +23,8 @@ export const NOT_SOURCE = [
   '**/out/**',
   '**/coverage/**',
 ];
+
+const built = picomatch(NOT_SOURCE);
 
 function relativeId(cfg: ResolvedConfig, id: string): string {
   return relativePath(cfg.root, id);
@@ -39,13 +46,32 @@ export interface OutsideFile {
   pattern: string;
 }
 
+// the files a config may have left out: with the default include, only what sits beside the app
+export async function outsideFiles(cfg: ResolvedConfig): Promise<string[]> {
+  // include: [] turns scanning off on purpose, so nothing is outside of it
+  if (cfg.include.length === 0) return [];
+  const whole = cfg.include.includes(DEFAULT_INCLUDE);
+  const files = await glob(
+    whole ? cfg.beside.map((pattern) => pattern.replace('**', DEFAULT_INCLUDE)) : [DEFAULT_INCLUDE],
+    { cwd: cfg.root, ignore: [...NOT_SOURCE, ...ownExclude(cfg)], absolute: true },
+  );
+  return files.sort();
+}
+
+// what the project said to leave out: the folders the default leaves out by itself are not that
+function ownExclude(cfg: ResolvedConfig): string[] {
+  return cfg.exclude.filter((pattern) => !cfg.beside.includes(pattern));
+}
+
 // the relative path of a project file neither include nor exclude names, judged before any read
 export function outsidePath(cfg: ResolvedConfig): (id: string) => string | undefined {
   const included = picomatch(cfg.include);
-  const excluded = picomatch(cfg.exclude);
+  const excluded = picomatch(ownExclude(cfg));
+  const beside = picomatch(cfg.beside);
   return (id) => {
     const rel = relativeId(cfg, id);
-    return rel.startsWith('..') || included(rel) || excluded(rel) ? undefined : rel;
+    const read = included(rel) && !beside(rel);
+    return rel.startsWith('..') || read || excluded(rel) ? undefined : rel;
   };
 }
 
@@ -74,25 +100,28 @@ export function formatOutside(cfg: ResolvedConfig, found: OutsideFile): string {
   );
 }
 
-// once when a build or a dev server starts: a loader result can come from a cache, a scan cannot
-export async function reportOutsideInclude(cfg: ResolvedConfig): Promise<void> {
-  for (const found of await filesOutsideInclude(cfg)) {
+// at the start, and then each file saved: never from a loader, whose result a cache can hold back
+export async function reportOutsideInclude(cfg: ResolvedConfig, saved?: string): Promise<void> {
+  for (const found of await filesOutsideInclude(cfg, saved)) {
     warnOnce(formatOutside(cfg, found), `outside:${found.file}`);
   }
 }
 
-// the whole project, for doctor: every source file outside include that writes a t`…`
-export async function filesOutsideInclude(cfg: ResolvedConfig): Promise<OutsideFile[]> {
-  if (cfg.include.length === 0) return [];
+// every source file outside include that writes a t`…`, of the whole project or the one saved
+export async function filesOutsideInclude(
+  cfg: ResolvedConfig,
+  saved?: string,
+): Promise<OutsideFile[]> {
   const check = createOutsideCheck(cfg);
   const outside = outsidePath(cfg);
-  const files = await glob([`**/*.${SOURCE_EXTENSIONS}`], {
-    cwd: cfg.root,
-    ignore: [...NOT_SOURCE, ...cfg.exclude],
-    absolute: true,
-  });
+  const files = saved === undefined ? await outsideFiles(cfg) : [slashed(saved)].filter(isSource);
+  // a start walks no dot folder either: a worktree of an agent holds a copy of the whole app
+  function isSource(file: string): boolean {
+    const rel = relativeId(cfg, file);
+    return SOURCE_FILE_RE.test(rel) && !built(rel) && !/(?:^|\/)\../.test(rel);
+  }
   const found: OutsideFile[] = [];
-  for (const file of files.sort()) {
+  for (const file of files) {
     // the scan reads what include covers; reading it here as well read the project twice
     if (outside(file) === undefined) continue;
     let code: string;

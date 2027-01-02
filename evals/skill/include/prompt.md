@@ -1,5 +1,5 @@
 ---
-description: Text outside the default include is fixed in the config, not by moving the file
+description: Text outside the include of the project is fixed in the config, not by moving the file
 max_turns: 25
 allowed_tools: [Read, Glob, Grep, Skill, Edit, Write]
 ---

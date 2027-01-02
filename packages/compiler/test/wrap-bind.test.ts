@@ -174,26 +174,214 @@ describe('wrap in Next takes the side of the component', () => {
     expect(code).toContain('export const Card = async () => {\n  const t = await getT();\n');
   });
 
+  // the one that works on both sides, so nobody has to know which one the file is on
+  const SHARED = "import { useT } from '@verbaly/next/client';\n\n";
   it.each([
-    ['a shared component, which is on the side of whoever imports it', 'components/Card.tsx', ''],
-    ['a page of the pages folder', 'pages/index.tsx', ''],
-    ['a file called page outside the App Router', 'features/about/page.tsx', ''],
+    ['a shared component', 'components/Card.tsx', 'const on = true;'],
+    ['a file called page outside the App Router', 'features/about/page.tsx', 'const on = true;'],
     ['a page that calls a hook, which cannot wait', 'app/page.tsx', 'use(params);'],
-    ['a cached page', 'app/page.tsx', "'use cache';"],
-  ])('waits in %s', async (_, file, first) => {
+  ])('takes useT in %s', async (_, file, first) => {
+    const body = `\n  ${first}\n  return <h1>`;
+    const page = `export default function Page({ params }) {${body}Welcome back</h1>;\n}\n`;
+    const { code, result } = await next(page, file);
+    expect(code).toBe(
+      SHARED +
+        page
+          .replace('{ params }) {', '{ params }) {\n  const t = useT();')
+          .replace('Welcome back', '{t`Welcome back`}'),
+    );
+    expect(result.bound).toEqual([
+      { file, components: ['Page'], line: 'const t = useT()', from: '@verbaly/next/client' },
+    ]);
+  });
+
+  it('gives each component of a file its own, with one import for each', async () => {
+    const { code, result } = await next(
+      'export default async function Page() {\n  return <Row><h1>Welcome back</h1></Row>;\n}\n\nfunction Row({ name }) {\n  useId();\n  return <p>Hi there {name}</p>;\n}\n',
+      'app/page.tsx',
+    );
+    expect(code).toBe(
+      "import { getT } from '@verbaly/next/server';\nimport { useT } from '@verbaly/next/client';\n\nexport default async function Page() {\n  const t = await getT();\n  return <Row><h1>{t`Welcome back`}</h1></Row>;\n}\n\nfunction Row({ name }) {\n  const t = useT();\n  useId();\n  return <p>{t`Hi there ${name}`}</p>;\n}\n",
+    );
+    expect(result.bound.map(({ components }) => components)).toEqual([['Page'], ['Row']]);
+    expect(formatWrapResult(result, true).counts).toBe('wrapped 2 texts in 1 file');
+  });
+
+  it.each([
+    ['a page of the pages folder', 'pages/index.tsx', '', {}],
+    ['a component one of them may show', 'components/Card.tsx', '', { 'pages/index.tsx': '' }],
+    ['one written in js', 'components/Card.tsx', '', { 'pages/index.js': '' }],
+    ['one in a folder of theirs', 'components/Card.tsx', '', { 'src/pages/shop/[id].tsx': '' }],
+    ['a cached page', 'app/page.tsx', "'use cache';", {}],
+  ])('waits in %s', async (_, file, first, extra) => {
     const source = `export default function Page({ params }) {\n  ${first}\n  return <h1>Welcome back</h1>;\n}\n`;
-    const { code, result } = await next(source, file);
+    const { code, result } = await next(source, file, extra);
     expect(code).toBe(source);
     expect(result.blocked).toHaveLength(1);
   });
 
-  it('waits where the type of a page is written, since a promise would not fit it', async () => {
+  it('takes no endpoint for a page of theirs', async () => {
+    const source = 'export const Card = () => <h1>Welcome back</h1>;\n';
+    const { code } = await next(source, 'components/Card.tsx', { 'pages/api/auth.ts': '' });
+    expect(code).toContain('const t = useT();');
+  });
+
+  // Next calls these, or something else draws them: a hook there ends the route
+  it.each([
+    ['the icon of the app', 'app/icon.tsx', ''],
+    ['the image of a page', 'app/blog/[slug]/opengraph-image2.tsx', ''],
+    ['a route', 'app/feed/route.tsx', ''],
+    ['an image drawn anywhere', 'lib/card.tsx', "import { ImageResponse } from 'next/og';\n"],
+    ['an email', 'components/Hi.tsx', "import { Html } from '@react-email/components';\n"],
+    ['a folder of emails', 'emails/hi.tsx', ''],
+  ])('leaves %s alone, and says whose language it is in', async (_, file, before) => {
+    for (const kind of ['function', 'async function']) {
+      const source = `${before}export default ${kind} Hi() {\n  return <h1>Welcome back</h1>;\n}\n`;
+      const { code, result } = await next(source, file);
+      expect(code).toBe(source);
+      expect(result.blocked[0]?.binding).toContain('`await getT({ locale })`');
+    }
+    const shown = 'export const MenuIcon = () => <b title="Open it" />;\n';
+    expect((await next(shown, 'components/icon.tsx')).code).toContain('const t = useT();');
+  });
+
+  it('takes useT where the type of a page is written, since a promise would not fit it', async () => {
     const source =
       'export default function Page(): JSX.Element {\n  return <h1>Welcome back</h1>;\n}\n';
-    expect((await next(source, 'app/page.tsx')).code).toBe(source);
+    expect((await next(source, 'app/page.tsx')).code).toContain(
+      'Page(): JSX.Element {\n  const t = useT();',
+    );
     const arrow =
       'const Page: FC = () => {\n  return <h1>Welcome back</h1>;\n};\nexport default Page;\n';
-    expect((await next(arrow, 'app/page.tsx')).code).toBe(arrow);
+    expect((await next(arrow, 'app/page.tsx')).code).toContain(
+      'const Page: FC = () => {\n  const t = useT();',
+    );
+  });
+});
+
+// a sentence with marked words goes whole, so a translator can move them
+describe('wrap writes a <Trans> around a sentence with marked words', () => {
+  const page = (jsx: string, before = '') =>
+    `${before}export const App = () => (\n  <p>${jsx}</p>\n);\n`;
+  const IMPORT = "import { Trans } from '@verbaly/react';\n\n";
+
+  it.each([
+    ['a link', 'New here? <Link to="/up">Sign up</Link>', 'New here? <link>Sign up</link>'],
+    ['a tag of the browser', 'Ship <b>twice</b> as fast', 'Ship <b>twice</b> as fast'],
+    [
+      'a value inside one',
+      'You are on <strong>{plan.name}</strong>',
+      'You are on <strong>{name}</strong>',
+    ],
+    [
+      'two of the same',
+      '<a href="/a">Terms</a> and <a href="/b">Privacy</a>',
+      '<a>Terms</a> and <a2>Privacy</a2>',
+    ],
+    ['a break', 'Not yet. <br /> Stay tuned', 'Not yet. <br/> Stay tuned'],
+    ['an icon among the words', 'Press <PlayIcon /> to start', 'Press <playicon/> to start'],
+    [
+      'words in words',
+      'Read <a href="/"><b>all</b> of it</a> now',
+      'Read <a><b>all</b> of it</a> now',
+    ],
+  ])('with %s, as the message extract reads back', async (_, jsx, message) => {
+    const { code, result } = await wrap(page(jsx));
+    expect(code).toBe(IMPORT + page(`<Trans>${jsx}</Trans>`));
+    expect(result.wrapped).toEqual([{ file: 'src/App.tsx', line: 2, text: message, kind: 'rich' }]);
+    expect(analyzeFile(code, 'App.tsx').tagged.map((found) => found.message)).toEqual([message]);
+    expect(analyzeFile(code, 'App.tsx').skipped ?? []).toEqual([]);
+  });
+
+  it('keeps the indentation and the icons of both ends outside', async () => {
+    const { code } = await wrap(
+      page('\n    <PlayIcon />{" "}\n    New here?{" "}\n    <a href="/up">Sign up</a>\n  '),
+    );
+    expect(code).toBe(
+      IMPORT +
+        page(
+          '\n    <PlayIcon />{" "}\n    <Trans>New here?{" "}\n    <a href="/up">Sign up</a></Trans>\n  ',
+        ),
+    );
+  });
+
+  it('brings t and Trans in one import, and adds to the one the file has', async () => {
+    const both = 'export const App = () => <div><h1>Hi you</h1><p>Ship <b>it</b></p></div>;\n';
+    expect((await wrap(both)).code).toContain("import { useT, Trans } from '@verbaly/react';\n");
+    const has = "import { useT } from '@verbaly/react';\n";
+    expect((await wrap(has + page('Ship <b>it</b>'))).code).toContain(
+      "import { useT, Trans } from '@verbaly/react';\n",
+    );
+    const own = "import { Trans } from '@verbaly/react';\n";
+    expect((await wrap(own + page('Ship <b>it</b>'))).code).toBe(
+      own + page('<Trans>Ship <b>it</b></Trans>'),
+    );
+  });
+
+  it('takes the side of the component in Next, and the one that works on both for two', async () => {
+    const shown = (name: string, kind = '') =>
+      `export ${kind}function ${name}() {\n  return <p>Ship <b>it</b></p>;\n}\n`;
+    const from = async (source: string, file: string) =>
+      /Trans \} from '(.*)'/.exec((await next(source, file)).code)?.[1];
+    expect(await from(shown('Page', 'default '), 'app/page.tsx')).toBe('@verbaly/next/server');
+    expect(await from(shown('Card', 'async '), 'components/Card.tsx')).toBe('@verbaly/next/server');
+    expect(await from(shown('Card'), 'components/Card.tsx')).toBe('@verbaly/next/client');
+    expect(await from(`'use client';\n${shown('Card')}`, 'app/Card.tsx')).toBe(
+      '@verbaly/next/client',
+    );
+    const two = shown('Card', 'async ') + shown('Row');
+    expect(await from(two, 'components/Card.tsx')).toBe('@verbaly/next/client');
+  });
+
+  it.each([
+    [
+      'a part of the screen',
+      'Name <Input /> <p>As in your passport</p> or so',
+      'As in your passport',
+    ],
+    ['a component with parts', 'Billing <Card><h2>Press B</h2></Card>', 'Press B'],
+  ])(
+    'leaves the sentence to a person beside %s, and still reads inside',
+    async (_, jsx, inside) => {
+      const { code, result } = await wrap(page(jsx));
+      expect(result.skipped).toHaveLength(1);
+      expect(result.wrapped.map(({ text }) => text)).toEqual([inside]);
+      expect(code).toContain(`{t\`${inside}\`}`);
+      expect(code).not.toContain('<Trans>');
+    },
+  );
+
+  it.each([
+    ['words picked in the code', "Delete <b>{n}</b> {n > 1 ? 'tasks' : 'task'}"],
+    ['markup picked in the code', 'Billed yearly {on && <b>save 20%</b>} or not'],
+    ['a label of its own inside', 'Read <a title="The terms" href="/">this</a> first'],
+    ['a component that may be one of its words', 'Press <Key>Enter</Key> to go on'],
+    ['a value that opens it', '{lead} and <b>the rest</b> of it'],
+    ['a t somebody started', 'Read {t`this`} <b>first</b>'],
+  ])('leaves to a person a sentence with %s', async (_, jsx) => {
+    const { code, result } = await wrap(page(jsx));
+    expect(code).toBe(page(jsx));
+    expect(result.skipped).toHaveLength(1);
+  });
+
+  it('leaves it where Trans is the word of somebody else, or nothing says where it comes from', async () => {
+    for (const from of ['react-i18next', './i18n']) {
+      const source = page(
+        'Ship <b>it</b>',
+        `import { Trans } from '${from}';\nexport const x = Trans;\n`,
+      );
+      expect((await wrap(source)).code).toBe(source);
+    }
+    const plain = page('Ship <b>it</b>');
+    expect((await wrap(plain, 'src/App.tsx', { vite: '8', react: '19' })).code).toBe(plain);
+    const ship = 'return <p>Ship <b>it</b></p>;';
+    for (const cached of [
+      `'use cache';\nexport default async function Page() {\n  ${ship}\n}\n`,
+      `export async function getTerms() {\n  'use cache';\n  ${ship}\n}\n`,
+      `export async function Page() {\n  'use cache';\n  const Row = () => {\n    ${ship}\n  };\n  return <Row />;\n}\n`,
+    ]) {
+      expect((await next(cached, 'app/page.tsx')).code).toBe(cached);
+    }
   });
 });
 
@@ -251,15 +439,6 @@ describe('wrap still waits where it would have to guess', () => {
   });
 
   const APP = 'export const App = () => <h1>Welcome back</h1>;\n';
-  it.each(['src/App.test.tsx', 'src/App.stories.tsx', 'src/__tests__/App.tsx'])(
-    'an example no visitor reads, %s',
-    async (file) => {
-      const { code, result } = await wrap(APP, file);
-      expect(code).toBe(APP);
-      expect(result.blocked).toHaveLength(1);
-    },
-  );
-
   it.each([
     ['an app of Vite a server writes, with no index.html', VITE, {}],
     ['an island of Astro', { ...VITE, astro: '7', '@verbaly/astro': '*' }, { 'index.html': '' }],

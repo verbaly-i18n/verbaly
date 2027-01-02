@@ -47,20 +47,49 @@ export function editOf(file: NodeOf<'File'>, code: string, s: MagicString): Edit
 }
 
 // how many times the code says a name, its import and its declaration among them
-export function times(edit: Edit, name: string): number {
+export function times(edit: Edit, name: string, withLabels = true): number {
   let count = 0;
+  const labels = new Set<AstNode>();
   for (const node of edit.body) {
     walk(node, (inner) => {
-      if ((inner.type === 'Identifier' || inner.type === 'JSXIdentifier') && inner.name === name) {
-        count++;
-      }
+      const label = withLabels ? undefined : labelOf(inner);
+      if (label) labels.add(label);
+      const named = inner.type === 'Identifier' || inner.type === 'JSXIdentifier';
+      if (named && inner.name === name && !labels.has(inner)) count++;
     });
   }
   return count;
 }
 
+// the locale of { locale: 'en_US' }, of page.locale and of <Map locale>: a label, not a name
+function labelOf(node: AstNode): AstNode | undefined {
+  switch (node.type) {
+    case 'ObjectProperty':
+    case 'ObjectMethod':
+    case 'ClassProperty':
+    case 'ClassMethod':
+    case 'TSPropertySignature':
+    case 'TSMethodSignature':
+      return node.computed ? undefined : node.key;
+    case 'MemberExpression':
+    case 'OptionalMemberExpression':
+      return node.computed ? undefined : node.property;
+    case 'JSXMemberExpression':
+      return node.property;
+    case 'JSXAttribute':
+      return node.name;
+    default:
+      return undefined;
+  }
+}
+
 export function names(edit: Edit, name: string): boolean {
   return times(edit, name) > 0;
+}
+
+// the name stands for something here, so a second one would hide it or be it
+export function inUse(edit: Edit, name: string): boolean {
+  return times(edit, name, false) > 0;
 }
 
 export type Use = 'used' | 'imported' | 'none';

@@ -48,6 +48,7 @@
     },
     "./client": {
       "types": "./dist/use-client.d.ts",
+      "react-server": "./dist/shared.js",
       "import": "./dist/use-client.js"
     },
     "./loader": {

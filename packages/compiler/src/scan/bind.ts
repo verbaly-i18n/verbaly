@@ -40,37 +40,61 @@ const HOOK = /^use(?:[A-Z]|$)/;
 // a statement that would go on with the line before it, where no semicolon ends it
 const GOES_ON = /[([`+\-/]/;
 
+// the hooks that would do there, the one to prefer first
+export type HooksOf = (where: Where) => readonly Hook[];
+
+// what is cached renders once for every visitor, whatever function around the place says it
+function readsNoLanguage(edit: Edit, place: number): boolean {
+  const says = (directives: string[]): boolean =>
+    directives.some((directive) => /^use (?:cache|server)/.test(directive));
+  let found = says(edit.directives);
+  for (const statement of edit.body) {
+    walk(statement, (node) => {
+      if (node.type !== 'BlockStatement' || place < node.start || place >= node.end) return;
+      if (says(node.directives.map((entry) => entry.value.value))) found = true;
+    });
+  }
+  return found;
+}
+
+// the package a <Trans> written there comes from, which needs no t and no line of its own
+export function transFrom(edit: Edit, place: number, hooksOf: HooksOf): string | undefined {
+  if (readsNoLanguage(edit, place)) return undefined;
+  const around = componentAt(edit, componentsOf(edit), place);
+  const client = edit.directives.includes('use client');
+  return hooksOf({ client, async: around?.fn.async ?? false })[0]?.from;
+}
+
 // brings t to every one of these texts, or changes nothing where one of them is in doubt
 export function bindT(
   edit: Edit,
   places: readonly number[],
-  hookOf: (where: Where) => Hook | undefined,
-): Bound | undefined {
-  if (edit.directives.some((directive) => /^use (?:cache|server)/.test(directive)))
-    return undefined;
+  hooksOf: HooksOf,
+): { bound: Bound[]; hooks: Hook[] } | undefined {
+  if (places.some((place) => readsNoLanguage(edit, place))) return undefined;
   const client = edit.directives.includes('use client');
   const all = componentsOf(edit);
-  const chosen = new Set<Component>();
-  let hook: Hook | undefined;
+  const chosen = new Map<Component, Hook>();
   for (const place of places) {
     const component = componentAt(edit, all, place);
     if (!component) return undefined;
     if (chosen.has(component)) continue;
-    const next = hookOf({ client, async: component.fn.async });
-    if (!next || (hook && next.name !== hook.name) || !takes(edit, component, next)) {
-      return undefined;
-    }
-    hook = next;
-    chosen.add(component);
+    const hook = hooksOf({ client, async: component.fn.async }).find((each) =>
+      takes(edit, component, each),
+    );
+    if (!hook) return undefined;
+    chosen.set(component, hook);
   }
-  if (!hook || !importHook(edit, hook)) return undefined;
-  const call = hook.name === 'getT' ? 'await getT()' : 'useT()';
-  for (const { fn } of chosen) writeLine(edit, fn, `const t = ${call}`, hook);
-  return {
-    components: [...chosen].map(({ name }) => name),
-    line: `const t = ${call}`,
-    from: hook.from,
-  };
+  // a page that waits and a component that does not can share a file, each with its own
+  const hooks = [...new Map([...chosen.values()].map((hook) => [hook.name, hook])).values()];
+  if (hooks.some((hook) => !imports(edit, hook) && names(edit, hook.name))) return undefined;
+  const bound = hooks.map((hook) => {
+    const components = [...chosen].filter(([, own]) => own.name === hook.name);
+    const line = `const t = ${hook.name === 'getT' ? 'await getT()' : 'useT()'}`;
+    for (const [{ fn }] of components) writeLine(edit, fn, line, hook);
+    return { components: components.map(([{ name }]) => name), line, from: hook.from };
+  });
+  return { bound, hooks };
 }
 
 function componentsOf(edit: Edit): Component[] {
@@ -125,13 +149,15 @@ function componentAt(edit: Edit, all: Component[], place: number): Component | u
 function takes(edit: Edit, { name, fn, fixed }: Component, hook: Hook): boolean {
   if (fn.generator) return false;
   if (fn.body.type !== 'BlockStatement' && opening(edit, fn) === undefined) return false;
-  const directives = fn.body.type === 'BlockStatement' ? fn.body.directives : [];
-  if (directives.some((entry) => /^use (?:cache|server)/.test(entry.value.value))) return false;
   // called and not rendered, it is part of whoever calls it, and may be called under an if
   if (edit.body.some((node) => calls(node, (called) => called === name))) return false;
   if (hook.name === 'useT') return !fn.async;
   // a Server Component that starts to wait can call no hook
-  return fn.async || (!fixed && !calls(fn.body, (called) => HOOK.test(called)));
+  return fn.async || (!fixed && !callsHook(fn.body));
+}
+
+export function callsHook(node: AstNode): boolean {
+  return calls(node, (called) => HOOK.test(called));
 }
 
 function calls(node: AstNode, is: (name: string) => boolean): boolean {
@@ -147,26 +173,46 @@ function calledName({ callee }: NodeOf<'CallExpression'>): string {
   return identifierName(callee.type === 'MemberExpression' ? callee.property : callee);
 }
 
-// false where the name is already somebody else's
-function importHook(edit: Edit, { name, from }: Hook): boolean {
-  const ours = edit.body.filter(
-    (node) =>
-      node.type === 'ImportDeclaration' && node.importKind !== 'type' && node.source.value === from,
-  ) as NodeOf<'ImportDeclaration'>[];
-  let list: AstNode | undefined;
-  for (const { specifiers } of ours) {
-    for (const spec of specifiers) {
-      if (spec.type !== 'ImportSpecifier') continue;
-      if (spec.importKind !== 'type' && importedName(spec.imported) === name) {
-        return spec.local.name === name;
-      }
-      list = spec;
-    }
+function importsFrom(edit: Edit, from: string): NodeOf<'ImportSpecifier'>[] {
+  return edit.body.flatMap((node) =>
+    node.type === 'ImportDeclaration' && node.importKind !== 'type' && node.source.value === from
+      ? (node.specifiers.filter(
+          (spec) => spec.type === 'ImportSpecifier',
+        ) as NodeOf<'ImportSpecifier'>[])
+      : [],
+  );
+}
+
+// a name a file brings, and the package it comes from
+export interface Brought {
+  name: string;
+  from: string;
+}
+
+// under its own name: one brought as another is somebody else's word for it
+function imports(edit: Edit, { name, from }: Brought): boolean {
+  return importsFrom(edit, from).some(
+    (spec) =>
+      spec.importKind !== 'type' &&
+      importedName(spec.imported) === name &&
+      spec.local.name === name,
+  );
+}
+
+// in the import the file already has from there, or in one of its own
+export function importAll(edit: Edit, brought: readonly Brought[]): void {
+  const lines = new Map<string, string[]>();
+  for (const each of brought) {
+    if (imports(edit, each)) continue;
+    lines.set(each.from, [...(lines.get(each.from) ?? []), each.name]);
   }
-  if (names(edit, name)) return false;
-  if (list) edit.s.appendLeft(list.end, `, ${name}`);
-  else addImports(edit, [[`{ ${name} }`, from]]);
-  return true;
+  const own: [names: string, from: string][] = [];
+  for (const [from, list] of lines) {
+    const last = importsFrom(edit, from).at(-1);
+    if (last) edit.s.appendLeft(last.end, `, ${list.join(', ')}`);
+    else own.push([`{ ${list.join(', ')} }`, from]);
+  }
+  if (own.length > 0) addImports(edit, own);
 }
 
 function writeLine(edit: Edit, fn: ComponentNode, line: string, hook: Hook): void {

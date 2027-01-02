@@ -98,6 +98,55 @@ describe('wrapCode', () => {
     expect(out.skipped[0]?.reason).toContain('already uses t');
   });
 
+  it.each([
+    ['what it was given to show', '<p>Signed in as {children}</p>', ''],
+    ['an icon it was given', '<p>Saved by {props.icon}</p>', ''],
+    ['what a function draws', '<p>Saved by {renderName()}</p>', ''],
+    ['a prop typed as an element', '<p>Saved by {who}</p>', 'type P = { who: React.ReactNode };\n'],
+    ['a constant that is one', '<p>Saved by {who}</p>', 'const who = on ? <b>me</b> : null;\n'],
+  ])('leaves for a person %s, which a message shows as [object Object]', (_, jsx, before) => {
+    const out = wrapCode(`${before}const x = ${jsx};`, 'App.tsx');
+    expect(out.wrapped.filter(({ text }) => text.includes('by') || text.includes('as'))).toEqual(
+      [],
+    );
+    expect(out.skipped.at(-1)?.reason).toContain('a value may be an element');
+  });
+
+  it('keeps every piece of a sentence it leaves, in a fragment too', () => {
+    const jsx = '<p>Costs <b>{n}</b> {on ? <>per year</> : <>per month</>} with tax</p>';
+    const out = wrapCode(`const x = ${jsx};`, 'App.tsx');
+    expect(out.code).toBeUndefined();
+    expect(out.skipped).toHaveLength(1);
+    const parts = '<p>Costs more <><section>Read about it</section></></p>';
+    expect(wrapCode(`const x = ${parts};`, 'App.tsx').wrapped).toHaveLength(1);
+  });
+
+  it('never takes the name of a font icon for a word', () => {
+    const jsx = '<a><i className="material-icons">Home</i> Home page</a>';
+    expect(wrapCode(`const x = ${jsx};`, 'App.tsx').code).toBe(
+      `const x = ${jsx.replace('> Home page', '> {t`Home page`}')};`,
+    );
+  });
+
+  it.each([
+    ['a plural', "<p>Delete {n} {n > 1 ? 'tasks' : 'task'}</p>"],
+    ['an ending', "<p>You have {n} item{n === 1 ? '' : 's'}</p>"],
+    ['a word now and then', "<p>Saved {auto && 'by itself'}</p>"],
+    ['a sentence with a value', '<p>Paid {late ? `${days} days late` : null}</p>'],
+  ])('leaves for a person %s picked in the code, which would stay in its language', (_, jsx) => {
+    const out = wrapCode(`const x = ${jsx};`, 'App.tsx');
+    expect(out.code).toBeUndefined();
+    expect(out.skipped[0]?.reason).toBe(
+      'picks its words in the code: write them in the text, as a plural or a select',
+    );
+  });
+
+  it('takes a value picked in the code when it is no word', () => {
+    const jsx =
+      "<p>Due {late ? format(day, 'MMM d') : day} or {format(day, long ? 'MMMM d' : 'd')} {n > 9 ? '9+' : n}</p>";
+    expect(wrapCode(`const x = ${jsx};`, 'App.tsx').wrapped).toHaveLength(1);
+  });
+
   it('skips expressions that render markup, subtree included', () => {
     const out = wrapCode(
       'const x = <p>State {ok ? <b>ready</b> : <i>loading</i>} now</p>;',
@@ -128,7 +177,87 @@ describe('wrapCode', () => {
   });
 });
 
+// the shape of most buttons and menus: nothing of the sentence is on the other side of the icon
+describe('wrapCode: an icon beside a text', () => {
+  const LUCIDE =
+    "import { LogOut, Loader2 } from 'lucide-react';\nimport { Term } from './lexicon';\n";
+  const inside = (jsx: string, head = LUCIDE): string | undefined =>
+    wrapCode(`${head}const x = <a>${jsx}</a>;`, 'App.tsx').code?.slice(
+      head.length + '            '.length + 1,
+      -'</a>;'.length,
+    );
+
+  it.each([
+    ['before it', '<LogOut /> Log out', '<LogOut /> {t`Log out`}'],
+    ['after it', 'Log out <LogOut />', '{t`Log out`} <LogOut />'],
+    ['at both ends', '<LogOut />Log out<Loader2 />', '<LogOut />{t`Log out`}<Loader2 />'],
+    ['by its name', '<Icons.google /> Google account', '<Icons.google /> {t`Google account`}'],
+    ['of its own', '<MenuIcon /> menu of today', '<MenuIcon /> {t`menu of today`}'],
+    ['drawn here', '<svg><path d="M0" /></svg> Close', '<svg><path d="M0" /></svg> {t`Close`}'],
+    ['a class', '<i className="fa fa-x"></i> Close', '<i className="fa fa-x"></i> {t`Close`}'],
+    ['in a box', '<b><LogOut /></b> Log out', '<b><LogOut /></b> {t`Log out`}'],
+    [
+      'a field',
+      '<input type="checkbox" /> Remember me',
+      '<input type="checkbox" /> {t`Remember me`}',
+    ],
+    [
+      'a field of theirs',
+      '<Checkbox id="a" /> Remember me',
+      '<Checkbox id="a" /> {t`Remember me`}',
+    ],
+    ['a break', 'All done<br />', '{t`All done`}<br />'],
+    ['now and then', '{busy && <Loader2 />} Save all', '{busy && <Loader2 />} {t`Save all`}'],
+    ['one or another', '{busy ? <Loader2 /> : null} Save', '{busy ? <Loader2 /> : null} {t`Save`}'],
+    ['and a value', '<LogOut /> Bye {name}', '<LogOut /> {t`Bye ${name}`}'],
+  ])('writes the text, with the icon %s', (_, jsx, out) => {
+    expect(inside(jsx)).toBe(out);
+  });
+
+  it('keeps the space somebody wrote as an expression out of the message', () => {
+    expect(inside('Read more{" "}\n<LogOut />')).toBe('{t`Read more`}{" "}\n<LogOut />');
+    expect(inside('<LogOut />\n{" "}\nRead more')).toBe('<LogOut />\n{" "}\n{t`Read more`}');
+  });
+
+  it('reads the words of the icon too', () => {
+    expect(inside('<LogOut aria-label="Way out" /> Log out')).toBe(
+      '<LogOut aria-label={t`Way out`} /> {t`Log out`}',
+    );
+  });
+
+  it.each([
+    ['a break in the middle', 'Not yet. <br /> Stay tuned'],
+    ['an icon in the middle', 'Press <LogOut /> to leave'],
+    ['a value that somebody draws', '<Price of={plan} /> per month'],
+    ['a word a module named almost like icons hands out', '<Term id="a" /> is a word'],
+    ['a name at the end', 'Signed in as <UserName />'],
+    ['a value in an element', '<b>{count}</b> Items left'],
+    ['words on both sides', '<b>Stripe</b> payments'],
+    ['a price before its unit', '<Price of={plan} /> USD per month'],
+    [
+      'a link that only has an icon in its name',
+      'Read our <LinkWithIcon to="/">terms</LinkWithIcon>',
+    ],
+    ['a list', '{rows.map((row) => <Row key={row} />)} In total'],
+  ])('leaves for a person %s', (_, jsx) => {
+    const out = wrapCode(`${LUCIDE}const x = <a>${jsx}</a>;`, 'App.tsx');
+    expect(out.code).toBeUndefined();
+    expect(out.skipped).toHaveLength(1);
+  });
+});
+
 describe('wrapProject', () => {
+  it('leaves tests and stories alone: no visitor reads what they render', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-wrap-'));
+    mkdirSync(join(root, 'src/__tests__'), { recursive: true });
+    for (const file of ['a.stories.tsx', 'a.test.tsx', '__tests__/a.tsx']) {
+      writeFileSync(join(root, 'src', file), APP_WITH_T);
+    }
+    const result = await wrapProject(resolveConfig({ root }), { write: true });
+    expect(result).toMatchObject({ files: 0, wrapped: [], skipped: [], blocked: [] });
+    expect(readFileSync(join(root, 'src/a.stories.tsx'), 'utf8')).toBe(APP_WITH_T);
+  });
+
   function makeProject(source = APP_WITH_T): string {
     const root = mkdtempSync(join(tmpdir(), 'verbaly-wrap-'));
     mkdirSync(join(root, 'src'), { recursive: true });
@@ -397,10 +526,10 @@ export function A() {
 
 describe('the folders wrap did not look at', () => {
   const CARD = 'export const Card = () => <h2>Your cart</h2>;\n';
-  const DEFAULT = '{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}';
+  const OWN = '{src,app}/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}';
   const OTHER = 'components/**/*.{js,jsx,ts,tsx,mjs,mts,cjs,cts,svelte,vue,astro}';
 
-  async function wrapIn(files: Record<string, string>, include?: string[], write = false) {
+  async function wrapIn(files: Record<string, string>, include = [OWN], write = false) {
     const root = mkdtempSync(join(tmpdir(), 'verbaly-outside-'));
     for (const [file, code] of Object.entries(files)) {
       mkdirSync(join(root, file, '..'), { recursive: true });
@@ -421,7 +550,7 @@ describe('the folders wrap did not look at', () => {
       { pattern: OTHER, files: ['components/cart.tsx', 'components/ui/pay.tsx'], texts: 2 },
     ]);
     // the folder alone would take app/ out
-    expect(result.include).toBe(`include: ['${DEFAULT}', '${OTHER}']`);
+    expect(result.include).toBe(`include: ['${OWN}', '${OTHER}']`);
     expect(lines).toContain('components/  2 texts in 2 files');
     expect(lines).toContain(result.include!);
   });
@@ -442,6 +571,15 @@ describe('the folders wrap did not look at', () => {
     expect(result.outside).toEqual([]);
     expect(result.include).toBeUndefined();
     expect(lines).toBe('');
+  });
+
+  it('has nothing to name where the project left include out: wrap reads them all', async () => {
+    const root = mkdtempSync(join(tmpdir(), 'verbaly-whole-'));
+    mkdirSync(join(root, 'components'));
+    writeFileSync(join(root, 'components/cart.tsx'), CARD);
+    const result = await wrapProject(resolveConfig({ root }));
+    expect(result.wrapped.map((entry) => entry.file)).toEqual(['components/cart.tsx']);
+    expect(result.outside).toEqual([]);
   });
 
   it('keeps quiet about a folder with nothing to wrap, and where scanning is off', async () => {

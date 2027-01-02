@@ -1,5 +1,6 @@
 import { getT, Trans } from '@verbaly/next/server';
 import { Counter } from './counter';
+import { Notice } from './notice';
 
 const name = 'Ada';
 const count: number = 2;
@@ -21,6 +22,7 @@ export default async function Page() {
           Read the <a href="/terms">terms</a> before you go on
         </Trans>
       </p>
+      <Notice />
       <Counter />
     </main>
   );
