@@ -75,6 +75,8 @@ await setLocale('es'); // loads only the Spanish module
 
 `verbaly/app` is your project's own module: the plugin writes it from your config, with your languages and catalogs already in it. To see what each framework gets, or to set it up by hand, pick yours in the row above, or read the full docs at **https://verbaly.dev/docs**.
 
+**Does your app already have its texts?** `npx verbaly wrap` lists the ones in your JSX, and `--write` prepares them: `` t`…` `` around a text, `<Trans>` around a sentence with a link or marked words, and the line and the import that bring them. What is not clear waits for you, with the reason.
+
 ## Why Verbaly
 
 <table>
